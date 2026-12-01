@@ -164,7 +164,7 @@ export default function WatchPage() {
   const [chatOpen, setChatOpen] = useState(false)
   // latest page state for the room callbacks: they are created once at join time, so reading render-time values there would be stale
   const goRef = useRef<(p: { ep?: number; server?: string; audio?: string }, replace?: boolean, fromPartySync?: boolean) => void>(() => {})
-  const live = useRef({ ep: 0, server: '', audio: 'sub', dubOk: true, track: null as { label: string; lang: string } | null })
+  const live = useRef({ ep: 0, server: '', audio: 'sub' as 'sub' | 'dub', dubOk: true, track: null as { label: string; lang: string } | null })
   const [chatSeen, setChatSeen] = useState(0) // timestamp of the last message read while the panel was open
 
   const EMOJI_REACTIONS = ['🔥', '😱', '❤️', '😂', '👏', '⚡', '🍿', '⚔️']
@@ -1525,6 +1525,8 @@ export default function WatchPage() {
                     toast(ownAv ? 'Back to the host\'s server & audio' : 'You now control your own server & audio. Playback stays synced.', 'info')
                   }}
                   aria-pressed={ownAv}
+                  aria-label="Use my own streaming server and audio"
+                  data-testid="party-own-av-toggle"
                   className={cn(
                     'flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-xs font-bold transition active:scale-[0.99]',
                     ownAv ? 'border-accent/40 bg-accent/10 text-foreground' : 'border-border bg-card-2 text-muted hover:text-foreground'

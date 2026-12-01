@@ -36,7 +36,8 @@ import {
   VolumeX,
   Languages,
 } from 'lucide-react'
-import { makeDriftCheck, sameTrack } from '../lib/partySync'
+import { makeDriftCheck } from '../lib/partySync'
+import { getPartyAvSyncPlan } from '../lib/partyAvPolicy'
 import { WatchTogetherRoom, generateWatchRoomId, type PeerMember, type WatchChatMessage, type WatchReaction } from '../lib/webrtcWatchTogether'
 import {
   createWatchRoom,
@@ -218,6 +219,10 @@ export default function WatchPage() {
   /** audio rendition the party host picked; applied here as soon as this server's track list has it */
   const [partyTrack, setPartyTrack] = useState<{ label: string; lang: string; token: number } | null>(null)
   const applyingPartyAudio = useRef(false)
+  /** Guests may choose a local server/audio rendition while playback timing and episodes remain host-synced. */
+  const [ownAv, setOwnAv] = useState(false)
+  const ownAvRef = useRef(false)
+  ownAvRef.current = ownAv
   const [reportOpen, setReportOpen] = useState(false)
   const [reportIssue, setReportIssue] = useState("Broken / Won't Play")
   const [reportDetails, setReportDetails] = useState('')
@@ -281,12 +286,12 @@ export default function WatchPage() {
   function go(patch: { ep?: number; server?: string; audio?: string }, replace = true, fromPartySync = false) {
     if (room) {
       if (!room.isHost && !fromPartySync) {
-        if (patch.server && patch.server !== server.id) {
-          toast('Only the party host can change servers', 'info')
+        if (!ownAv && patch.server && patch.server !== server.id) {
+          toast('Only the party host can change servers. Turn on "My own server & audio" to choose yours.', 'info')
           return
         }
-        if (patch.audio && patch.audio !== audio) {
-          toast('Only the party host can change audio', 'info')
+        if (!ownAv && patch.audio && patch.audio !== audio) {
+          toast('Only the party host can change audio. Turn on "My own server & audio" to choose yours.', 'info')
           return
         }
         if (patch.ep !== undefined && patch.ep !== ep) {
@@ -355,15 +360,25 @@ export default function WatchPage() {
         const L = live.current
         if (!newRoom.isHost) {
           // same server / episode / audio as the host? (late joiner, or someone picked a different one by accident)
-          const wantEp = !!payload.episode && payload.episode !== L.ep
-          const wantServer = !!payload.server && payload.server !== L.server
-          const wantAudio = !wantServer && !!payload.audio && payload.audio !== L.audio && (payload.audio === 'sub' || L.dubOk)
-          const wantTrack = !wantServer && !!payload.audioTrack && !!L.track && !sameTrack(L.track, payload.audioTrack)
-          const sig = [wantEp && `e${payload.episode}`, wantServer && `s${payload.server}`, wantAudio && `a${payload.audio}`, wantTrack && `t${payload.audioTrack?.lang}${payload.audioTrack?.label}`].filter(Boolean).join('|')
+          const hostServer = payload.server ? serverById(payload.server).id : undefined
+          const plan = getPartyAvSyncPlan({
+            ownAv: ownAvRef.current,
+            hostEpisode: payload.episode,
+            currentEpisode: L.ep,
+            hostServer,
+            currentServer: serverById(L.server).id,
+            hostAudio: payload.audio,
+            currentAudio: L.audio,
+            dubAvailable: L.dubOk,
+            hostTrack: payload.audioTrack,
+            currentTrack: L.track,
+          })
+          const { wantEpisode: wantEp, wantServer, wantAudio, wantTrack } = plan
+          const sig = [wantEp && `e${payload.episode}`, wantServer && `s${hostServer}`, wantAudio && `a${payload.audio}`, wantTrack && `t${payload.audioTrack?.lang}${payload.audioTrack?.label}`].filter(Boolean).join('|')
           if (drift(sig)) {
             showNotice('Synced with the party host')
             if (wantEp || wantServer || wantAudio) {
-              goRef.current({ ...(wantEp ? { ep: payload.episode } : {}), ...(wantServer ? { server: payload.server } : {}), ...(wantAudio ? { audio: payload.audio } : {}) }, false, true)
+              goRef.current({ ...(wantEp ? { ep: payload.episode } : {}), ...(wantServer ? { server: hostServer } : {}), ...(wantAudio ? { audio: payload.audio } : {}) }, false, true)
             }
             if (wantTrack && payload.audioTrack) setPartyTrack({ ...payload.audioTrack, token: Date.now() })
           }
@@ -397,16 +412,19 @@ export default function WatchPage() {
     })
 
     newRoom.onServerChange((newServer) => {
+      if (ownAvRef.current) return
       showNotice(`Party host switched server to ${newServer}`)
       goRef.current({ server: newServer }, false, true)
     })
 
     newRoom.onAudioChange((newAudio) => {
+      if (ownAvRef.current) return
       showNotice(`Party host switched audio to ${newAudio.toUpperCase()}`)
       goRef.current({ audio: newAudio }, false, true)
     })
 
     newRoom.onAudioTrackChange((t) => {
+      if (ownAvRef.current) return
       showNotice(`Party host switched audio to ${t.label || t.lang || 'another track'}`)
       setPartyTrack({ ...t, token: Date.now() })
     })
@@ -728,7 +746,7 @@ export default function WatchPage() {
   }, [room, activeTrack?.label, activeTrack?.lang])
   // Party guest: switch to the host's rendition once this server's track list contains it
   useEffect(() => {
-    if (!partyTrack || !room || room.isHost) return
+    if (!partyTrack || !room || room.isHost || ownAv) return
     const n = (x: string) => x.trim().toLowerCase()
     const hit =
       aud.tracks.find((t) => n(t.label) === n(partyTrack.label) && n(t.lang) === n(partyTrack.lang)) ??
@@ -740,7 +758,7 @@ export default function WatchPage() {
     applyingPartyAudio.current = true
     setAudSel({ i: hit.i })
     window.setTimeout(() => { applyingPartyAudio.current = false }, 800)
-  }, [partyTrack, aud.tracks, aud.active, room])
+  }, [partyTrack, aud.tracks, aud.active, room, ownAv])
   const pickTrack = (t: { i: number; label: string; lang: string }) => {
     setAudSel({ i: t.i })
     const l = t.label.toLowerCase()
@@ -1110,6 +1128,7 @@ export default function WatchPage() {
                   chatUnread={chatUnread}
                   chatPanel={chatPanel(true, 'h-full')}
                   isPartyGuest={Boolean(room && !room.isHost)}
+                  partyOwnAv={ownAv}
                   onDownload={handleDownloadCurrentEpisode}
                 />
                 <LiveReactionsOverlay reactions={reactions} syncNotice={syncNotice} enabled={!hideEmojiOverlay} />
@@ -1494,6 +1513,24 @@ export default function WatchPage() {
                     <span>Servers & Audio</span>
                   </button>
                 </div>
+              )}
+
+              {!room.isHost && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOwnAv((value) => !value)
+                    toast(ownAv ? 'Back to the host\'s server & audio' : 'You now control your own server & audio. Playback stays synced.', 'info')
+                  }}
+                  aria-pressed={ownAv}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-xs font-bold transition active:scale-[0.99]',
+                    ownAv ? 'border-accent/40 bg-accent/10 text-foreground' : 'border-border bg-card-2 text-muted hover:text-foreground'
+                  )}
+                >
+                  <span className="flex items-center gap-2"><Radio className="size-3.5" /> My own server &amp; audio</span>
+                  <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase">{ownAv ? 'On' : 'Off · follows host'}</span>
+                </button>
               )}
 
               {/* Chat View (always open for guests; for host, shown when hostTab === 'chat') */}

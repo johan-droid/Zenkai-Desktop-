@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+afterEach(() => vi.useRealTimers())
 import { episodeCounts, anilistEpisodes } from '../../src/renderer/src/lib/episodes'
 
 describe('Episode Counts & Early Leaks Engine', () => {
@@ -44,17 +46,31 @@ describe('Episode Counts & Early Leaks Engine', () => {
     expect(movieUnreleased.total).toBe(1)
   })
 
-  it('applies early release override for designated series before expiry', () => {
-    // 195604 = Black Clover Season 2, early episode 9 override until end of Nov 2026
-    const earlyAnime = episodeCounts({
+  it('applies the early release override before expiry and reverts after expiry', () => {
+    // 195604 = Black Clover Season 2, early episode 9 override until 2026-11-30.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0))
+
+    const beforeExpiry = episodeCounts({
       id: 195604,
       format: 'TV',
       status: 'RELEASING',
       episodes: 12,
       nextAiringEpisode: { episode: 8 }, // AniList thinks episode 7 aired
     })
-    expect(earlyAnime.available).toBe(9) // Overridden to 9
-    expect(earlyAnime.total).toBe(12)
+    expect(beforeExpiry.available).toBe(9)
+    expect(beforeExpiry.total).toBe(12)
+
+    vi.setSystemTime(new Date(2026, 10, 30, 12, 0, 0))
+    const afterExpiry = episodeCounts({
+      id: 195604,
+      format: 'TV',
+      status: 'RELEASING',
+      episodes: 12,
+      nextAiringEpisode: { episode: 8 },
+    })
+    expect(afterExpiry.available).toBe(7)
+    expect(afterExpiry.total).toBe(12)
   })
 
   it('parses AniList streaming episode title strings correctly', () => {

@@ -609,5 +609,18 @@
     "testCase": "navigates across all primary routes without full reload",
     "gate": "GATE-NAV",
     "status": "AUTOMATED PASS"
+  },
+  {
+    "id": "COMP-PARTY-OWN-AV",
+    "name": "Watch-party Guest AV Ownership Toggle",
+    "role": "button",
+    "location": "src/renderer/src/pages/WatchPage.tsx",
+    "selector": "[data-testid=\"party-own-av-toggle\"]",
+    "interaction": "Click / Enter / Space",
+    "expectedStateChange": "Toggles guest ownership of server/audio selection while retaining host episode and playback synchronization; aria-pressed reflects the active mode",
+    "testFile": "tests/unit/party-av-policy.test.ts",
+    "testCase": "own AV mode ignores host AV changes while episode synchronization remains active",
+    "gate": "GATE-COMM",
+    "status": "STRUCTURAL ONLY"
   }
 ]

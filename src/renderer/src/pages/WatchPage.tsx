@@ -560,6 +560,8 @@ export default function WatchPage() {
       }
       room.destroy()
       setRoom(null)
+      setOwnAv(false)
+      setPartyTrack(null)
       setPeers([])
       setChatMessages([])
       setReactions([])

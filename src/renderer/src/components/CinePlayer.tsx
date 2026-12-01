@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
+import { findPinnedAudioTrack } from '../lib/audioTrackPreference'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import Hls from 'hls.js'
@@ -358,6 +359,8 @@ export interface CinePlayerProps {
   watchPartyPeersCount?: number
   /** When watching together in a room as a guest (non-host), timestamp and episode changes are host-controlled */
   isPartyGuest?: boolean
+  /** Allows a party guest to use a locally selected streaming server and audio rendition. */
+  partyOwnAv?: boolean
   qualities?: {
     label: string
     url: string
@@ -815,7 +818,7 @@ export default function CinePlayer({
   nextEpisode, episodeKind, skipFiller = false, onSkipFiller, switching = false,
   episodesInfo, fallbackImg, defaultRuntime, kinds,
   onVideoRef, onPlayerAction, externalControl, onWatchTogetherClick, watchPartyActive, watchPartyPeersCount, onChatClick, chatOpen = false, chatUnread = 0, chatPanel,
-  isPartyGuest = false,
+  isPartyGuest = false, partyOwnAv = false,
   qualities, currentQuality, onQualityChange, downloadUrl, downloadFileName, rawDownloadUrl, onDownload, fallbackStreamUrl, isTmdb = false, onStreamError,
 }: CinePlayerProps) {
   const isMovie = format === 'MOVIE' || (totalEpisodes <= 1 && format !== 'TV')
@@ -953,6 +956,9 @@ export default function CinePlayer({
   const [lvl, setLvl] = useState(-1)
   const [audioTracks, setAudioTracks] = useState<{ i: number; label: string; lang: string }[]>([])
   const [audioIdx, setAudioIdx] = useState(0)
+  const avLocked = isPartyGuest && !partyOwnAv
+  const pickedTrack = useRef<{ lang: string; label: string } | null>(null)
+  const prevMode = useRef(audioMode)
   const [fb, setFb] = useState<{ side: number; n: number; k: number } | null>(null)
   const [sheet, setSheet] = useState<SheetName>(null)
   const [capTab, setCapTab] = useState<'presets' | 'font' | 'text' | 'box' | 'sync'>('presets')
@@ -1300,7 +1306,8 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
       h.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_: any, d: any) => {
         const list = (d.audioTracks || []).map((t: any, i: number) => ({ i, label: t.name || t.lang || `Track ${i + 1}`, lang: t.lang || '' }))
         setAudioTracks(list)
-        const target = findTrackForMode(list, audioMode, readAlang())
+        const picked = findPinnedAudioTrack(list, pickedTrack.current)
+        const target = picked ?? findTrackForMode(list, audioMode, readAlang())
         if (target && h) {
           if (h.audioTrack !== target.i) h.audioTrack = target.i
           setAudioIdx(target.i)
@@ -1975,6 +1982,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
   }
   const setAudioTrack = (t: { i: number; lang: string; label: string }) => {
     flash('ok', `Audio: ${t.label}`)
+    pickedTrack.current = { lang: t.lang, label: t.label }
     if (hls.current) hls.current.audioTrack = t.i
     setAudioIdx(t.i)
     const l = t.label.toLowerCase()
@@ -1993,10 +2001,14 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
     }
   }
 
-  // Live switch HLS audio track when audioMode ('sub' | 'dub') changes from the parent
+  // A deliberate SUB/DUB mode change clears the manual track preference; track-list refreshes do not.
   useEffect(() => {
+    if (prevMode.current !== audioMode) {
+      prevMode.current = audioMode
+      pickedTrack.current = null
+    }
     if (!audioTracks.length || !hls.current) return
-    const target = findTrackForMode(audioTracks, audioMode)
+    const target = findPinnedAudioTrack(audioTracks, pickedTrack.current) ?? findTrackForMode(audioTracks, audioMode)
     if (target && hls.current.audioTrack !== target.i) {
       hls.current.audioTrack = target.i
       setAudioIdx(target.i)
@@ -2518,16 +2530,16 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
               )}
               {onAudio && audioTracks.length < 2 && (
                 <button
-                  className={cx('zp-b pill', isPartyGuest && 'opacity-50 cursor-not-allowed')}
+                  className={cx('zp-b pill', avLocked && 'opacity-50 cursor-not-allowed')}
                   data-tour="p-audio"
                   onClick={() => {
-                    if (isPartyGuest) {
-                      toast('Audio mode is controlled by party host', 'info')
+                    if (avLocked) {
+                      toast('Audio mode is controlled by party host. Turn on "My own server & audio" in the party panel to choose yours.', 'info')
                       return
                     }
                     onAudio(audioMode === 'sub' ? 'dub' : 'sub')
                   }}
-                  title={isPartyGuest ? 'Audio mode is controlled by party host' : 'Switch audio'}
+                  title={avLocked ? 'Audio mode is controlled by party host' : 'Switch audio'}
                   aria-label="Switch audio"
                 >
                   <Music />
@@ -2904,8 +2916,8 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
                         transition={{ delay: 0.03 + i * 0.02, duration: 0.18 }}
                         className={cx('zp-row', t.i === audioIdx && 'on')}
                         onClick={() => {
-                          if (isPartyGuest) {
-                            toast('Audio is controlled by party host', 'info')
+                          if (avLocked) {
+                            toast('Audio is controlled by party host. Turn on "My own server & audio" in the party panel to choose yours.', 'info')
                             closePop()
                             return
                           }
@@ -2933,8 +2945,8 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
                             type="button"
                             className={cx('zp-pi', audioMode === m && 'on', !avail && 'opacity-60')}
                             onClick={() => {
-                              if (isPartyGuest) {
-                                toast('Audio mode is controlled by party host', 'info')
+                              if (avLocked) {
+                                toast('Audio mode is controlled by party host. Turn on "My own server & audio" in the party panel to choose yours.', 'info')
                                 return
                               }
                               if (audioMode !== m) {
@@ -2958,10 +2970,10 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
                         initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.04 + i * 0.025, duration: 0.18 }}
-                        className={cx('zp-row', x.id === serverId && 'on', isPartyGuest && 'opacity-60 cursor-not-allowed')}
+                        className={cx('zp-row', x.id === serverId && 'on', avLocked && 'opacity-60 cursor-not-allowed')}
                         onClick={() => {
-                          if (isPartyGuest) {
-                            toast('Server is controlled by party host', 'info')
+                          if (avLocked) {
+                            toast('Server is controlled by party host. Turn on "My own server & audio" in the party panel to choose yours.', 'info')
                             return
                           }
                           if (x.id !== serverId) flash('load', `Switching to ${x.name}…`)

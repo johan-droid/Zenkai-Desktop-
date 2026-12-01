@@ -113,7 +113,7 @@ Also run the relevant Electron/Playwright E2E command and manually verify with t
 
 1. Create a feature branch from the current Desktop default branch.
 2. Implement the full product behavior and tests.
-3. Update `qa/registry/features.json`, `qa/FEATURE_INVENTORY.md`, and the relevant QA gate without claiming multi-peer PASS from single-process unit tests.
+3. Update `qa/registry/features.json`, `qa/registry/components.json` for every new interactive control, `qa/FEATURE_INVENTORY.md`, and the relevant QA gate without claiming multi-peer PASS from single-process unit tests.
 4. Add a short upstream audit note: source commit SHAs, source files, Desktop files, portability decision, and deferred candidates.
 5. Open a pull request with:
    - user-visible behavior,

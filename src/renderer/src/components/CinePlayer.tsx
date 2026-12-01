@@ -1990,8 +1990,12 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
     const isDub = g === 'en' || g === 'eng' || l.includes('english') || l.includes('dub')
     const isSub = g === 'ja' || g === 'jpn' || l.includes('native') || l.includes('japanese')
     if (isDub && onAudio && audioMode !== 'dub') {
+      // This mode update is a consequence of the manual rendition selection,
+      // not a separate SUB/DUB preference change: keep the exact track pinned.
+      prevMode.current = 'dub'
       onAudio('dub')
     } else if (isSub && onAudio && audioMode !== 'sub') {
+      prevMode.current = 'sub'
       onAudio('sub')
     }
     try {

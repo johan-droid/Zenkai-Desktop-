@@ -1306,7 +1306,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
       h.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_: any, d: any) => {
         const list = (d.audioTracks || []).map((t: any, i: number) => ({ i, label: t.name || t.lang || `Track ${i + 1}`, lang: t.lang || '' }))
         setAudioTracks(list)
-        const picked = findPinnedAudioTrack(list, pickedTrack.current)
+        const picked = findPinnedAudioTrack<{ i: number; label: string; lang: string }>(list, pickedTrack.current)
         const target = picked ?? findTrackForMode(list, audioMode, readAlang())
         if (target && h) {
           if (h.audioTrack !== target.i) h.audioTrack = target.i
@@ -2008,7 +2008,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
       pickedTrack.current = null
     }
     if (!audioTracks.length || !hls.current) return
-    const target = findPinnedAudioTrack(audioTracks, pickedTrack.current) ?? findTrackForMode(audioTracks, audioMode)
+    const target = findPinnedAudioTrack<{ i: number; label: string; lang: string }>(audioTracks, pickedTrack.current) ?? findTrackForMode(audioTracks, audioMode)
     if (target && hls.current.audioTrack !== target.i) {
       hls.current.audioTrack = target.i
       setAudioIdx(target.i)

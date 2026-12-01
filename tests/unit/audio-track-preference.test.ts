@@ -15,7 +15,7 @@ describe('manual HLS audio-track preference', () => {
       { i: 2, label: 'English', lang: 'en' },
     ]
 
-    expect(findPinnedAudioTrack(refreshed, list[2])).toEqual(refreshed[2])
+    expect(findPinnedAudioTrack(refreshed, list[0])).toEqual(refreshed[2])
   })
 
   it('prefers an exact language and label match over a label-only collision', () => {

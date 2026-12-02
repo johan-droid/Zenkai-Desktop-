@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IpcContract } from "../../src/shared/ipc-contract";
 import { SettingsSchema, defaultDownloadDir } from "../../src/shared/settings.schema";
@@ -331,7 +332,10 @@ describe("Desktop Integration Suite", () => {
     // Files inside an allowed root (userData/downloads) open normally
     const episodeFile = path.join(host.downloadsDir, "zenkai-ep1.ts");
     fs.writeFileSync(episodeFile, "episode-bytes");
-    await zenkai.app.openFile(`file://${episodeFile}`);
+    // pathToFileURL builds a canonical file URL on every platform
+    // (file:///C:/... on Windows, where `file://C:\...` is correctly
+    // rejected by the IPC UNC guard).
+    await zenkai.app.openFile(pathToFileURL(episodeFile).href);
     expect(host.shell.openPath).toHaveBeenCalledWith(episodeFile);
 
     // Nonexistent target inside an allowed root is rejected

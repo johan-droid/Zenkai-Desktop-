@@ -336,7 +336,10 @@ describe("Desktop Integration Suite", () => {
     // (file:///C:/... on Windows, where `file://C:\...` is correctly
     // rejected by the IPC UNC guard).
     await zenkai.app.openFile(pathToFileURL(episodeFile).href);
-    expect(host.shell.openPath).toHaveBeenCalledWith(episodeFile);
+    // The handler canonicalizes via fs.realpath before opening; on CI
+    // runners the temp dir can be an 8.3 short name (C:\Users\RUNNER~1\...)
+    // or a symlink (macOS /tmp), so assert against the canonical path.
+    expect(host.shell.openPath).toHaveBeenCalledWith(fs.realpathSync(episodeFile));
 
     // Nonexistent target inside an allowed root is rejected
     await expect(

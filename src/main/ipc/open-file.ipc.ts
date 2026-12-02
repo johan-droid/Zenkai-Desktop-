@@ -1,6 +1,7 @@
 import { app, ipcMain, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { getSettings } from "../settings";
 
@@ -111,7 +112,20 @@ ipcMain.handle("app:openFile", async (_e, raw: unknown) => {
     throw new Error("invalid or unsafe path for app:openFile");
   }
 
-  let stripped = rawPath.replace(/^file:\/\//i, "");
+  let stripped: string;
+  if (/^file:\/\//i.test(rawPath)) {
+    // Decode canonical file URLs with the platform-correct decoder: it
+    // resolves drive letters on Windows and percent-encoded segments on
+    // every platform, which naive prefix stripping never did.
+    try {
+      stripped = fileURLToPath(new URL(rawPath));
+    } catch {
+      throw new Error("invalid or unsafe path for app:openFile");
+    }
+  } else {
+    stripped = rawPath;
+  }
+
   if (isUncOrNetworkPath(stripped)) {
     throw new Error("UNC and network paths are blocked for app:openFile");
   }

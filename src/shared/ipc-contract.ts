@@ -36,6 +36,7 @@ export type UpdateDiagnostics = {
 export type IpcContract = {
   "settings:get": () => Promise<Settings>;
   "settings:set": (patch: Partial<Settings>) => Promise<Settings>;
+  "settings:pickDownloadDir": () => Promise<{ canceled: boolean; path?: string }>;
   "downloads:start": (p: {
     id: string;
     anilistId: number;
@@ -44,6 +45,8 @@ export type IpcContract = {
     server: string;
     withSubtitles: boolean;
     name?: string;
+    title?: string;
+    format?: string;
   }) => Promise<void>;
   "downloads:resolve": (p: {
     anilistId: number;
@@ -63,6 +66,10 @@ export type IpcContract = {
   }>;
   "downloads:list": () => Promise<DownloadItem[]>;
   "downloads:remove": (id: string) => Promise<void>;
+  "downloads:pause": (id: string) => Promise<void>;
+  "downloads:resume": (id: string) => Promise<void>;
+  "downloads:retry": (id: string) => Promise<void>;
+  "downloads:storage": () => Promise<{ usedBytes: number; freeBytes: number }>;
   "rpc:set": (p: {
     title: string;
     details?: string;
@@ -77,6 +84,7 @@ export type IpcContract = {
     releaseDate?: string;
     notes?: string;
     mandatory?: boolean;
+    releaseUrl?: string;
     assetUrl?: string;
     reason?: string;
   }>;
@@ -92,6 +100,7 @@ export type IpcContract = {
     releaseDate?: string;
     notes?: string;
     mandatory?: boolean;
+    releaseUrl?: string;
     assetUrl?: string;
     reason?: string;
     sha256?: string;
@@ -122,5 +131,8 @@ export type IpcEvents = {
     notes?: string;
     progress?: number;
     error?: string;
+    releaseUrl?: string;
+    releaseDate?: string;
+    currentVersion?: string;
   };
 };

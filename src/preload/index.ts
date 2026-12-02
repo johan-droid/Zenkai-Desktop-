@@ -24,12 +24,20 @@ contextBridge.exposeInMainWorld("isElectron", true);
 contextBridge.exposeInMainWorld("zenkai", {
   isDesktop: true as const,
   platform: process.platform,
-  settings: { get: call("settings:get"), set: call("settings:set") },
+  settings: {
+    get: call("settings:get"),
+    set: call("settings:set"),
+    pickDownloadDir: call("settings:pickDownloadDir"),
+  },
   downloads: {
     start: call("downloads:start"),
     resolve: call("downloads:resolve"),
     list: call("downloads:list"),
     remove: call("downloads:remove"),
+    pause: call("downloads:pause"),
+    resume: call("downloads:resume"),
+    retry: call("downloads:retry"),
+    storage: call("downloads:storage"),
   },
   rpc: { set: call("rpc:set"), clear: call("rpc:clear") },
   app: {
@@ -42,6 +50,15 @@ contextBridge.exposeInMainWorld("zenkai", {
     loadWebPortal: () => ipcRenderer.send("window:loadWebPortal"),
     onStatus: (cb: (p: IpcEvents["updater:status"]) => void) =>
       on("updater:status", cb),
+    // E2E determinism: allows tests to suppress the renderer's startup update check.
+    // Sandboxed preloads expose only a subset of `process` — guard the env read.
+    flags: (() => {
+      try {
+        return { disableStartupUpdateCheck: process.env.ZENKAI_DISABLE_STARTUP_UPDATE_CHECK === "1" };
+      } catch {
+        return { disableStartupUpdateCheck: false };
+      }
+    })(),
   },
   gpu: {
     getDiagnostics: call("gpu:getDiagnostics"),

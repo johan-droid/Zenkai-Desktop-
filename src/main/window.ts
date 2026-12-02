@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import fs from "node:fs";
 import { join } from "node:path";
 import { WEB_URL } from "../shared/config";
@@ -54,16 +54,116 @@ export function loadWebPortal(win: BrowserWindow): void {
   void win.loadURL(WEB_URL);
 }
 
+const DEFAULT_WINDOW_WIDTH = 1280;
+const DEFAULT_WINDOW_HEIGHT = 800;
+const MIN_WINDOW_WIDTH = 960;
+const MIN_WINDOW_HEIGHT = 600;
+
+type SavedWindowState = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+};
+
+export function resolveWindowBounds(state?: SavedWindowState): {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+} {
+  if (!state) {
+    return { width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT };
+  }
+
+  let width = Number.isFinite(state.width)
+    ? Math.max(MIN_WINDOW_WIDTH, Math.round(state.width))
+    : DEFAULT_WINDOW_WIDTH;
+  let height = Number.isFinite(state.height)
+    ? Math.max(MIN_WINDOW_HEIGHT, Math.round(state.height))
+    : DEFAULT_WINDOW_HEIGHT;
+  const hasCoords = Number.isFinite(state.x) && Number.isFinite(state.y);
+
+  let displays: Electron.Display[] = [];
+  try {
+    displays = screen.getAllDisplays();
+  } catch {
+    displays = [];
+  }
+
+  if (!hasCoords || displays.length === 0) {
+    return { width, height };
+  }
+
+  const x = Math.round(state.x);
+  const y = Math.round(state.y);
+
+  const visibleOnDisplay = displays.find((d) => {
+    const wa = d.workArea;
+    const overlapX = Math.max(
+      0,
+      Math.min(x + width, wa.x + wa.width) - Math.max(x, wa.x),
+    );
+    const overlapY = Math.max(
+      0,
+      Math.min(y + height, wa.y + wa.height) - Math.max(y, wa.y),
+    );
+    return (
+      overlapX >= Math.min(width, 100) &&
+      overlapY >= Math.min(height, 60) &&
+      y >= wa.y &&
+      y <= wa.y + wa.height - 40
+    );
+  });
+
+  if (visibleOnDisplay) {
+    const wa = visibleOnDisplay.workArea;
+    return {
+      x,
+      y,
+      width: Math.min(width, wa.width),
+      height: Math.min(height, wa.height),
+    };
+  }
+
+  let targetDisplay: Electron.Display | undefined;
+  try {
+    targetDisplay = screen.getDisplayMatching({ x, y, width, height });
+  } catch {
+    targetDisplay = undefined;
+  }
+  if (!targetDisplay) {
+    try {
+      targetDisplay = screen.getPrimaryDisplay();
+    } catch {
+      targetDisplay = displays[0];
+    }
+  }
+
+  const wa = targetDisplay?.workArea ?? displays[0].workArea;
+  width = Math.max(Math.min(MIN_WINDOW_WIDTH, wa.width), Math.min(width, wa.width));
+  height = Math.max(
+    Math.min(MIN_WINDOW_HEIGHT, wa.height),
+    Math.min(height, wa.height),
+  );
+  const clampedX = Math.max(wa.x, Math.min(x, wa.x + wa.width - width));
+  const clampedY = Math.max(wa.y, Math.min(y, wa.y + wa.height - height));
+
+  return { x: clampedX, y: clampedY, width, height };
+}
+
 export function createMainWindow(): BrowserWindow {
   const state = getSettings().windowState;
+  const bounds = resolveWindowBounds(state);
   const iconPath = getAppIconPath();
   const win = new BrowserWindow({
-    x: state?.x,
-    y: state?.y,
-    width: state?.width ?? 1280,
-    height: state?.height ?? 800,
-    minWidth: 960,
-    minHeight: 600,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     backgroundColor: "#050506",
     icon: iconPath,

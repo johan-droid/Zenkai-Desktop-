@@ -15,6 +15,7 @@ import { useAsync } from '../hooks/useAsync'
 import { useCompanion, LATEST_EXTENSION_VERSION } from '../lib/useCompanion'
 import { cn } from '../lib/utils'
 import {
+  DIRECT_MOVIE_SERVER_IDS,
   fetchDetails,
   fetchEpisodes,
   fetchProviders,
@@ -76,10 +77,19 @@ export default function MovieWatchPage() {
   const list = providers.data ?? []
   const providerId = list.find((p) => p.id === params.get('p'))?.id ?? list.find((p) => p.id === readPref())?.id ?? list[0]?.id
   const provider = list.find((p) => p.id === providerId)
-  const isMovieBox = providerId === 'moviebox'
+  const isMovieBoxVariant = providerId === 'moviebox' || providerId === 'moviebox-regional'
+  const isMovieBox =
+    isMovieBoxVariant ||
+    Boolean(providerId && DIRECT_MOVIE_SERVER_IDS.has(providerId)) ||
+    Boolean(provider?.tags?.includes('Direct'))
 
   const [selectedDub, setSelectedDub] = useState<string | null>(params.get('dub')?.replace(/^-/, '') || null)
   const [selectedQuality, setSelectedQuality] = useState<string | null>(null)
+  const [playerAudio, setPlayerAudio] = useState<{ tracks: { i: number; label: string; lang: string }[]; active: number }>({
+    tracks: [],
+    active: 0,
+  })
+  const [audioSel, setAudioSel] = useState<{ i: number } | null>(null)
 
   useEffect(() => {
     setSelectedDub(params.get('dub')?.replace(/^-/, '') || null)
@@ -87,7 +97,8 @@ export default function MovieWatchPage() {
 
   useEffect(() => {
     setSelectedQuality(null)
-  }, [id, season, episode, selectedDub])
+    setAudioSel(null)
+  }, [id, season, episode, selectedDub, providerId])
 
   const [frameLoaded, setFrameLoaded] = useState(false)
   const sessionVerified = isDesktopApp() || useShieldVerified()
@@ -112,17 +123,35 @@ export default function MovieWatchPage() {
             episode,
             title: details.data.title,
             year: details.data.year || undefined,
-            dubId: selectedDub,
+            dubId: isMovieBoxVariant ? selectedDub : null,
             imdbId: details.data.imdbId,
+            regional: providerId === 'moviebox-regional',
+            serverId: providerId,
           })
         : Promise.resolve(null),
-    [sessionVerified, isMovieBox, type, id, season, episode, details.data?.title, details.data?.year, selectedDub, details.data?.imdbId, companion.installed]
+    [sessionVerified, isMovieBox, isMovieBoxVariant, type, id, season, episode, details.data?.title, details.data?.year, selectedDub, details.data?.imdbId, companion.installed, providerId]
   )
 
   const [dubCache, setDubCache] = useState<{ id: number; dubs: MovieDub[] } | null>(null)
   useEffect(() => {
     if (mbStream.data?.dubs?.length) setDubCache({ id, dubs: mbStream.data.dubs })
   }, [mbStream.data, id])
+
+  // Automatically select regional dub when Regional HLS server is selected without explicit dub param
+  useEffect(() => {
+    if (providerId === 'moviebox-regional' && !params.get('dub') && mbStream.data?.dubs?.length) {
+      const reg = mbStream.data.dubs.find(
+        (d) =>
+          /hindi|tamil|telugu|kannada|malayalam|bengali|marathi|punjabi/i.test(d.label) &&
+          d.label.toLowerCase() !== 'original',
+      )
+      if (reg && reg.id) {
+        const cleanRegId = reg.id.replace(/^-/, '')
+        if (cleanRegId !== selectedDub) setSelectedDub(cleanRegId)
+      }
+    }
+  }, [providerId, mbStream.data?.dubs, params, selectedDub])
+
   // audio versions live on MovieBox only; remember them so they stay listed while another server is open
   const dubs = mbStream.data?.dubs ?? (dubCache?.id === id ? dubCache.dubs : [])
   const curDub = dubs.find((d) => d.selected)?.id ?? dubs[0]?.id
@@ -143,7 +172,7 @@ export default function MovieWatchPage() {
         r ? n.set('room', r) : n.delete('room')
         return n
       }, { replace: true }),
-    dub: providerId === 'moviebox' ? (selectedDub ?? curDub ?? null) : null,
+    dub: isMovieBoxVariant ? (selectedDub ?? curDub ?? null) : null,
     apply: (patch) => go({ ...(patch.s != null ? { s: patch.s } : {}), ...(patch.e != null ? { e: patch.e } : {}), ...(patch.p ? { p: patch.p, dub: null } : {}), ...(patch.d ? { dub: patch.d } : {}) }),
     navigate,
   })
@@ -258,7 +287,7 @@ export default function MovieWatchPage() {
     if (party.guestLocked()) return toast('Only the party host can change the server', 'info')
     if (!sid.startsWith(DUB)) return pick(sid)
     const dub = sid.slice(DUB.length)
-    if (providerId === 'moviebox') return pickDub(dub)
+    if (isMovieBox) return pickDub(dub)
     try {
       localStorage.setItem(PREF, 'moviebox')
     } catch {
@@ -266,7 +295,7 @@ export default function MovieWatchPage() {
     }
     setSelectedDub(dub)
     go({ p: 'moviebox', dub })
-    toast(`Switched to MovieBox · ${dubs.find((d) => d.id === dub)?.label ?? 'audio'}`)
+    toast(`Switched to Direct HLS · ${dubs.find((d) => d.id === dub)?.label ?? 'audio'}`)
   }
 
   const seasons = details.data?.seasons ?? []
@@ -289,14 +318,16 @@ export default function MovieWatchPage() {
 
   const title = details.data?.title ?? 'Loading…'
   const expand = (p: (typeof list)[number]) =>
-    p.id === 'moviebox' && dubs.length > 1
+    (p.id === 'moviebox' || p.id === 'moviebox-regional') && dubs.length > 1
       ? dubs.map((d) => ({ id: DUB + d.id, name: `${p.label} · ${d.label}`, label: '', note: '', tags: [] as string[] }))
       : [{ id: p.id, name: p.label, label: '', note: '', tags: [] as string[] }]
-  const serverValue = providerId === 'moviebox' && dubs.length > 1 && curDub ? DUB + curDub : providerId ?? ''
+  const serverValue = isMovieBoxVariant && dubs.length > 1 && curDub ? DUB + curDub : providerId ?? ''
   const direct = list.filter((p) => p.tags.includes('Direct'))
   const groups = [
-    { label: 'Multi audio', items: list.filter((p) => !p.tags.includes('Direct') && p.tags.includes('Multi audio')) },
-    { label: 'Embeds', items: list.filter((p) => !p.tags.includes('Direct') && !p.tags.includes('Multi audio')) },
+    { label: 'Direct HLS Player (Native)', items: list.filter((p) => p.tags.includes('Direct')) },
+    { label: 'Regional Servers', items: list.filter((p) => !p.tags.includes('Direct') && p.tags.includes('Regional')) },
+    { label: 'Multi audio & 4K', items: list.filter((p) => !p.tags.includes('Direct') && !p.tags.includes('Regional') && p.tags.includes('Multi audio')) },
+    { label: 'Embeds', items: list.filter((p) => !p.tags.includes('Direct') && !p.tags.includes('Regional') && !p.tags.includes('Multi audio')) },
   ].filter((g) => g.items.length > 0)
   const hrefFor = (n: number) => {
     const q = new URLSearchParams(params)
@@ -392,6 +423,9 @@ export default function MovieWatchPage() {
                 isTmdb
                 onProgress={(pos, dur) => { if (dur > 0 && pos / dur >= 0.8) awardWatch() }}
                 format={type === 'movie' ? 'MOVIE' : 'TV'}
+                streamFormat={activeStream?.format || mbStream.data?.format}
+                onAudioTracks={(tracks, active) => setPlayerAudio({ tracks, active })}
+                audioSel={audioSel}
                 directSubtitles={(mbStream.data.subtitles || []).map((s, idx) => ({
                   id: s.id || `sub-${idx}`,
                   label: s.label,
@@ -416,7 +450,7 @@ export default function MovieWatchPage() {
                 servers={list.flatMap(expand)}
                 serverId={serverValue}
                 onServer={pickAny}
-                dubs={dubs}
+                dubs={isMovieBoxVariant ? dubs : []}
                 onDub={pickDub}
                 hasNextEpisode={!!nextTarget}
                 hasPrevEpisode={!!prevTarget}
@@ -455,7 +489,7 @@ export default function MovieWatchPage() {
             {(details.loading || mbStream.loading) && !mbStream.data && !mbStream.error && (
               <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black text-white/80">
                 <span className="flex items-center gap-3 text-sm">
-                  <Loader2 className="size-5 animate-spin" /> Resolving MovieBox stream…
+                  <Loader2 className="size-5 animate-spin" /> Resolving {provider?.label ?? 'Direct'} stream…
                 </span>
               </div>
             )}
@@ -463,7 +497,7 @@ export default function MovieWatchPage() {
               <div role="alert" className="absolute inset-0 grid place-items-center bg-black p-6 text-center text-white">
                 <div className="flex max-w-sm flex-col items-center gap-3">
                   <TriangleAlert className="size-7 text-amber-400" />
-                  <p className="text-sm text-white/80">{mbStream.error?.message || mbStream.data?.error || 'MovieBox stream not available for this title.'}</p>
+                  <p className="text-sm text-white/80">{mbStream.error?.message || mbStream.data?.error || `${provider?.label ?? 'Server'} stream not available for this title.`}</p>
                   {nextServer && nextServer.id !== providerId ? (
                     <button type="button" onClick={() => pick(nextServer.id)} className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-black transition active:scale-95">
                       Try {nextServer.label}
@@ -485,6 +519,7 @@ export default function MovieWatchPage() {
                   key={src.data}
                   src={src.data}
                   title={title}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
                   allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                   allowFullScreen
                   referrerPolicy="origin"
@@ -667,6 +702,52 @@ export default function MovieWatchPage() {
           </button>
         )}
       </section>
+
+      {/* Audio Channels / Dub switcher */}
+      {(playerAudio.tracks.length > 0 || (isMovieBoxVariant && dubs.length > 0)) && (
+        <div className="mt-3.5 flex flex-wrap items-center gap-2 px-3 sm:px-6 lg:px-0">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted mr-1">
+            {playerAudio.tracks.length > 0 ? 'Audio Channels:' : 'Audio Dub:'}
+          </span>
+          {playerAudio.tracks.length > 0
+            ? playerAudio.tracks.map((t) => (
+                <button
+                  key={t.i}
+                  type="button"
+                  onClick={() => setAudioSel({ i: t.i })}
+                  className={cn(
+                    pill,
+                    playerAudio.active === t.i
+                      ? 'border-transparent bg-accent text-accent-fg shadow-md shadow-accent/25'
+                      : 'border-border bg-card hover:bg-card-2 text-xs'
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))
+            : dubs.map((d) => {
+                const cleanDid = d.id.replace(/^-/, '')
+                const isSelected = selectedDub
+                  ? selectedDub === d.id || selectedDub === cleanDid
+                  : Boolean(d.selected) || d.id === curDub
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => pickDub(d.id)}
+                    className={cn(
+                      pill,
+                      isSelected
+                        ? 'border-transparent bg-accent text-accent-fg shadow-md shadow-accent/25'
+                        : 'border-border bg-card hover:bg-card-2 text-xs'
+                    )}
+                  >
+                    {d.label}
+                  </button>
+                )
+              })}
+        </div>
+      )}
 
       <div className="mt-5 px-3 sm:px-6 lg:px-0">
       </div>

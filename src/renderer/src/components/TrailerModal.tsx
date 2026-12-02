@@ -51,6 +51,7 @@ export function TrailerModal({ trailer, onClose }: { trailer: AniTrailer | null;
               title="Anime trailer"
               className="h-full w-full bg-black border-0"
               style={{ backgroundColor: '#000000' }}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               allowFullScreen
             />

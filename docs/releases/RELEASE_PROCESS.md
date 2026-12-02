@@ -131,3 +131,25 @@ A release is published **only** if all gates pass:
 - **Gate D (Runtime Verification):** Packaged AppImage extracted and verified; native ONNX binaries load; clean exit.
 - **Gate E (Update Metadata):** `latest.yml`, `latest-linux.yml`, and `SHA256SUMS.txt` cryptographic digests match packages.
 - **Gate F (Atomicity):** Both Linux and Windows packages must succeed; partial releases are prohibited.
+
+---
+
+## 6. How Users Receive the Release (In-App Notification)
+
+After a release is published, existing installations discover it automatically:
+
+1. The running app checks on startup and every 6 hours (plus manual checks from the Help menu and
+   Settings). `docs/UPDATE-SYSTEM.md` documents the discovery, verification and installation
+   lifecycle; `docs/IN-APP-UPDATE-UX.md` documents the notification itself.
+2. The in-app popup (`UpdatePrompt.tsx`) shows installed vs. available version, release date and a
+   short "What's new" summary, with **Update Now / Later / View Release Notes** actions.
+3. Dismissals are remembered **per version** (`localStorage: zenkai.update.dismissedVersion`), so
+   users are never re-interrupted for a release they declined.
+
+### Post-publish verification checklist (maintainer)
+
+- [ ] Release assets present: `latest-linux.yml`, `latest.yml`, `SHA256SUMS.txt`, platform installers.
+- [ ] Read-only GitHub check from an older installed version discovers the new release
+      (`tests/e2e/ota-updater-lifecycle.spec.ts` covers this against the live API).
+- [ ] Update popup shows the new version with correct notes in a packaged build.
+- [ ] Download verification passes and the install/restart flow completes on the test platform.

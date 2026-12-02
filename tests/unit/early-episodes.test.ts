@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { episodeCounts, anilistEpisodes } from '../../src/renderer/src/lib/episodes'
 
 describe('Episode Counts & Early Leaks Engine', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 20))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('correctly handles regular airing series', () => {
     const regular = episodeCounts({
       format: 'TV',

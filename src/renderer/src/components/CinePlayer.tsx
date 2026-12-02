@@ -298,6 +298,8 @@ export interface CinePlayerProps {
   availableEpisodes?: number
   animeId: number
   format?: string | null
+  /** container/stream format when known (e.g. 'mp4', 'mkv', 'hls') so extensionless CDN links don't hit hls.js */
+  streamFormat?: string | null
   directSubtitles?: { id: string; label: string; lang?: string; url: string }[]
   audioMode?: 'sub' | 'dub'
   hasDub?: boolean
@@ -358,6 +360,8 @@ export interface CinePlayerProps {
   watchPartyPeersCount?: number
   /** When watching together in a room as a guest (non-host), timestamp and episode changes are host-controlled */
   isPartyGuest?: boolean
+  /** party guest chose to run their own server + audio (not locked to the host's) */
+  partyOwnAv?: boolean
   qualities?: {
     label: string
     url: string
@@ -703,13 +707,16 @@ function Episodes({
 }
 
 /** Plain files (mp4 / webm / mkv) bypass hls.js; the proxied url keeps the real one in ?url= */
-const isFileSrc = (u: string) => {
+const isFileSrc = (u: string, formatHint?: string | null) => {
   if (!u) return false
   try {
+    const fmt = (formatHint || '').trim().toLowerCase()
+    let outerFmt = ''
     let curr = u
     for (let i = 0; i < 5; i++) {
       try {
         const parsed = new URL(curr, window.location.href)
+        if (!outerFmt) outerFmt = (parsed.searchParams.get('fmt') || '').toLowerCase()
         const inner = parsed.searchParams.get('url')
         if (inner) curr = inner
         else break
@@ -718,8 +725,16 @@ const isFileSrc = (u: string) => {
       }
     }
     const decoded = decodeURIComponent(curr)
-    if (/\.m3u8(\?|&|$)/i.test(decoded)) return false
-    return /\.(mp4|webm|mkv)(\?|&|$)/i.test(decoded) || /\.(mp4|webm|mkv)/i.test(decoded) || /\/sora\//i.test(decoded)
+    if (/\.m3u8(\?|&|$)/i.test(decoded) || fmt === 'hls' || outerFmt === 'hls') return false
+    if (outerFmt === 'mp4' || outerFmt === 'mkv' || outerFmt === 'webm' || fmt === 'mp4' || fmt === 'mkv' || fmt === 'webm') return true
+    return (
+      /\.(mp4|webm|mkv)(\?|&|$)/i.test(decoded) ||
+      /\.(mp4|webm|mkv)/i.test(decoded) ||
+      /\/sora\//i.test(decoded) ||
+      /pixeldrain\.|\/api\/file\//i.test(decoded) ||
+      /video-downloads\.googleusercontent\.com/i.test(decoded) ||
+      /\.r2\.(?:dev|cloudflarestorage\.com)\//i.test(decoded)
+    )
   } catch { return false }
 }
 let noSeg = false
@@ -808,7 +823,7 @@ const readPos = (id: number, ep: number) => {
 }
 
 export default function CinePlayer({
-  streamUrl, intro, outro, title, episode, episodeTitle = '', totalEpisodes, availableEpisodes, animeId, format,
+  streamUrl, intro, outro, title, episode, episodeTitle = '', totalEpisodes, availableEpisodes, animeId, format, streamFormat,
   directSubtitles = [], audioMode = 'sub', hasDub = true, hasSub = true, preview = false, onAudio, dubs, onDub, onAudioTracks, audioSel, tourReady = true, servers, serverId, onServer,
   hasNextEpisode = false, hasPrevEpisode = false, onNextEpisode, onPrevEpisode, onSelectEpisode, onPlay, onEnded, onProgress,
   autoNext = true, onAutoNext, autoSkip = false, onAutoSkip,
@@ -816,6 +831,7 @@ export default function CinePlayer({
   episodesInfo, fallbackImg, defaultRuntime, kinds,
   onVideoRef, onPlayerAction, externalControl, onWatchTogetherClick, watchPartyActive, watchPartyPeersCount, onChatClick, chatOpen = false, chatUnread = 0, chatPanel,
   isPartyGuest = false,
+  partyOwnAv = false,
   qualities, currentQuality, onQualityChange, downloadUrl, downloadFileName, rawDownloadUrl, onDownload, fallbackStreamUrl, isTmdb = false, onStreamError,
 }: CinePlayerProps) {
   const isMovie = format === 'MOVIE' || (totalEpisodes <= 1 && format !== 'TV')
@@ -953,6 +969,10 @@ export default function CinePlayer({
   const [lvl, setLvl] = useState(-1)
   const [audioTracks, setAudioTracks] = useState<{ i: number; label: string; lang: string }[]>([])
   const [audioIdx, setAudioIdx] = useState(0)
+  const avLocked = isPartyGuest && !partyOwnAv
+  /** track the viewer picked by hand (e.g. Hindi): wins over the sub/dub auto-match until they use SUB/DUB or the stream changes */
+  const pickedTrack = useRef<{ lang: string; label: string } | null>(null)
+  const prevMode = useRef(audioMode)
   const [fb, setFb] = useState<{ side: number; n: number; k: number } | null>(null)
   const [sheet, setSheet] = useState<SheetName>(null)
   const [capTab, setCapTab] = useState<'presets' | 'font' | 'text' | 'box' | 'sync'>('presets')
@@ -1202,7 +1222,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
     if (!pvOn || !p || !streamUrl) return
     const url = noSeg ? streamUrl.replace('&seg=1', '') : streamUrl
     let h: Hls | null = null
-    if (!isFileSrc(streamUrl) && Hls.isSupported()) {
+    if (!isFileSrc(streamUrl, streamFormat) && Hls.isSupported()) {
       h = new Hls({ enableWorker: false, startLevel: 0, maxBufferLength: 2, maxMaxBufferLength: 4, backBufferLength: 0, capLevelToPlayerSize: false })
       h.loadSource(url)
       h.attachMedia(p)
@@ -1247,11 +1267,32 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
     skipped.current = -1
     const saved = readPos(animeId, episode)
     const resumeTime = lastTimeRef.current > 10 ? lastTimeRef.current : saved
+    const syncNativeAudioTracks = () => {
+      const nat = (v as any).audioTracks as
+        | { length: number; [k: number]: { id?: string; label?: string; language?: string; enabled?: boolean } }
+        | undefined
+      if (!nat || nat.length === 0) return
+      const list: { i: number; label: string; lang: string }[] = []
+      let enabledIdx = 0
+      for (let k = 0; k < nat.length; k++) {
+        const tr = nat[k]
+        const rawLang = (tr?.language || '').trim()
+        const prettyLang = ISO[rawLang.toLowerCase()] || rawLang
+        const rawLabel = (tr?.label || '').trim()
+        const label = rawLabel || prettyLang || `Channel ${k + 1}`
+        list.push({ i: k, label, lang: rawLang })
+        if (tr?.enabled) enabledIdx = k
+      }
+      setAudioTracks(list)
+      setAudioIdx(enabledIdx)
+    }
+
     const onMeta = () => {
       if (v.duration && isFinite(v.duration) && v.duration > 0) setDur(v.duration)
       else if (defaultRuntime && defaultRuntime > 0) setDur(defaultRuntime * 60)
       const effectiveDur = (v.duration && isFinite(v.duration) && v.duration > 0) ? v.duration : (defaultRuntime ? defaultRuntime * 60 : 0)
       if (resumeTime > 10 && effectiveDur > 0 && resumeTime < effectiveDur - 45) v.currentTime = resumeTime
+      syncNativeAudioTracks()
       setBusy(false)
       if (!castOn.current) {
         v.play().catch(() => {
@@ -1260,7 +1301,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
       }
     }
 
-    if (isFileSrc(streamUrl) && qualities && qualities.length > 0) {
+    if (isFileSrc(streamUrl, streamFormat) && qualities && qualities.length > 0) {
       const qLevels = qualities.map((q, idx) => ({
         i: idx,
         label: q.label,
@@ -1276,7 +1317,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
     let h: Hls | null = null
     let fails = 0
 
-    if (!isFileSrc(streamUrl) && Hls.isSupported()) {
+    if (!isFileSrc(streamUrl, streamFormat) && Hls.isSupported()) {
       h = new Hls({ enableWorker: true, backBufferLength: 90, maxBufferLength: 45, startPosition: saved > 10 ? saved : -1 })
       hls.current = h
       h.loadSource(noSeg ? streamUrl.replace('&seg=1', '') : streamUrl)
@@ -1300,7 +1341,9 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
       h.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_: any, d: any) => {
         const list = (d.audioTracks || []).map((t: any, i: number) => ({ i, label: t.name || t.lang || `Track ${i + 1}`, lang: t.lang || '' }))
         setAudioTracks(list)
-        const target = findTrackForMode(list, audioMode, readAlang())
+        const pk = pickedTrack.current
+        const picked = pk ? list.find((t: any) => t.lang === pk.lang && t.label === pk.label) ?? list.find((t: any) => t.label === pk.label) ?? list.find((t: any) => pk.lang && t.lang === pk.lang) : null
+        const target = picked ?? findTrackForMode(list, audioMode, readAlang())
         if (target && h) {
           if (h.audioTrack !== target.i) h.audioTrack = target.i
           setAudioIdx(target.i)
@@ -1340,8 +1383,8 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
           onStreamError?.()
         }
       })
-    } else if (isFileSrc(streamUrl) || v.canPlayType('application/vnd.apple.mpegurl')) {
-      const cleanUrl = isFileSrc(streamUrl) ? streamUrl.replace(/([?&])seg=1(&|$)/, (_m, a, b) => (b ? a : '')) : streamUrl
+    } else if (isFileSrc(streamUrl, streamFormat) || v.canPlayType('application/vnd.apple.mpegurl')) {
+      const cleanUrl = isFileSrc(streamUrl, streamFormat) ? streamUrl.replace(/([?&])seg=1(&|$)/, (_m, a, b) => (b ? a : '')) : streamUrl
       setFileSrc(v, cleanUrl)
       v.addEventListener('loadedmetadata', onMeta)
       v.addEventListener('error', onVideoError)
@@ -1431,7 +1474,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
         v.load()
       }
     }
-  }, [streamUrl, retry, animeId, episode])
+  }, [streamUrl, streamFormat, retry, animeId, episode])
 
   /* ── Cast ── */
   useEffect(() => {
@@ -1462,7 +1505,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
       image: fallbackImg,
       time: start > 3 ? start : 0,
       autoplay: true,
-      file: isFileSrc(streamUrl),
+      file: isFileSrc(streamUrl, streamFormat),
     }).then((ok) => {
       if (!ok) {
         setBusy(false)
@@ -1975,7 +2018,20 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
   }
   const setAudioTrack = (t: { i: number; lang: string; label: string }) => {
     flash('ok', `Audio: ${t.label}`)
+    pickedTrack.current = { lang: t.lang, label: t.label }
     if (hls.current) hls.current.audioTrack = t.i
+    const nat = (vid.current as any)?.audioTracks as
+      | { length: number; [k: number]: { enabled?: boolean } }
+      | undefined
+    if (nat && nat.length > 0) {
+      for (let k = 0; k < nat.length; k++) {
+        try {
+          if (nat[k]) nat[k].enabled = k === t.i
+        } catch {
+          /* ignore read-only audioTracks implementations */
+        }
+      }
+    }
     setAudioIdx(t.i)
     const l = t.label.toLowerCase()
     const g = t.lang.toLowerCase()
@@ -1995,6 +2051,10 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
 
   // Live switch HLS audio track when audioMode ('sub' | 'dub') changes from the parent
   useEffect(() => {
+    // only when SUB/DUB itself changed; a track list refresh must not undo a hand-picked language
+    if (prevMode.current === audioMode) return
+    prevMode.current = audioMode
+    pickedTrack.current = null
     if (!audioTracks.length || !hls.current) return
     const target = findTrackForMode(audioTracks, audioMode)
     if (target && hls.current.audioTrack !== target.i) {
@@ -2504,10 +2564,10 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
               )}
             </div>
             <div className="zp-ac">
-              {dubs && dubs.length > 1 && audioTracks.length < 2 && (
+              {dubs && dubs.length > 0 && audioTracks.length < 2 && (
                 <button className="zp-b pill" data-tour="p-audio" onClick={(e) => setPop('aud', e.currentTarget)} title="Audio" aria-label="Audio">
                   <Languages />
-                  <em>{dubs.find((d) => d.selected)?.label ?? 'Audio'}</em>
+                  <em>{dubs.find((d) => d.selected)?.label ?? dubs[0]?.label ?? 'Audio'}</em>
                 </button>
               )}
               {audioTracks.length > 1 && (
@@ -2518,16 +2578,16 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
               )}
               {onAudio && audioTracks.length < 2 && (
                 <button
-                  className={cx('zp-b pill', isPartyGuest && 'opacity-50 cursor-not-allowed')}
+                  className={cx('zp-b pill', avLocked && 'opacity-50 cursor-not-allowed')}
                   data-tour="p-audio"
                   onClick={() => {
-                    if (isPartyGuest) {
+                    if (avLocked) {
                       toast('Audio mode is controlled by party host', 'info')
                       return
                     }
                     onAudio(audioMode === 'sub' ? 'dub' : 'sub')
                   }}
-                  title={isPartyGuest ? 'Audio mode is controlled by party host' : 'Switch audio'}
+                  title={avLocked ? 'Audio mode is controlled by party host' : 'Switch audio'}
                   aria-label="Switch audio"
                 >
                   <Music />
@@ -2904,8 +2964,8 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
                         transition={{ delay: 0.03 + i * 0.02, duration: 0.18 }}
                         className={cx('zp-row', t.i === audioIdx && 'on')}
                         onClick={() => {
-                          if (isPartyGuest) {
-                            toast('Audio is controlled by party host', 'info')
+                          if (avLocked) {
+                            toast('Audio is controlled by party host. Use "My own server & audio" in the party panel.', 'info')
                             closePop()
                             return
                           }
@@ -2933,7 +2993,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
                             type="button"
                             className={cx('zp-pi', audioMode === m && 'on', !avail && 'opacity-60')}
                             onClick={() => {
-                              if (isPartyGuest) {
+                              if (avLocked) {
                                 toast('Audio mode is controlled by party host', 'info')
                                 return
                               }
@@ -2958,10 +3018,10 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
                         initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.04 + i * 0.025, duration: 0.18 }}
-                        className={cx('zp-row', x.id === serverId && 'on', isPartyGuest && 'opacity-60 cursor-not-allowed')}
+                        className={cx('zp-row', x.id === serverId && 'on', avLocked && 'opacity-60 cursor-not-allowed')}
                         onClick={() => {
-                          if (isPartyGuest) {
-                            toast('Server is controlled by party host', 'info')
+                          if (avLocked) {
+                            toast('Server is controlled by party host. Use "My own server & audio" in the party panel.', 'info')
                             return
                           }
                           if (x.id !== serverId) flash('load', `Switching to ${x.name}…`)
@@ -3203,7 +3263,7 @@ const slider = (label: string, key: 'opacity' | 'lh' | 'width' | 'blur' | 'scale
             <p className="text-sm font-medium">This stream could not be loaded directly on this network.</p>
             <div className="zp-two" style={{ pointerEvents: 'auto', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
               {(() => {
-                const best = servers?.find((s) => s.id === 'vidzee' || s.id === 'videasy' || s.id === 'vidup');
+                const best = servers?.find((s) => s.id === 'cineverse' || s.id === 'vidlink' || s.id === 'vidzee' || s.id === 'videasy' || s.id === 'vidbolt' || s.id === 'smashystream' || s.id === 'vidup');
                 if (best && onServer) {
                   return (
                     <button

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+### Added
+- **Upstream Community Parity**: Post replies, emoji reactions (12 bundled reaction sprites), GIF/media attachments in party chat, session-required posting aligned with Supabase RLS, and refreshed community profile cards (`ChatMedia`, `ChatMenu`, `PartyChatPanel`, `CommunityPage`).
+- **Ascension Quest Cloud Sync**: Quest claims push through the `claim_user_quest` RPC with authoritative `user_quests` pull; new daily/weekly community and watch-party quest types.
+- **WebRTC Reliability**: Configurable STUN/TURN ICE servers (`iceServers.ts`, `VITE_TURN_*` overridable), pending-ICE candidate flushing, host promotion watchdogs, and echo-cancellation-first microphone constraints for voice calls and watch parties.
+- **Download Pause / Resume / Retry**: Byte-range `.part` resume with abort-signal plumbing in the HLS downloader, download storage usage reporting (`downloads:storage`), and matching controls in the Downloads page.
+- **In-App Update Notification Popup**: Polished glass notification showing installed vs. available version, release date, and a "What's new" summary with **Update Now / Later / View Release Notes** actions; per-version dismissal persisted across restarts, duplicate-event deduplication, download progress with `progressbar` semantics, and error/retry states (`docs/IN-APP-UPDATE-UX.md`, `docs/UPDATE-SYSTEM.md`).
+- **Window Bounds Persistence**: Main-window size/position saved and restored with off-screen clamping; native download-directory picker (`settings:pickDownloadDir`); voice-actor language toggle on details pages; `/watchlist` route alias.
+
+### Fixed
+- **SSRF Guard Hardening**: Manual redirect loop refactored into `fetchWithSafeRedirects` with per-hop safety validation; local-media serving now enforces `realpath` containment, HTTP 416 on invalid ranges, and origin-allowlisted CORS headers.
+- **`app:openFile` Containment**: UNC/network path rejection, allowed-root enforcement (downloads/videos/userData), executable-extension and `.app` bundle blocking, and symlink-realpath resolution.
+- **Trailer & Embed Sandboxing**: `sandbox` attribute applied to the trailer modal iframe alongside the existing Watch/Movie embed quarantine.
+- **Regional Movie Search**: Parallel Hindi/Tamil/Telugu regional search with auto-dub preference (`moviebox-regional` provider); removed hardcoded third-party proxy fallbacks in favor of `VITE_MOVIEBOX_PROXY_URL`.
+- **Upstream Ad-Network Service Worker Removed**: `sw.js` (3nbf4.com ad network) deleted from both public roots; it was never registered by the desktop build.
+
 ## [1.0.7] - 2026-11-26
 
 ### Added

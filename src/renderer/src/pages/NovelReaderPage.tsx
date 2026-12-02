@@ -29,6 +29,13 @@ const THEMES: Record<NovelPrefs['theme'], { label: string; bg: string; fg: strin
   light: { label: 'Light', bg: '#fafafb', fg: '#1b1b20', muted: 'rgba(27,27,32,.6)', bar: 'rgba(250,250,251,.9)', swatch: '#fafafb' },
 }
 const WIDTHS: Record<NovelPrefs['width'], string> = { narrow: '34rem', normal: '42rem', wide: '54rem' }
+const FONTS: Record<NovelPrefs['font'], { label: string; family: string }> = {
+  serif: { label: 'Serif', family: 'Georgia, "Iowan Old Style", "Times New Roman", serif' },
+  sans: { label: 'Sans', family: 'var(--font-sans)' },
+  fraunces: { label: 'Fraunces', family: '"Fraunces", Georgia, serif' },
+  'space-grotesk': { label: 'Space Grotesk', family: '"Space Grotesk", var(--font-sans)' },
+  mono: { label: 'Mono', family: 'var(--font-mono)' },
+}
 
 export default function NovelReaderPage() {
   const { source: src, slug = '', chapter = '' } = useParams()
@@ -270,7 +277,7 @@ function Reader({ source, slug, chapterSlug }: { source: NovelSource; slug: stri
                 maxWidth: WIDTHS[prefs.width],
                 fontSize: prefs.size,
                 lineHeight: prefs.line,
-                fontFamily: prefs.font === 'serif' ? 'Georgia, "Iowan Old Style", "Times New Roman", serif' : 'var(--font-sans)',
+                fontFamily: (FONTS[prefs.font] ?? FONTS.serif).family,
               }}
             >
               {content.data.paragraphs.map((p, i) => (
@@ -393,9 +400,19 @@ function Settings({ prefs, update, muted }: { prefs: NovelPrefs; update: (p: Par
 
       <div className={row}>
         <p className={lab} style={{ color: muted }}>Font</p>
-        <div className="flex gap-2">
-          <button type="button" className={seg(prefs.font === 'serif')} onClick={() => update({ font: 'serif' })} style={{ fontFamily: 'Georgia, serif' }}>Serif</button>
-          <button type="button" className={seg(prefs.font === 'sans')} onClick={() => update({ font: 'sans' })}>Sans</button>
+        <div className="grid grid-cols-2 gap-2">
+          {(Object.keys(FONTS) as NovelPrefs['font'][]).map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={prefs.font === f}
+              className={cn(seg(prefs.font === f), f === 'mono' && 'col-span-2')}
+              onClick={() => update({ font: f })}
+              style={{ fontFamily: FONTS[f].family }}
+            >
+              {FONTS[f].label}
+            </button>
+          ))}
         </div>
       </div>
 

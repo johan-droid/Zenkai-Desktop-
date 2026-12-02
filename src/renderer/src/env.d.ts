@@ -8,12 +8,17 @@ declare global {
       settings: {
         get: () => Promise<import("../../shared/settings.schema").Settings>;
         set: (patch: Partial<import("../../shared/settings.schema").Settings>) => Promise<import("../../shared/settings.schema").Settings>;
+        pickDownloadDir: IpcContract["settings:pickDownloadDir"];
       };
       downloads: {
         start: IpcContract["downloads:start"];
         resolve: IpcContract["downloads:resolve"];
         list: IpcContract["downloads:list"];
         remove: IpcContract["downloads:remove"];
+        pause: IpcContract["downloads:pause"];
+        resume: IpcContract["downloads:resume"];
+        retry: IpcContract["downloads:retry"];
+        storage: IpcContract["downloads:storage"];
       };
       rpc: {
         set: IpcContract["rpc:set"];
@@ -28,6 +33,7 @@ declare global {
         openFile?: (path: string) => Promise<void>;
         loadWebPortal?: () => void;
         onStatus: (cb: (p: IpcEvents["updater:status"]) => void) => () => void;
+        flags: { disableStartupUpdateCheck: boolean };
       };
       vision: {
         getHardwareProfile: IpcContract["vision:getHardwareProfile"];

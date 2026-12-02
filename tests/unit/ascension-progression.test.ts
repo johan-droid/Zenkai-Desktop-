@@ -60,27 +60,27 @@ describe('Ascension Progression & XP System', () => {
   it('awards +5 XP for valid chat messages up to 10 per day', async () => {
     const initialXp = getAscensionState().totalXp
 
-    // First message awards 5 XP
+    // First message awards 5 XP + auto-claims daily_community (+15 XP)
     await awardMessageXp('msg-001', 'Hello everyone!')
-    expect(getAscensionState().totalXp).toBe(initialXp + 5)
+    expect(getAscensionState().totalXp).toBe(initialXp + 20)
 
     // Same message ID does not double-award (client idempotency)
     await awardMessageXp('msg-001', 'Hello everyone!')
-    expect(getAscensionState().totalXp).toBe(initialXp + 5)
+    expect(getAscensionState().totalXp).toBe(initialXp + 20)
 
     // Too short message (< 3 characters) is not awarded
     await awardMessageXp('msg-002', 'hi')
-    expect(getAscensionState().totalXp).toBe(initialXp + 5)
+    expect(getAscensionState().totalXp).toBe(initialXp + 20)
 
-    // Rapid successive messages up to daily cap
+    // Rapid successive messages up to daily cap (5th message auto-claims weekly_community_5 +60 XP)
     for (let i = 2; i <= 10; i++) {
       await awardMessageXp(`msg-${i}`, `Message number ${i} in chat`)
     }
-    expect(getAscensionState().totalXp).toBe(initialXp + 50)
+    expect(getAscensionState().totalXp).toBe(initialXp + 125)
 
     // 11th message should be capped (max 10 / day)
     await awardMessageXp('msg-11', 'Eleven is over the cap')
-    expect(getAscensionState().totalXp).toBe(initialXp + 50)
+    expect(getAscensionState().totalXp).toBe(initialXp + 125)
   })
 
   it('records progression activity for watch_movie (75 XP)', async () => {

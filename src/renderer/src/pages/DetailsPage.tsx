@@ -5,7 +5,7 @@ import { shareMedia } from '../lib/share'
 import { useMarkDetails, useSmartBack } from '../lib/backToDetails'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, ExternalLink, Play, Radio, Share2, ShieldAlert, ShieldCheck, Star } from 'lucide-react'
-import { fetchAnimeByMalId, fetchAnimeById, fetchWatchOrder } from '../services/anilist'
+import { fetchAnimeByMalId, fetchAnimeById, fetchAnimeCharacters, fetchWatchOrder, type VoiceLanguage } from '../services/anilist'
 import { tmdbImg } from '../services/api'
 import { tmdbBackdrops } from '../services/tmdbDirect'
 import { fetchMalFull, fetchMalStats } from '../services/jikan'
@@ -115,6 +115,7 @@ export default function DetailsPage() {
   const [expanded, setExpanded] = useState(false)
   const [trailerOpen, setTrailerOpen] = useState(false)
   const [logoOk, setLogoOk] = useState(true)
+  const [voiceLang, setVoiceLang] = useState<VoiceLanguage>('JAPANESE')
 
   const anime = useAsync<AniMediaDetails>(
     () =>
@@ -135,12 +136,17 @@ export default function DetailsPage() {
   const eps = useEpisodes(tmdb, anime.data?.streamingEpisodes)
   const kinds = useFiller(anime.data, tab === 'episodes')
   const order = useAsync(async () => (tab === 'franchise' && anime.data ? fetchWatchOrder(anime.data.id) : undefined), [tab, anime.data?.id])
+  const voiceChars = useAsync(
+    () => (anime.data && tab === 'cast' && voiceLang === 'ENGLISH' ? fetchAnimeCharacters(anime.data.id, 'ENGLISH') : Promise.resolve(null)),
+    [anime.data?.id, tab, voiceLang],
+  )
   const allBackdrops = useAsync(() => (tmdb ? tmdbBackdrops(tmdb.type, tmdb.id) : Promise.resolve([] as string[])), [tmdb?.id, tmdb?.type])
 
   useEffect(() => {
     setTab('overview')
     setExpanded(false)
     setLogoOk(true)
+    setVoiceLang('JAPANESE')
   }, [rawId, fromMal])
 
   const a = anime.data
@@ -505,10 +511,37 @@ export default function DetailsPage() {
             {tab === 'cast' && (
               <div className="space-y-10">
                 <section>
-                  <h2 className={h2}>Characters</h2>
-                  {a.characters.edges.length > 0 ? (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-lg font-extrabold">Characters</h2>
+                    <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs font-bold" role="group" aria-label="Voice actor language">
+                      {(['JAPANESE', 'ENGLISH'] as const).map((lang) => (
+                        <button
+                          key={lang}
+                          type="button"
+                          aria-pressed={voiceLang === lang}
+                          onClick={() => setVoiceLang(lang)}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${
+                            voiceLang === lang ? 'bg-accent text-accent-fg' : 'text-muted hover:text-foreground'
+                          }`}
+                        >
+                          {lang === 'JAPANESE' ? 'Japanese' : 'English'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {voiceLang === 'ENGLISH' && voiceChars.loading ? (
                     <div className="grid gap-3 md:grid-cols-2">
-                      {a.characters.edges.map((e) => <CharacterCard key={e.node.id} edge={e} />)}
+                      {Array.from({ length: Math.min(a.characters.edges.length || 6, 6) }, (_, i) => (
+                        <Skeleton key={i} className="h-[96px] w-full rounded-xl" />
+                      ))}
+                    </div>
+                  ) : voiceLang === 'ENGLISH' && voiceChars.error ? (
+                    <ErrorState message={voiceChars.error.message} onRetry={voiceChars.reload} />
+                  ) : (voiceLang === 'ENGLISH' ? (voiceChars.data ?? []) : a.characters.edges).length > 0 ? (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {(voiceLang === 'ENGLISH' ? (voiceChars.data ?? []) : a.characters.edges).map((e) => (
+                        <CharacterCard key={e.node.id} edge={e} voiceLang={voiceLang} />
+                      ))}
                     </div>
                   ) : (
                     <Empty text="No character data available yet." />

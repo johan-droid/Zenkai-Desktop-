@@ -106,15 +106,18 @@ export function useReading(kind?: ReadKind): ReadingItem[] {
 }
 
 /* ---------------- reader preferences ---------------- */
+export type NovelFont = 'serif' | 'sans' | 'fraunces' | 'space-grotesk' | 'mono'
+export type MangaMode = 'webtoon' | 'ltr' | 'rtl' | 'double'
+
 export interface NovelPrefs {
   theme: 'dark' | 'sepia' | 'light' | 'black'
-  font: 'serif' | 'sans'
+  font: NovelFont
   size: number // px
   line: number // line-height
   width: 'narrow' | 'normal' | 'wide'
 }
 export interface MangaPrefs {
-  mode: 'webtoon' | 'ltr' | 'rtl'
+  mode: MangaMode
   fit: 'width' | 'height' | 'original'
   bg: 'black' | 'dark' | 'light' | 'sepia'
   /** page dimming, 40..100 (%) */

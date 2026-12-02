@@ -2,7 +2,7 @@
   {
     "id": "FEAT-BOOT-01",
     "name": "Desktop Lifecycle & Window Manager",
-    "location": "src/main/index.ts, window.ts, power.ts",
+    "location": "src/main/index.ts, src/main/window.ts, src/main/power.ts",
     "purpose": "Launch app, restore geometry, single instance, clean shutdown",
     "entryPoint": "OS launch / Terminal",
     "interactions": ["Open", "Minimize", "Restore", "Close", "Multi-window lock"],
@@ -50,7 +50,7 @@
   {
     "id": "FEAT-HUB-01",
     "name": "Section Hub & Portal",
-    "location": "src/renderer/src/components/LandingPage.tsx",
+    "location": "src/renderer/src/pages/LandingPage.tsx",
     "purpose": "Initial entry portal for anime, manga, novels, movies, community",
     "entryPoint": "App root #/",
     "interactions": ["Click portal cards", "Quick start buttons", "Keyboard 1-4"],
@@ -66,7 +66,7 @@
   {
     "id": "FEAT-ANIME-01",
     "name": "Anime Homepage & Hero Carousel",
-    "location": "src/renderer/src/components/HomePage.tsx, HeroCarousel.tsx",
+    "location": "src/renderer/src/pages/HomePage.tsx, src/renderer/src/components/HeroCarousel.tsx",
     "purpose": "Discover trending, seasonal, and top-rated anime",
     "entryPoint": "Sidebar 'Anime' or #/home",
     "interactions": ["Slide carousel", "Click Watch Now", "Click Info", "Hover preview"],
@@ -82,7 +82,7 @@
   {
     "id": "FEAT-ANIME-02",
     "name": "Anime Catalog & Filters",
-    "location": "src/renderer/src/components/CatalogPage.tsx",
+    "location": "src/renderer/src/pages/CatalogPage.tsx",
     "purpose": "Browse anime library with multi-genre filters",
     "entryPoint": "Sidebar 'Catalog' / Header",
     "interactions": ["Search filter", "Sort selector", "Format filter", "Infinite scroll"],
@@ -98,7 +98,7 @@
   {
     "id": "FEAT-ANIME-03",
     "name": "Anime Details & Episode Selector",
-    "location": "src/renderer/src/components/DetailsPage.tsx, EpisodeList.tsx",
+    "location": "src/renderer/src/pages/DetailsPage.tsx, src/renderer/src/components/EpisodeList.tsx",
     "purpose": "Inspect anime metadata, characters, reviews, and episode grid",
     "entryPoint": "Click any anime card",
     "interactions": ["Select episode", "Switch Dub/Sub", "Toggle Watchlist status", "Trailer modal"],
@@ -114,7 +114,7 @@
   {
     "id": "FEAT-ANIME-04",
     "name": "Real-time Video Player (CinePlayer)",
-    "location": "src/renderer/src/components/WatchPage.tsx, CinePlayer.tsx",
+    "location": "src/renderer/src/pages/WatchPage.tsx, src/renderer/src/components/CinePlayer.tsx",
     "purpose": "Stream HLS video with full playback controls",
     "entryPoint": "Click episode in Details or Continue row",
     "interactions": ["Play/pause", "Seek", "Volume", "Full screen", "Hotkeys (Space, F, M, Arrow keys)"],
@@ -130,7 +130,7 @@
   {
     "id": "FEAT-ANIME-05",
     "name": "Server Failover & Quality Switcher",
-    "location": "src/renderer/src/components/CinePlayer.tsx, ServerMenu.tsx, ServerPopup.tsx",
+    "location": "src/renderer/src/components/CinePlayer.tsx, src/renderer/src/components/ServerMenu.tsx, src/renderer/src/components/ServerPopup.tsx",
     "purpose": "Switch streaming providers if server is buffering or blocked",
     "entryPoint": "Player gear / server button",
     "interactions": ["Select Megaplay, Gogoanime, Vidstreaming", "Toggle 1080p/720p/auto"],
@@ -178,7 +178,7 @@
   {
     "id": "FEAT-MANGA-01",
     "name": "Manga Catalog & Details",
-    "location": "src/renderer/src/components/MangaHomePage.tsx",
+    "location": "src/renderer/src/pages/MangaHomePage.tsx",
     "purpose": "Browse and discover manga series",
     "entryPoint": "Sidebar 'Manga'",
     "interactions": ["Filter genres", "Sort popular/updated", "Click manga card"],
@@ -194,7 +194,7 @@
   {
     "id": "FEAT-MANGA-02",
     "name": "Manga Interactive Reader",
-    "location": "src/renderer/src/components/MangaReaderPage.tsx",
+    "location": "src/renderer/src/pages/MangaReaderPage.tsx",
     "purpose": "Full-screen image reader with continuous and paged modes",
     "entryPoint": "Click chapter in manga details",
     "interactions": ["Next/prev page", "Zoom", "Fit width/height", "Reading direction (LTR/RTL)"],
@@ -210,7 +210,7 @@
   {
     "id": "FEAT-NOVEL-01",
     "name": "Light Novel Catalog & Discovery",
-    "location": "src/renderer/src/components/NovelHomePage.tsx, FindPage.tsx",
+    "location": "src/renderer/src/pages/NovelHomePage.tsx, src/renderer/src/pages/FindPage.tsx",
     "purpose": "Browse light novels from multiple translation aggregators",
     "entryPoint": "Sidebar 'Novels'",
     "interactions": ["Search titles", "Filter status", "Browse tags"],
@@ -226,7 +226,7 @@
   {
     "id": "FEAT-NOVEL-02",
     "name": "Light Novel Text Reader",
-    "location": "src/renderer/src/components/NovelReaderPage.tsx",
+    "location": "src/renderer/src/pages/NovelReaderPage.tsx",
     "purpose": "Clean typographic reader with font/size/spacing controls",
     "entryPoint": "Click chapter in novel details",
     "interactions": ["Change font", "Adjust text size", "Dark/sepia/light modes", "Chapter jump"],
@@ -242,7 +242,7 @@
   {
     "id": "FEAT-MOVIES-01",
     "name": "Movies & TV Shows Discovery",
-    "location": "src/renderer/src/components/MoviesHomePage.tsx",
+    "location": "src/renderer/src/pages/MoviesHomePage.tsx",
     "purpose": "Browse trending and popular movies and TV series",
     "entryPoint": "Sidebar 'Movies'",
     "interactions": ["Browse categories", "Click movie poster", "Watch trailer"],
@@ -258,13 +258,13 @@
   {
     "id": "FEAT-MOVIES-02",
     "name": "Movies Stream Player",
-    "location": "src/renderer/src/components/MovieWatchPage.tsx",
+    "location": "src/renderer/src/pages/MovieWatchPage.tsx",
     "purpose": "Stream movies and TV episodes with multi-server support",
     "entryPoint": "Click Watch on movie details",
-    "interactions": ["Play", "Season/episode switcher", "Audio track toggle"],
+    "interactions": ["Play", "Season/episode switcher", "Server group pills (Direct HLS, Regional, Multi audio & 4K, Embeds)", "Audio Channels / Audio Dub switcher"],
     "dependencies": ["Movie Stream APIs"],
-    "testFile": "tests/unit/playback-correctness.test.ts",
-    "testCases": ["verifies playback controls and state transitions"],
+    "testFile": "tests/unit/movie-providers.test.ts",
+    "testCases": ["defaults to a provider that actually plays", "hides unreachable embed hosts"],
     "acceptanceGate": "GATE-MOVIES",
     "preconditions": "Movie stream resolved",
     "expectedBehavior": "Clean video stream, auto-resume from last timestamp",
@@ -306,7 +306,7 @@
   {
     "id": "FEAT-DOWNLOADS-01",
     "name": "HLS Video Download Engine",
-    "location": "src/renderer/src/components/DownloadsPage.tsx, src/main/downloads/*",
+    "location": "src/renderer/src/pages/DownloadsPage.tsx, src/main/downloads/*",
     "purpose": "Download anime episodes for offline viewing",
     "entryPoint": "Details page 'Download' button or /downloads",
     "interactions": ["Start download", "Pause", "Resume", "Cancel", "Multi-stream concurrency"],
@@ -322,7 +322,7 @@
   {
     "id": "FEAT-DOWNLOADS-02",
     "name": "Offline Media Playback",
-    "location": "src/renderer/src/components/DownloadsPage.tsx, open-file.ipc.ts",
+    "location": "src/renderer/src/pages/DownloadsPage.tsx, src/main/ipc/open-file.ipc.ts",
     "purpose": "Watch downloaded files directly inside Zenkai Desktop without internet",
     "entryPoint": "Downloads page 'Play' button",
     "interactions": ["Click downloaded item", "Seek offline video", "Delete file from disk"],
@@ -338,7 +338,7 @@
   {
     "id": "FEAT-PROFILE-01",
     "name": "User Profile & AniList Sync",
-    "location": "src/renderer/src/components/ProfilePage.tsx",
+    "location": "src/renderer/src/pages/ProfilePage.tsx",
     "purpose": "View watch statistics, sync with AniList, manage account",
     "entryPoint": "Sidebar 'Profile' or Header avatar",
     "interactions": ["Connect AniList", "Sync library", "View episode hours", "Switch tabs"],
@@ -354,7 +354,7 @@
   {
     "id": "FEAT-PROFILE-02",
     "name": "Profile Customizer & Badges",
-    "location": "src/renderer/src/components/ProfileCustomizer.tsx, ImageCropper.tsx",
+    "location": "src/renderer/src/components/ProfileCustomizer.tsx, src/renderer/src/components/ImageCropper.tsx",
     "purpose": "Customize user banner, avatar, title badge, and color accent",
     "entryPoint": "Profile page 'Edit Profile'",
     "interactions": ["Upload avatar", "Crop image", "Select theme accent", "Choose badges"],
@@ -370,10 +370,10 @@
   {
     "id": "FEAT-COMMUNITY-01",
     "name": "Community Hub & Live Chat",
-    "location": "src/renderer/src/components/CommunityPage.tsx",
+    "location": "src/renderer/src/pages/CommunityPage.tsx, src/renderer/src/components/ChatMenu.tsx, src/renderer/src/components/ChatMedia.tsx",
     "purpose": "Chat in anime community rooms with other fans",
     "entryPoint": "Sidebar 'Community'",
-    "interactions": ["Send messages", "Post reactions", "Switch rooms"],
+    "interactions": ["Log in to message", "Send messages", "Reply to messages", "Post Fluent Emoji reactions", "Message options menu (react, reply, copy, edit, unsend)", "View media lightbox", "Switch rooms"],
     "dependencies": ["Supabase Realtime WebSocket"],
     "testFile": "tests/unit/desktop-navigation.test.ts",
     "testCases": ["community route mounts safely"],
@@ -386,7 +386,7 @@
   {
     "id": "FEAT-MESSAGES-01",
     "name": "Direct Messaging",
-    "location": "src/renderer/src/components/MessagesPage.tsx",
+    "location": "src/renderer/src/pages/MessagesPage.tsx",
     "purpose": "Send 1-on-1 private messages to friends",
     "entryPoint": "Header message icon or user profile",
     "interactions": ["Type message", "Send stickers", "View unread badges"],
@@ -402,10 +402,10 @@
   {
     "id": "FEAT-PARTY-01",
     "name": "WebRTC Watch Party",
-    "location": "src/renderer/src/components/WatchPartyPage.tsx, PartyChatPanel.tsx",
+    "location": "src/renderer/src/pages/WatchPartyPage.tsx, src/renderer/src/pages/WatchPage.tsx, src/renderer/src/components/PartyChatPanel.tsx",
     "purpose": "Synchronized watch parties with live chat and synchronized playhead",
     "entryPoint": "Details page 'Watch Party' or /watchparty",
-    "interactions": ["Create room", "Share room code", "Play/pause sync", "Room chat"],
+    "interactions": ["Create room", "Share room code", "Play/pause sync", "Room chat", "Toggle guest own server & audio"],
     "dependencies": ["WebRTC Mesh", "PeerJS"],
     "testFile": "tests/unit/desktop-navigation.test.ts",
     "testCases": ["watchparty route mounts safely"],
@@ -418,7 +418,7 @@
   {
     "id": "FEAT-ASCENSION-01",
     "name": "Ascension RPG & Daily Quests",
-    "location": "src/renderer/src/components/AscensionPage.tsx, SystemLevelUpModal.tsx",
+    "location": "src/renderer/src/pages/AscensionPage.tsx, src/renderer/src/components/ascension/SystemLevelUpModal.tsx",
     "purpose": "Gamified rewards, XP progression, daily streak tracking, rank titles",
     "entryPoint": "Sidebar 'Ascension' or Level badge",
     "interactions": ["Claim daily streak", "Complete watch quests", "Inspect rank rewards"],
@@ -482,7 +482,7 @@
   {
     "id": "FEAT-UPDATER-01",
     "name": "Production OTA Update Engine",
-    "location": "src/renderer/src/components/UpdatePrompt.tsx, src/main/updater.ts, updater.ipc.ts",
+    "location": "src/renderer/src/components/UpdatePrompt.tsx, src/main/updater.ts, src/main/ipc/updater.ipc.ts",
     "purpose": "Check GitHub releases, background download, hash verification, restart",
     "entryPoint": "Settings 'Check Updates' or auto-check",
     "interactions": ["Click Check", "Click Download", "Click Restart & Install", "Switch Stable/Beta channel"],
@@ -498,7 +498,7 @@
   {
     "id": "FEAT-THEME-01",
     "name": "System / Dark / Light Theme Engine",
-    "location": "src/renderer/src/components/ThemeToggle.tsx, index.css",
+    "location": "src/renderer/src/components/ThemeToggle.tsx, src/renderer/src/index.css",
     "purpose": "Customize application theme and visual appearance",
     "entryPoint": "Header theme button / Settings",
     "interactions": ["Select System / Dark / Light mode"],
@@ -578,7 +578,7 @@
   {
     "id": "FEAT-RECOVERY-01",
     "name": "Fault Isolation & Error Boundaries",
-    "location": "src/renderer/src/components/ErrorBoundary.tsx, ErrorScreen.tsx, BustedPage.tsx",
+    "location": "src/renderer/src/components/ErrorBoundary.tsx, src/renderer/src/components/ErrorScreen.tsx, src/renderer/src/pages/BustedPage.tsx",
     "purpose": "Prevent white screen crashes on unhandled render errors",
     "entryPoint": "Route error or API failure",
     "interactions": ["Click 'Try Again'", "Click 'Return Home'", "View error stack"],

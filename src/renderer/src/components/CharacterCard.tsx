@@ -2,8 +2,8 @@ import type { AniCharacterEdge } from '../types/anime'
 import { humanize } from '../lib/utils'
 import { SpotlightCard } from './SpotlightCard'
 
-/** Character on the left, Japanese voice actor on the right. */
-export function CharacterCard({ edge }: { edge: AniCharacterEdge }) {
+/** Character on the left, voice actor on the right. */
+export function CharacterCard({ edge, voiceLang = 'JAPANESE' }: { edge: AniCharacterEdge; voiceLang?: 'JAPANESE' | 'ENGLISH' }) {
   const va = edge.voiceActors[0]
   return (
     <SpotlightCard className="transition-transform duration-300 hover:-translate-y-1">
@@ -30,7 +30,7 @@ export function CharacterCard({ edge }: { edge: AniCharacterEdge }) {
             />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{va.name.full}</p>
-              <p className="mt-0.5 text-xs text-muted">Japanese VA</p>
+              <p className="mt-0.5 text-xs text-muted">{voiceLang === 'ENGLISH' ? 'English VA' : 'Japanese VA'}</p>
             </div>
           </div>
         )}

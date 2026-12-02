@@ -19,6 +19,7 @@ export interface UpdateCheckResult {
   releaseDate?: string;
   notes?: string;
   mandatory?: boolean;
+  releaseUrl?: string;
   assetUrl?: string;
   assetName?: string;
   sha256?: string;
@@ -379,6 +380,7 @@ export function setupAutoUpdater(): void {
       version: info.version,
       releaseDate: typeof info.releaseDate === "string" ? info.releaseDate : undefined,
       notes: typeof info.releaseNotes === "string" ? info.releaseNotes : undefined,
+      releaseUrl: `https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v${info.version}`,
       sha256: typeof info.sha512 === "string" ? info.sha512 : undefined,
     };
 
@@ -386,6 +388,9 @@ export function setupAutoUpdater(): void {
       status: "available",
       version: info.version,
       notes: typeof info.releaseNotes === "string" ? info.releaseNotes : undefined,
+      releaseDate: latestUpdateResult.releaseDate,
+      releaseUrl: latestUpdateResult.releaseUrl,
+      currentVersion: app.getVersion(),
     });
 
     if (isPlaybackActive()) {
@@ -628,6 +633,7 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
           channel: newest.prerelease ? "beta" : "stable",
           releaseDate: newest.published_at,
           notes: newest.body,
+          releaseUrl: newest.html_url,
           assetUrl: matchingAssetUrl,
           assetName: matchingAssetName,
           sha256: expectedSha256,
@@ -644,6 +650,9 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
           status: "available",
           version: newVer,
           notes: newest.body,
+          releaseDate: newest.published_at,
+          releaseUrl: newest.html_url,
+          currentVersion: currentVersion,
         });
 
         if (!isPlaybackActive()) {

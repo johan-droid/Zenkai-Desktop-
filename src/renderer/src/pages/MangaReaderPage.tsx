@@ -21,7 +21,7 @@ const BG: Record<MangaPrefs['bg'], { bg: string; fg: string; bar: string }> = {
 }
 const WEBTOON_W: Record<MangaPrefs['width'], string | undefined> = { narrow: '32rem', medium: '44rem', wide: '60rem', full: undefined }
 const GAP: Record<MangaPrefs['gap'], string> = { none: '0px', small: '8px', large: '24px' }
-const MODE_LABEL: Record<MangaPrefs['mode'], string> = { webtoon: 'Webtoon', ltr: 'Left → Right', rtl: 'Right → Left' }
+const MODE_LABEL: Record<MangaPrefs['mode'], string> = { webtoon: 'Webtoon', ltr: 'Left → Right', rtl: 'Right → Left', double: 'Double Page' }
 const HEADER_H = 56
 
 export default function MangaReaderPage() {
@@ -135,11 +135,12 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
 
   const theme = BG[prefs.bg]
   const rtl = prefs.mode === 'rtl'
+  const isDouble = prefs.mode === 'double'
   const paged = prefs.mode !== 'webtoon'
   const last = pages.length - 1
-  /** paged modes get one extra "end of chapter" card unless auto-next is on */
-  const count = pages.length + (paged && !prefs.autoNext ? 1 : 0)
   const atEnd = paged && !prefs.autoNext && pageIdx >= pages.length
+  const spreadIdx = isDouble && !atEnd ? pageIdx - (pageIdx % 2) : pageIdx
+  const pageStep = isDouble ? 2 : 1
 
   const update = useCallback((p: Partial<MangaPrefs>) => {
     setPrefs((old) => {
@@ -201,7 +202,7 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
   }, [prefs.keepAwake])
 
   /* bookmark */
-  const progress = last > 0 ? Math.min(1, pageIdx / last) : pages.length ? 1 : 0
+  const progress = last > 0 ? Math.min(1, (isDouble && spreadIdx + 2 >= pages.length ? last : spreadIdx) / last) : pages.length ? 1 : 0
   const latest = useRef(progress)
   latest.current = progress
   useEffect(() => {
@@ -240,8 +241,9 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
   /* warm the next images in paged modes */
   useEffect(() => {
     if (!paged) return
-    for (const u of pages.slice(pageIdx + 1, pageIdx + 4)) new Image().src = u
-  }, [paged, pageIdx, pages])
+    const ahead = isDouble ? 6 : 4
+    for (const u of pages.slice(spreadIdx + pageStep, spreadIdx + ahead)) new Image().src = u
+  }, [paged, isDouble, spreadIdx, pageStep, pages])
 
   /* webtoon: which page is in view */
   useEffect(() => {
@@ -285,23 +287,30 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
     (dir: 1 | -1) => {
       // dir: +1 = forward in reading order
       if (dir === 1) {
-        if (pageIdx < count - 1) setPageIdx(pageIdx + 1)
+        if (spreadIdx + pageStep < pages.length) setPageIdx(spreadIdx + pageStep)
+        else if (!prefs.autoNext && !atEnd) setPageIdx(pages.length)
         else toChapter(newer)
-      } else if (pageIdx > 0) setPageIdx(pageIdx - 1)
-      else toChapter(older)
+      } else if (atEnd) {
+        setPageIdx(isDouble ? Math.floor((pages.length - 1) / 2) * 2 : Math.max(0, pages.length - 1))
+      } else if (spreadIdx > 0) {
+        setPageIdx(Math.max(0, spreadIdx - pageStep))
+      } else {
+        toChapter(older)
+      }
       if (paged) window.scrollTo({ top: 0, left: 0 })
     },
-    [pageIdx, count, newer, older, toChapter, paged],
+    [spreadIdx, pageStep, pages.length, prefs.autoNext, atEnd, isDouble, newer, older, toChapter, paged],
   )
 
   const goPage = useCallback(
     (i: number) => {
-      const n = Math.max(0, Math.min(pages.length - 1, i))
+      const clamped = Math.max(0, Math.min(pages.length - 1, i))
+      const n = isDouble ? clamped - (clamped % 2) : clamped
       setPageIdx(n)
       if (paged) window.scrollTo({ top: 0, left: 0 })
       else jumpTo(n)
     },
-    [pages.length, paged, jumpTo],
+    [pages.length, isDouble, paged, jumpTo],
   )
 
   const toggleAuto = useCallback(() => {
@@ -350,10 +359,10 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
 
   useEffect(() => {
     if (!running || !paged) return
-    if (pageIdx >= last) return setAuto(false)
+    if (spreadIdx + pageStep >= pages.length) return setAuto(false)
     const t = window.setTimeout(() => step(1), prefs.autoSecs * 1000)
     return () => window.clearTimeout(t) // a manual turn changes pageIdx and restarts the countdown
-  }, [running, paged, pageIdx, last, step, prefs.autoSecs])
+  }, [running, paged, spreadIdx, pageStep, pages.length, step, prefs.autoSecs])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -408,7 +417,10 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
   const sorted = useMemo(() => [...chapters].reverse(), [chapters])
   const barShown = bar || panel !== 'none'
   const pct = Math.round(progress * 100)
-  const pageNo = Math.min(pageIdx + 1, pages.length)
+  const pageNo = Math.min(spreadIdx + 1, pages.length)
+  const spreadEnd = isDouble && !atEnd ? Math.min(pages.length, spreadIdx + 2) : pageNo
+  const pageText = isDouble && spreadEnd > pageNo ? `${pageNo}–${spreadEnd}` : `${pageNo}`
+  const secondPage = isDouble && spreadIdx + 1 < pages.length ? pages[spreadIdx + 1] : null
   const chapterPos = idx >= 0 ? `${idx + 1}/${chapters.length}` : null
   const subtitle = current?.title && current.title.trim() && current.title.trim() !== `Chapter ${current.number}` ? current.title : null
   const topPad = HEADER_H + (prefs.infoBar ? 30 : 0)
@@ -449,7 +461,7 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
         </div>
         {prefs.infoBar && (
           <div className="mx-auto flex h-[30px] max-w-4xl items-center gap-x-3 overflow-hidden whitespace-nowrap px-4 text-[11px] tabular-nums opacity-75 sm:px-6">
-            <span className="font-semibold text-accent">{pages.length ? `Page ${pageNo}/${pages.length}` : 'Loading…'}</span>
+            <span className="font-semibold text-accent">{pages.length ? `Page ${pageText}/${pages.length}` : 'Loading…'}</span>
             <span>{pct}%</span>
             {chapterPos && <span>Ch. {chapterPos}</span>}
             <span className="truncate">{sourceName}</span>
@@ -468,7 +480,7 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
       {/* tiny counter that stays when the bars are hidden */}
       {prefs.pageBadge && !barShown && pages.length > 0 && (
         <div aria-hidden className="pointer-events-none fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold tabular-nums text-white backdrop-blur-md">
-          {pageNo} / {pages.length}
+          {pageText} / {pages.length}
         </div>
       )}
 
@@ -496,10 +508,41 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
           onPointerDown={onPointerDown}
           onPointerUp={onPointerUp}
           className={cn('mx-auto flex min-h-svh select-none', prefs.fit === 'original' ? 'touch-auto overflow-auto' : 'touch-pan-y')}
-          style={{ maxWidth: prefs.fit === 'width' ? '56rem' : undefined }}
+          style={{ maxWidth: prefs.fit === 'width' ? (isDouble ? '80rem' : '56rem') : undefined }}
         >
           {atEnd ? (
             <EndCard label={chapterLabel} hasNext={!!newer} hasPrev={!!older} onPrev={() => toChapter(older)} onNext={() => toChapter(newer)} details={details} />
+          ) : isDouble ? (
+            <div className={cn('m-auto', prefs.fit === 'original' ? 'w-max' : 'w-full px-1 sm:px-3')}>
+              <div className={cn(prefs.fit === 'original' ? 'flex items-center justify-center gap-2 w-max' : 'grid items-center gap-1 sm:gap-2', prefs.fit !== 'original' && (secondPage ? 'grid-cols-2' : 'grid-cols-1'))}>
+                <PageImg
+                  key={`${chapterId}:${spreadIdx}`}
+                  source={source}
+                  src={pages[spreadIdx]}
+                  alt={`Page ${spreadIdx + 1}`}
+                  eager
+                  className={cn(
+                    prefs.grayscale && 'grayscale',
+                    prefs.fit === 'height' && 'mx-auto max-h-svh w-auto object-contain',
+                    prefs.fit === 'original' && 'mx-auto w-auto max-w-none',
+                  )}
+                />
+                {secondPage && (
+                  <PageImg
+                    key={`${chapterId}:${spreadIdx + 1}`}
+                    source={source}
+                    src={secondPage}
+                    alt={`Page ${spreadIdx + 2}`}
+                    eager
+                    className={cn(
+                      prefs.grayscale && 'grayscale',
+                      prefs.fit === 'height' && 'mx-auto max-h-svh w-auto object-contain',
+                      prefs.fit === 'original' && 'mx-auto w-auto max-w-none',
+                    )}
+                  />
+                )}
+              </div>
+            </div>
           ) : (
             // m-auto centres the page both ways and, unlike items/justify-center, never clips an oversized page
             <div className={cn('m-auto', prefs.fit === 'original' ? 'w-max' : 'w-full')}>
@@ -566,12 +609,12 @@ function Reader({ id, chapterId }: { id: string; chapterId: string }) {
             <button type="button" aria-label="Previous chapter" title="Previous chapter" disabled={!older} onClick={() => toChapter(older)} className="grid size-9 shrink-0 place-items-center rounded-full transition enabled:hover:bg-black/10 enabled:active:scale-90 disabled:opacity-30">
               <ChevronLeft className="size-5" />
             </button>
-            <span className="w-7 text-right">{pageNo}</span>
+            <span className="min-w-7 text-right">{pageText}</span>
             <input
               type="range"
               min={0}
               max={Math.max(0, last)}
-              value={Math.min(pageIdx, Math.max(0, last))}
+              value={Math.min(spreadIdx, Math.max(0, last))}
               onChange={(e) => goPage(Number(e.target.value))}
               aria-label="Page"
               dir={rtl ? 'rtl' : 'ltr'}
@@ -660,6 +703,7 @@ function ReaderSettings({ prefs, update, onReset }: { prefs: MangaPrefs; update:
             ['webtoon', 'Webtoon', 'Continuous vertical scroll'],
             ['ltr', 'Left to right', 'Western comics, one page at a time'],
             ['rtl', 'Right to left', 'Traditional manga, one page at a time'],
+            ['double', 'Double page', 'Two pages side-by-side spread'],
           ] as const).map(([m, name, hint]) => (
             <button key={m} type="button" aria-pressed={prefs.mode === m} onClick={() => update({ mode: m })} className={cn('rounded-2xl border px-4 py-3 text-left transition active:scale-[0.98]', prefs.mode === m ? 'border-accent bg-accent/15' : 'border-current/20')}>
               <span className="block text-sm font-semibold">{name}</span>

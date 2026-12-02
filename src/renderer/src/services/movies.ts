@@ -3,6 +3,11 @@ import { apiUrl } from './api'
 import { listProviders, providerUrl } from '../lib/providers'
 import { isCompanionActive } from '../lib/useCompanion'
 
+export const DIRECT_MOVIE_SERVER_IDS = new Set([
+  'moviebox',
+  'moviebox-regional',
+])
+
 export type MediaType = 'movie' | 'tv'
 
 export interface MovieItem {
@@ -86,8 +91,13 @@ const toItem = (r: RawItem, fallback: MediaType): MovieItem | null => {
 
 const mem = new Map<string, Promise<unknown>>()
 
-const RAILWAY_URL = 'https://zenkai-movies-production.up.railway.app'
-const LOVABLE_PROXY_URL = 'https://webpage-launchpad.lovable.app/api/public/proxy'
+// MovieBox stream service (Hugging Face Space, Railway, or custom proxy): set VITE_MOVIEBOX_PROXY_URL; when unset the Pages worker is used
+const RAILWAY_URL = (
+  (import.meta.env.VITE_MOVIEBOX_PROXY_URL as string | undefined) ||
+  (import.meta.env.VITE_RAILWAY_URL as string | undefined) ||
+  (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+  ''
+).replace(/\/+$/, '')
 
 async function get<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
   const qs = new URLSearchParams()
@@ -98,29 +108,7 @@ async function get<T>(path: string, params: Record<string, string | number | und
   if (hit) return hit as Promise<T>
 
   const p = (async () => {
-    // 1. Fetch via Railway through Lovable Edge Proxy (bypasses ISP blocks, Cloudflare 100k limits, and anti-bot checks)
-    const sub = path.startsWith('movies/') ? path.slice('movies/'.length) : path
-    const railwayUrl = `${RAILWAY_URL}/api/movies/${sub}${tail}`
-    const lovableUrl = `${LOVABLE_PROXY_URL}?url=${encodeURIComponent(railwayUrl)}`
-
-    try {
-      const res = await fetch(lovableUrl, { signal: AbortSignal.timeout(6000) })
-      if (res.ok) {
-        const data = await res.json().catch(() => null)
-        if (data && !data.error) return data as T
-      }
-    } catch {}
-
-    // 2. Direct Railway fallback
-    try {
-      const res = await fetch(railwayUrl, { signal: AbortSignal.timeout(6000) })
-      if (res.ok) {
-        const data = await res.json().catch(() => null)
-        if (data && !data.error) return data as T
-      }
-    } catch {}
-
-    // 3. Cloudflare Pages Worker fallback
+    // TMDB data comes from our own Pages worker (it holds the TMDB keys); the Railway/Space service only resolves streams
     const res = await fetch(url).catch(() => null)
     const data = res ? ((await res.json().catch(() => null)) as T | { error?: string } | null) : null
     if (!res || !res.ok || !data) throw new Error((data as { error?: string } | null)?.error ?? `Request failed`)
@@ -320,8 +308,6 @@ export interface MovieStreamResult {
   referer: string
 }
 
-const MOVIEBOX_SERVICE_URL = ((import.meta.env.VITE_MOVIEBOX_PROXY_URL as string | undefined) || 'https://zenkai-movies-production.up.railway.app').replace(/\/+$/, '')
-
 // When the Zenkai extension is installed it injects window.__ZENKAI_COMPANION__.
 // We use that to send the correct Referer/Origin so the MovieBox CDN accepts direct requests.
 function getExtensionHeaders(): Record<string, string> {
@@ -343,24 +329,33 @@ export async function fetchMovieBoxStream(p: {
   year?: string
   dubId?: string | null
   imdbId?: string | null
+  regional?: boolean
+  serverId?: string | null
+  fresh?: boolean
 }): Promise<MovieStreamResult> {
+  const rawServer = (p.serverId || 'moviebox').toLowerCase()
+  const serverParam = rawServer === 'moviebox-regional' ? 'moviebox' : rawServer
+
   const qs = new URLSearchParams({
     id: String(p.id),
     type: p.type,
     s: String(p.season ?? 1),
     e: String(p.episode ?? 1),
+    server: serverParam,
   })
   if (p.title) qs.set('title', p.title)
   if (p.year) qs.set('year', p.year)
   if (p.dubId) qs.set('dub', p.dubId)
   if (p.imdbId) qs.set('imdb', p.imdbId)
+  if (p.regional) qs.set('regional', 'true')
+  if (p.fresh) qs.set('fresh', '1')
 
   let data: any = null
   let resOk = false
 
-  // 1. Primary: Direct Railway midman call (fast, global US MovieBox profile, direct streaming proxy)
-  if (MOVIEBOX_SERVICE_URL) {
-    const railwayUrl = `${MOVIEBOX_SERVICE_URL}/api/movies/stream?${qs}`
+  // 1. Primary: Direct Railway/Space midman call when configured
+  if (RAILWAY_URL) {
+    const railwayUrl = `${RAILWAY_URL}/api/movies/stream?${qs}`
     try {
       const res = await fetch(railwayUrl, {
         signal: AbortSignal.timeout(8000),
@@ -409,7 +404,7 @@ export async function fetchMovieBoxStream(p: {
   }
 
   if (!data?.success || !data?.streams?.length) {
-    throw new Error(data?.error ?? 'MovieBox stream not available for this title')
+    throw new Error(data?.error ?? `${rawServer} stream not available for this title`)
   }
 
   // Ensure subtitles are populated even if primary midman did not return them
@@ -481,7 +476,7 @@ export async function fetchMovieBoxStream(p: {
       return apiUrl(u.startsWith('/proxy') ? u : `/proxy?url=${encodeURIComponent(rawUrl || u)}&referer=${encodeURIComponent('https://123moviesfree.club/')}`)
     }
 
-    return MOVIEBOX_SERVICE_URL ? `${MOVIEBOX_SERVICE_URL}${u}` : apiUrl(u)
+    return RAILWAY_URL ? `${RAILWAY_URL}${u}` : apiUrl(u)
   }
 
   const resolveStreamUrl = (u?: string, rawUrl?: string) => {
@@ -528,6 +523,8 @@ export async function fetchMovieBoxStream(p: {
     })),
   }
 }
+
+export const fetchDirectMovieStream = fetchMovieBoxStream
 
 export async function resolveProvider(p: { providerId: string; type: MediaType; tmdbId: number; season?: number; episode?: number }): Promise<string> {
   const url = providerUrl(p.providerId, p.type, p.tmdbId, p.season ?? 1, p.episode ?? 1)

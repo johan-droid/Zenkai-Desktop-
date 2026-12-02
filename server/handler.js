@@ -3,17 +3,20 @@
 let fsNode = null;
 let pathNode = null;
 let streamNode = null;
+let osNode = null;
 
 async function loadLocalMediaModules() {
-  if (fsNode && pathNode && streamNode) return true;
+  if (fsNode && pathNode && streamNode && osNode) return true;
   if (typeof globalThis.process !== "undefined" && globalThis.process?.versions?.node) {
     try {
       const modFs = "node:fs";
       const modPath = "node:path";
       const modStream = "node:stream";
+      const modOs = "node:os";
       fsNode = await import(/* @vite-ignore */ modFs);
       pathNode = await import(/* @vite-ignore */ modPath);
       streamNode = await import(/* @vite-ignore */ modStream);
+      osNode = await import(/* @vite-ignore */ modOs);
       return true;
     } catch {}
   }
@@ -25,7 +28,7 @@ import { resolveFlixCloud, resolveReanimeEmbed } from "./flixcloud.js";
 import { extractAnimeSaltPlayer } from "./animesalt.js";
 import { resolveAcdn } from "./acdn.js";
 import { resolveMovieBoxStream } from "./moviebox.js";
-import { validateProxyUrl, assertSafeUrl } from "./ssrf.js";
+import { validateProxyUrl, assertSafeUrl, BlockedUrlError } from "./ssrf.js";
 import novelEngine from "./novel.js";
 import * as manga from "./manga.js";
 import { shield } from "./shield.js";
@@ -231,6 +234,28 @@ function refererFor(host, requested) {
   return requested || null;
 }
 
+async function fetchWithSafeRedirects(initialUrl, fetchHeaders, { maxHops = 5, validateFirstHop = false } = {}) {
+  let currentHopUrl = initialUrl;
+  let finalUrl = new URL(initialUrl);
+  for (let hop = 0; hop <= maxHops; hop++) {
+    if (validateFirstHop || hop > 0) {
+      const hopCheck = await assertSafeUrl(currentHopUrl);
+      finalUrl = hopCheck.url;
+      currentHopUrl = finalUrl.href;
+    }
+
+    const hopRes = await fetch(currentHopUrl, { headers: fetchHeaders, redirect: "manual" });
+    if (hopRes.status >= 300 && hopRes.status < 400) {
+      const location = hopRes.headers.get("location");
+      if (!location) throw new Error("Redirect response missing location header");
+      currentHopUrl = new URL(location, currentHopUrl).toString();
+      continue;
+    }
+    return { response: hopRes, finalUrl };
+  }
+  throw new Error("Too many redirects");
+}
+
 async function proxy(request, url, proxyBase = "/proxy", env = null) {
   const target = url.searchParams.get("url");
   const check = validateProxyUrl(target);
@@ -297,24 +322,9 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
     }
     if (!up) {
       // Manual redirect loop with hop-by-hop SSRF validation
-      let currentHopUrl = t.href;
-      const maxHops = 5;
-      for (let hop = 0; hop <= maxHops; hop++) {
-        if (hop > 0) {
-          const hopCheck = await assertSafeUrl(currentHopUrl);
-          t = hopCheck.url;
-        }
-
-        const hopRes = await fetch(currentHopUrl, { headers, redirect: "manual" });
-        if (hopRes.status >= 300 && hopRes.status < 400) {
-          const location = hopRes.headers.get("location");
-          if (!location) throw new Error("Redirect response missing location header");
-          currentHopUrl = new URL(location, currentHopUrl).toString();
-          continue;
-        }
-        up = hopRes;
-        break;
-      }
+      const res = await fetchWithSafeRedirects(t.href, headers, { maxHops: 5, validateFirstHop: false });
+      up = res.response;
+      t = res.finalUrl;
     }
     if (up && (up.status === 429 || up.status === 428 || up.status === 403) && /hakunaymatata|aoneroom/.test(host)) {
       const retryHeaders = new Headers({ Accept: "*/*" });
@@ -322,12 +332,16 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
       if (!headers.has("Referer")) {
         retryHeaders.set("Referer", "https://123moviesfree.club/");
       }
-      const retryUp = await fetch(t, { headers: retryHeaders });
-      if (retryUp.ok || retryUp.status === 206) {
-        up = retryUp;
+      const retryRes = await fetchWithSafeRedirects(t.href, retryHeaders, { maxHops: 5, validateFirstHop: true });
+      if (retryRes.response.ok || retryRes.response.status === 206) {
+        up = retryRes.response;
+        t = retryRes.finalUrl;
       }
     }
   } catch (e) {
+    if (e instanceof BlockedUrlError || e?.name === "BlockedUrlError") {
+      return json({ error: e.message || "SSRF redirect target blocked" }, 403);
+    }
     const cause = e.cause?.message || e.cause?.code || "";
     return json({ error: "Proxy fetch failed: " + e.message + " " + cause }, 502);
   }
@@ -554,34 +568,138 @@ function getProxyBase(request, env) {
   return p;
 }
 
+const LOCAL_MEDIA_PATHS = new Set(["/api/local-media", "/api/offline-video", "/api/offline-stream"]);
+const ALLOWED_LOCAL_MEDIA_EXTS = new Set([".mp4", ".mkv", ".webm", ".ts", ".m3u8", ".srt", ".vtt", ".ass"]);
+const LOCAL_MEDIA_MIMES = {
+  ".mp4": "video/mp4",
+  ".mkv": "video/x-matroska",
+  ".webm": "video/webm",
+  ".ts": "video/mp2t",
+  ".m3u8": "application/vnd.apple.mpegurl",
+  ".srt": "application/x-subrip; charset=utf-8",
+  ".vtt": "text/vtt; charset=utf-8",
+  ".ass": "text/x-ssa; charset=utf-8",
+};
+
+function localMediaHeaders(request, extra = {}) {
+  const headers = { ...extra };
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    try {
+      const o = new URL(origin);
+      const h = o.hostname.toLowerCase();
+      if (
+        (o.protocol === "http:" && (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]")) ||
+        (o.protocol === "https:" && (h === "zenkai.cfd" || h.endsWith(".zenkai.cfd") || h === "zenkaii.pages.dev"))
+      ) {
+        headers["Access-Control-Allow-Origin"] = origin;
+        headers["Vary"] = "Origin";
+      }
+    } catch {}
+  }
+  return headers;
+}
+
+function localMediaJson(request, data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: localMediaHeaders(request, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    }),
+  });
+}
+
+function isContainedInRoot(targetPath, rootPath) {
+  const rel = pathNode.relative(rootPath, targetPath);
+  return rel !== "" && !rel.startsWith("..") && !pathNode.isAbsolute(rel);
+}
+
 export async function handle(request, env) {
   const proxyBase = getProxyBase(request, env);
   const url = new URL(request.url);
   const path = url.pathname;
   const q = (k, d = "") => url.searchParams.get(k) ?? d;
 
-  if (request.method === "OPTIONS" && (path.startsWith("/api/") || path === "/proxy"))
+  if (request.method === "OPTIONS" && (path.startsWith("/api/") || path === "/proxy")) {
+    if (LOCAL_MEDIA_PATHS.has(path)) {
+      return new Response(null, {
+        status: 204,
+        headers: localMediaHeaders(request, {
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          "Access-Control-Allow-Headers": "Range, Content-Type",
+        }),
+      });
+    }
     return new Response(null, { status: 204, headers: CORS });
+  }
 
   const blocked = await shield(request, env, path, json);
   if (blocked) return blocked;
 
-  if (path === "/api/local-media" || path === "/api/offline-video" || path === "/api/offline-stream") {
+  if (LOCAL_MEDIA_PATHS.has(path)) {
     const loaded = await loadLocalMediaModules();
-    if (!loaded || !fsNode || !pathNode) return json({ error: "Local media streaming not supported in this runtime" }, 501);
+    if (!loaded || !fsNode || !pathNode || !streamNode || !osNode) {
+      return localMediaJson(request, { error: "Local media streaming not supported in this runtime" }, 501);
+    }
 
     const filePath = q("path");
     const isHls = q("hls") === "1";
 
-    if (!filePath || !fsNode.existsSync(filePath)) {
-      return json({ error: "File not found" }, 404);
+    if (!filePath || filePath.includes("\0")) {
+      return localMediaJson(request, { error: filePath ? "Invalid file path" : "File not found" }, filePath ? 403 : 404);
     }
 
-    const ext = pathNode.extname(filePath).toLowerCase();
+    const configuredRoot =
+      env?.ZENKAI_DOWNLOAD_DIR ||
+      globalThis.process?.env?.ZENKAI_DOWNLOAD_DIR ||
+      pathNode.join(osNode.homedir(), "Videos", "Zenkai");
+    const configuredResolved = pathNode.resolve(configuredRoot);
+
+    let rootReal;
+    try {
+      rootReal = fsNode.realpathSync(configuredResolved);
+    } catch {
+      rootReal = configuredResolved;
+    }
+
+    const candidate = pathNode.resolve(rootReal, filePath);
+    if (!isContainedInRoot(candidate, rootReal) && !isContainedInRoot(candidate, configuredResolved)) {
+      return localMediaJson(request, { error: "Access denied: path outside download root" }, 403);
+    }
+
+    let realFile;
+    try {
+      realFile = fsNode.realpathSync(candidate);
+    } catch {
+      try {
+        const linkTarget = fsNode.readlinkSync(candidate);
+        const resolvedLink = pathNode.resolve(pathNode.dirname(candidate), linkTarget);
+        if (!isContainedInRoot(resolvedLink, rootReal) && !isContainedInRoot(resolvedLink, configuredResolved)) {
+          return localMediaJson(request, { error: "Access denied: symlink escapes download root" }, 403);
+        }
+      } catch {}
+      return localMediaJson(request, { error: "File not found" }, 404);
+    }
+
+    if (!isContainedInRoot(realFile, rootReal)) {
+      return localMediaJson(request, { error: "Access denied: path escapes download root" }, 403);
+    }
+
+    const ext = pathNode.extname(realFile).toLowerCase();
+    const candidateExt = pathNode.extname(candidate).toLowerCase();
+    if (!ALLOWED_LOCAL_MEDIA_EXTS.has(ext) || !ALLOWED_LOCAL_MEDIA_EXTS.has(candidateExt)) {
+      return localMediaJson(request, { error: "Access denied: unsupported media extension" }, 403);
+    }
+
+    const stat = fsNode.statSync(realFile);
+    if (!stat.isFile()) {
+      return localMediaJson(request, { error: "Access denied: target is not a file" }, 403);
+    }
 
     // If TS file and HLS playlist requested:
     if (isHls && ext === ".ts") {
-      const segmentUrl = `/api/local-media?path=${encodeURIComponent(filePath)}`;
+      const segmentUrl = `/api/local-media?path=${encodeURIComponent(realFile)}`;
       const playlist = [
         "#EXTM3U",
         "#EXT-X-VERSION:3",
@@ -589,54 +707,72 @@ export async function handle(request, env) {
         "#EXT-X-MEDIA-SEQUENCE:0",
         "#EXTINF:1440.0,",
         segmentUrl,
-        "#EXT-X-ENDLIST"
+        "#EXT-X-ENDLIST",
       ].join("\n");
 
       return new Response(playlist, {
         status: 200,
-        headers: {
+        headers: localMediaHeaders(request, {
           "Content-Type": "application/vnd.apple.mpegurl",
-          "Access-Control-Allow-Origin": "*",
-          "Cache-Control": "no-cache"
-        }
+          "Cache-Control": "no-cache",
+        }),
       });
     }
 
-    const stat = fsNode.statSync(filePath);
     const fileSize = stat.size;
     const range = request.headers.get("range");
-    const mime = ext === ".ts" ? "video/mp2t" : ext === ".mp4" ? "video/mp4" : ext === ".webm" ? "video/webm" : ext === ".vtt" ? "text/vtt" : "video/mp4";
+    const mime = LOCAL_MEDIA_MIMES[ext] || "application/octet-stream";
 
     if (range) {
-      const parts = range.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+      if (!match || fileSize === 0) {
+        return new Response(null, {
+          status: 416,
+          headers: localMediaHeaders(request, {
+            "Content-Range": `bytes */${fileSize}`,
+          }),
+        });
+      }
+      let start = match[1] ? parseInt(match[1], 10) : 0;
+      let end = match[2] ? parseInt(match[2], 10) : fileSize - 1;
+      if (!match[1] && match[2]) {
+        const suffixLen = parseInt(match[2], 10);
+        start = Math.max(0, fileSize - suffixLen);
+        end = fileSize - 1;
+      }
+      end = Math.min(end, fileSize - 1);
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start > end || start >= fileSize) {
+        return new Response(null, {
+          status: 416,
+          headers: localMediaHeaders(request, {
+            "Content-Range": `bytes */${fileSize}`,
+          }),
+        });
+      }
       const chunkSize = end - start + 1;
-      const nodeStream = fsNode.createReadStream(filePath, { start, end });
+      const nodeStream = fsNode.createReadStream(realFile, { start, end });
       const webStream = streamNode.Readable.toWeb(nodeStream);
 
       return new Response(webStream, {
         status: 206,
-        headers: {
+        headers: localMediaHeaders(request, {
           "Content-Range": `bytes ${start}-${end}/${fileSize}`,
           "Accept-Ranges": "bytes",
           "Content-Length": String(chunkSize),
           "Content-Type": mime,
-          "Access-Control-Allow-Origin": "*",
-        }
+        }),
       });
     }
 
-    const nodeStream = fsNode.createReadStream(filePath);
+    const nodeStream = fsNode.createReadStream(realFile);
     const webStream = streamNode.Readable.toWeb(nodeStream);
     return new Response(webStream, {
       status: 200,
-      headers: {
+      headers: localMediaHeaders(request, {
         "Content-Length": String(fileSize),
         "Content-Type": mime,
         "Accept-Ranges": "bytes",
-        "Access-Control-Allow-Origin": "*",
-      }
+      }),
     });
   }
 
@@ -863,6 +999,7 @@ export async function handle(request, env) {
     const year = q("year");
     const dubId = q("dub") || null;
     const imdbId = q("imdb");
+    const isRegional = q("regional") === "true";
 
     if (!tmdbId && !title) return json({ error: "Missing id or title" }, 400);
 
@@ -877,7 +1014,7 @@ export async function handle(request, env) {
     )?.replace(/\/+$/, "");
 
     try {
-      const cacheKey = `mb:${tmdbId}:${type}:${season}:${episode}:${dubId || "default"}`;
+      const cacheKey = `mb:${tmdbId}:${type}:${season}:${episode}:${dubId || (isRegional ? "regional" : "default")}`;
       const hit = memo.get(cacheKey);
       let res = null;
       let localErrMsg = "";
@@ -887,7 +1024,7 @@ export async function handle(request, env) {
       } else {
         // Tier 1: Local edge MovieBox resolver (fast, direct, robust on Cloudflare Pages)
         try {
-          res = await resolveMovieBoxStream({ tmdbId, type, season, episode, title, year, dubId, proxyBase, midmanUrl, env });
+          res = await resolveMovieBoxStream({ tmdbId, type, season, episode, title, year, dubId, proxyBase, midmanUrl, env, preferRegional: isRegional });
         } catch (localErr) {
           localErrMsg = localErr.message || String(localErr);
           console.warn("[MovieBox] Local resolver error, falling back to midman:", localErr.message);
@@ -904,7 +1041,8 @@ export async function handle(request, env) {
               ...(title ? { title } : {}),
               ...(year ? { year } : {}),
               ...(dubId ? { dub: dubId } : {}),
-              ...(imdbId ? { imdb: imdbId } : {})
+              ...(imdbId ? { imdb: imdbId } : {}),
+              ...(isRegional ? { regional: "true" } : {})
             });
             const railwayStream = `${midmanUrl}/api/movies/stream?${extQs.toString()}`;
             const proxyStream = `${proxyBase}?url=${encodeURIComponent(railwayStream)}`;

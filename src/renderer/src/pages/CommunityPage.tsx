@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as RKeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'framer-motion'
-import { ArrowDown, Clapperboard, Crown, EyeOff, Flame, Heart, Loader2, MessageSquare, Pencil, Play, Search, Send, Shuffle, Sparkles, Trash2, Trophy, Tv, Users, X } from 'lucide-react'
+import { ArrowDown, Clapperboard, Crown, EyeOff, Flame, Heart, Loader2, MessageSquare, MoreHorizontal, Pencil, Play, Reply, Search, Send, Shuffle, Sparkles, Trophy, Tv, Users, X } from 'lucide-react'
 import { DiscordIcon, GithubIcon, TelegramIcon } from '../components/BrandIcons'
 import { DISCORD_URL, REPO_URL, TELEGRAM_URL } from '../lib/app'
 import { useAniList } from '../lib/anilist'
@@ -14,7 +14,9 @@ import type { AniMedia } from '../types/anime'
 import { cn, pickTitle } from '../lib/utils'
 import { awardMessageXp } from '../lib/ascension/ascensionStore'
 import { Leaderboard } from '../components/Leaderboard'
-import { createCommunityPost, deleteCommunityPost, getCommunityPosts, likeCommunityPost, supabase, updateCommunityPost, type CommunityPost } from '../lib/supabase'
+import { createCommunityPost, deleteCommunityPost, getCommunityPosts, getCommunityReactions, likeCommunityPost, supabase, toggleCommunityReaction, updateCommunityPost, type CommunityPost, type ReactionMap } from '../lib/supabase'
+import { MediaBlock, parseContent, previewOf } from '../components/ChatMedia'
+import { Emoji, MsgMenu, REACTIONS, holdProps } from '../components/ChatMenu'
 import { TextEffectRenderer } from '../components/ascension/TextEffectRenderer'
 import { ascensionCell, getAscensionState } from '../lib/ascension/ascensionStore'
 
@@ -26,7 +28,7 @@ const CHANNELS = [
     label: 'general',
     icon: MessageSquare,
     desc: 'Anything anime, anytime',
-    tint: '#f43f5e',
+    tint: '#a1a1aa',
     starters: ['What are you watching right now?', 'Which anime made you cry the hardest?', 'Best opening of all time, go.', 'What anime did you drop and why?'],
   },
   {
@@ -34,7 +36,7 @@ const CHANNELS = [
     label: 'episode-talk',
     icon: Tv,
     desc: 'React to the latest episodes',
-    tint: '#38bdf8',
+    tint: '#a1a1aa',
     starters: ['That episode… I have no words.', 'Rate this week’s episode out of 10.', 'Animation of the season so far?', 'Who stole the show this week?'],
   },
   {
@@ -42,7 +44,7 @@ const CHANNELS = [
     label: 'recommendations',
     icon: Flame,
     desc: 'Hidden gems and sure bets',
-    tint: '#f59e0b',
+    tint: '#a1a1aa',
     starters: ['Recommend me something short and great.', 'A hidden gem nobody talks about:', 'Best anime to start with for a newbie?', 'Something that feels like Frieren?'],
   },
   {
@@ -50,7 +52,7 @@ const CHANNELS = [
     label: 'theories',
     icon: Sparkles,
     desc: 'Lore, predictions, spoilers',
-    tint: '#a78bfa',
+    tint: '#a1a1aa',
     starters: ['My wildest prediction is…', 'Is the villain actually right?', 'A detail everyone missed:', 'How do you think it ends?'],
   },
 ] as const
@@ -151,7 +153,7 @@ async function fetchChatProfiles(ids: string[]): Promise<Record<string, ChatProf
     const chunk = ids.slice(i, i + 50)
     const q = (cols: string) => supabase.from('profiles').select(cols as any).in('id', chunk) as unknown as PromiseLike<{ data: any[] | null; error: unknown }>
     let res = await q(fontColumn ? `${PROFILE_COLS}, equipped_font_style` : PROFILE_COLS)
-    if (res.error && fontColumn) {
+    if (res.error && fontColumn && /equipped_font_style|42703/.test(JSON.stringify(res.error))) {
       fontColumn = false // that column isn't in this database: carry on without fonts
       res = await q(PROFILE_COLS)
     }
@@ -225,7 +227,7 @@ function Avatar({ name, src, frame, size = 36, animateFrame }: { name: string; s
   return (
     <span
       aria-hidden
-      style={{ ...style, background: `linear-gradient(135deg, hsl(${h} 72% 58%), hsl(${(h + 45) % 360} 70% 42%))` }}
+      style={{ ...style, background: `hsl(${h} 6% ${28 + (h % 5) * 3}%)` }}
       className="grid shrink-0 place-items-center rounded-full font-display font-black text-white ring-1 ring-white/10"
     >
       {name.charAt(0).toUpperCase()}
@@ -257,6 +259,32 @@ function RichText({ text }: { text: string }) {
     <p className="whitespace-pre-wrap break-words">
       {parts.map((p, i) => (p.length > 4 && p.startsWith('||') && p.endsWith('||') ? <Spoiler key={i}>{p.slice(2, -2)}</Spoiler> : <span key={i}>{p}</span>))}
     </p>
+  )
+}
+
+/** Text, spoilers, links, GIFs, images and videos in one message. */
+function MessageBody({ text, onMedia }: { text: string; onMedia?: () => void }) {
+  return (
+    <div className="space-y-1.5">
+      {parseContent(text).map((s, i) =>
+        s.t === 'text' ? <RichText key={i} text={s.v} /> : s.t === 'media' ? <MediaBlock key={i} m={s} onLoad={onMedia} /> : (
+          <a key={i} href={s.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="block break-all underline underline-offset-2 opacity-90">{s.url}</a>
+        ),
+      )}
+    </div>
+  )
+}
+
+/** Small quoted block above a reply; tap jumps to the original. */
+function ReplyQuote({ name, text, mine, onJump }: { name: string; text: string; mine: boolean; onJump?: () => void }) {
+  return (
+    <button type="button" onClick={onJump} disabled={!onJump} className={cn('mb-1.5 flex w-full max-w-[15rem] items-stretch gap-2 rounded-lg px-2 py-1 text-left text-xs', mine ? 'bg-background/10' : 'bg-foreground/5')}>
+      <span className={cn('w-0.5 shrink-0 rounded-full', mine ? 'bg-background/50' : 'bg-accent')} />
+      <span className="min-w-0">
+        <span className="block truncate font-bold">{name}</span>
+        <span className="block truncate opacity-75">{text || 'Message'}</span>
+      </span>
+    </button>
   )
 }
 
@@ -514,7 +542,11 @@ export default function CommunityPage() {
   const [editId, setEditId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
-  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const [reacts, setReacts] = useState<ReactionMap>({})
+  const reactBusy = useRef(0)
+  const [menuId, setMenuId] = useState<string | null>(null)
+  const [replyTo, setReplyTo] = useState<CommunityPost | null>(null)
+  const [flash, setFlash] = useState<string | null>(null)
 
   const [tagOpen, setTagOpen] = useState(false)
   const [tagQuery, setTagQuery] = useState('')
@@ -539,6 +571,8 @@ export default function CommunityPage() {
 
   const channel = CHANNELS.find((c) => c.id === channelId) ?? CHANNELS[0]
   const chatProfiles = useChatProfiles(messages)
+  const nameOf = (m: CommunityPost) => (m.user_id && chatProfiles[m.user_id]?.name) || splitAuthor(m.username || 'Otaku').name
+  const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
 
 
   useEffect(() => {
@@ -572,11 +606,15 @@ export default function CommunityPage() {
     stick.current = true
     setLoading(true)
     setMessages([])
+    setReacts({})
+    setReplyTo(null)
     setUnseen(0)
 
     const pull = async () => {
-      const data = [...(await getCommunityPosts(channelId))].sort(byTime)
+      const [posts, rx] = await Promise.all([getCommunityPosts(channelId), getCommunityReactions(channelId)])
+      const data = [...posts].sort(byTime)
       if (!alive) return
+      if (rx && reactBusy.current === 0) setReacts(rx)
       const settled = latest.current.filter((m) => !isTemp(m.id))
       if (!firstLoad.current) {
         if (signature(settled) === signature(data)) return
@@ -640,6 +678,7 @@ export default function CommunityPage() {
   async function send() {
     const content = text.trim()
     if (!content || sending) return
+    if (!user) return void signInWithGoogle()
     setSending(true)
     const author = authorName
     const displayAuthor = authorHandle ? `${author} (@${authorHandle})` : author
@@ -660,12 +699,16 @@ export default function CommunityPage() {
       likes: 0,
       pinned: false,
       edited: false,
+      reply_to: replyTo?.id ?? null,
+      reply_snap: replyTo ? { name: nameOf(replyTo), text: previewOf(replyTo.content) } : null,
     }
+    const replying = replyTo
     fresh.current.add(tempId)
     stick.current = true
     setMessages((prev) => [...prev, optimistic])
     setText('')
     setTagged(null)
+    setReplyTo(null)
     try {
       const real = await createCommunityPost({
         user_id: user?.id || null,
@@ -678,6 +721,8 @@ export default function CommunityPage() {
         anime_title: optimistic.anime_title || undefined,
         anime_id: optimistic.anime_id || undefined,
         anime_image: optimistic.anime_image || undefined,
+        reply_to: optimistic.reply_to,
+        reply_snap: optimistic.reply_snap,
       })
       if (real) {
         fresh.current.add(real.id)
@@ -698,6 +743,7 @@ export default function CommunityPage() {
       toast(err instanceof Error && err.message ? err.message : 'Could not send that message', 'error')
       setMessages((prev) => prev.filter((m) => m.id !== tempId))
       setText(content)
+      setReplyTo(replying)
     } finally {
       setSending(false)
     }
@@ -763,7 +809,6 @@ export default function CommunityPage() {
   }
 
   async function remove(id: string) {
-    setConfirmId(null)
     const ok = await deleteCommunityPost(id)
     if (!ok) {
       if (!user) return toast('Sign in to permanently manage or delete your posts', 'info')
@@ -771,6 +816,41 @@ export default function CommunityPage() {
     }
     setMessages((prev) => prev.filter((m) => m.id !== id))
   }
+
+  const bump = (list: ReactionMap[string] = [], emoji: string, on: boolean) => {
+    const r = list.find((x) => x.emoji === emoji)
+    if (!r) return on ? [...list, { emoji, n: 1, mine: true }] : list
+    const n = r.n + (on ? 1 : -1)
+    return n <= 0 ? list.filter((x) => x !== r) : list.map((x) => (x === r ? { ...r, n, mine: on } : x))
+  }
+
+  async function react(m: CommunityPost, emoji: string) {
+    if (!user) return void signInWithGoogle()
+    if (isTemp(m.id)) return
+    const had = !!reacts[m.id]?.find((r) => r.emoji === emoji)?.mine
+    setReacts((p) => ({ ...p, [m.id]: bump(p[m.id], emoji, !had) }))
+    reactBusy.current++
+    const ok = await toggleCommunityReaction(m.id, emoji, !had)
+    reactBusy.current--
+    if (!ok) {
+      setReacts((p) => ({ ...p, [m.id]: bump(p[m.id], emoji, had) }))
+      toast('Could not react', 'error')
+    }
+  }
+
+  function jump(id: string) {
+    document.getElementById(`msg-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setFlash(id)
+    timers.current.push(window.setTimeout(() => setFlash((f) => (f === id ? null : f)), 1400))
+  }
+
+  function startReply(m: CommunityPost) {
+    if (!user) return void signInWithGoogle()
+    setReplyTo(m)
+    inputRef.current?.focus()
+  }
+
+  const onMedia = useCallback(() => { if (stick.current) toBottom() }, [toBottom])
 
   function saveName(e: React.FormEvent) {
     e.preventDefault()
@@ -791,6 +871,10 @@ export default function CommunityPage() {
     setNameOpen(true)
   }
 
+  const isMine = (m: CommunityPost) =>
+    isTemp(m.id) || Boolean((user?.id && m.user_id && m.user_id === user.id) || (authorHandle && m.username.includes(`@${authorHandle}`)) || mySentIds.has(m.id))
+  const menuMsg = menuId ? byId.get(menuId) : undefined
+
   const rows = useMemo(() => buildRows(messages), [messages])
   const activeVoices = useMemo(() => {
     const dayAgo = Date.now() - 24 * 3600e3
@@ -804,9 +888,6 @@ export default function CommunityPage() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="fixed inset-x-0 bottom-0 top-14 z-30 overflow-hidden bg-background text-foreground md:top-[4.75rem]" style={{ '--ch': channel.tint } as CSSProperties}>
-        {/* ambient glow follows the channel colour */}
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] opacity-80 [background:radial-gradient(60%_80%_at_50%_0%,color-mix(in_srgb,var(--ch)_22%,transparent),transparent_70%)]" />
-
         <div className="relative grid h-full w-full lg:grid-cols-[15.5rem_minmax(0,1fr)] xl:grid-cols-[15.5rem_minmax(0,1fr)_20rem]">
           <LayoutGroup>
             {/* ------------------------------------------------ left rail (lg+) */}
@@ -854,7 +935,7 @@ export default function CommunityPage() {
                 ) : (
                   <button type="button" onClick={() => void signInWithGoogle()} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-foreground px-3 py-2.5 text-xs font-bold text-background transition hover:opacity-90 active:scale-95">
                     <GoogleIcon className="size-4" />
-                    <span>Sign in to chat</span>
+                    <span>Log in to message</span>
                   </button>
                 )}
               </div>
@@ -864,7 +945,7 @@ export default function CommunityPage() {
             <main className="relative flex min-h-0 min-w-0 flex-col">
               <header className="border-b border-border bg-background/60 backdrop-blur-xl">
                 <div className="flex items-center gap-3 px-3.5 py-2.5 sm:px-5">
-                  <span style={{ background: 'color-mix(in srgb, var(--ch) 20%, transparent)', color: 'var(--ch)' }} className="grid size-11 shrink-0 place-items-center rounded-full ring-2 ring-[color-mix(in_srgb,var(--ch)_35%,transparent)]">
+                  <span style={{ background: 'color-mix(in srgb, var(--ch) 20%, transparent)', color: 'var(--ch)' }} className="grid size-11 shrink-0 place-items-center rounded-full border border-border">
                     <ChannelIcon className="size-5" />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -874,11 +955,11 @@ export default function CommunityPage() {
                       {activeVoices} {activeVoices === 1 ? 'member' : 'members'} chatting today · {channel.desc}
                     </p>
                   </div>
-                  <button type="button" onClick={openName} className="flex items-center gap-2 rounded-full border border-border bg-card-2/60 py-1 pl-1 pr-3 text-xs font-semibold transition hover:border-accent/50 active:scale-95 lg:hidden" aria-label="Change your name">
+                  {user && <button type="button" onClick={openName} className="flex items-center gap-2 rounded-full border border-border bg-card-2/60 py-1 pl-1 pr-3 text-xs font-semibold transition hover:border-accent/50 active:scale-95 lg:hidden" aria-label="Change your name">
                     <Avatar name={name} src={myAvatar} size={26} />
                     <span className="max-w-[6.5rem] truncate">{name}</span>
-                  </button>
-                  <button type="button" onClick={() => setRankOpen(true)} aria-label="Open top hunters ranking" className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card-2/60 text-muted transition hover:border-accent/50 hover:text-foreground active:scale-90 xl:hidden">
+                  </button>}
+                  <button type="button" onClick={() => setRankOpen(true)} aria-label="Open ranking" className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card-2/60 text-yellow-400 transition hover:border-accent/50 active:scale-90 xl:hidden">
                     <Trophy className="size-4" />
                   </button>
                   <button type="button" onClick={() => setPulseOpen(true)} aria-label="Open room pulse" className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card-2/60 text-muted transition hover:border-accent/50 hover:text-foreground active:scale-90 xl:hidden">
@@ -893,7 +974,7 @@ export default function CommunityPage() {
                     const Icon = c.icon
                     return (
                       <button key={c.id} role="tab" aria-selected={active} type="button" onClick={() => setChannelId(c.id)} className={cn('relative flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition active:scale-95', active ? 'border-transparent text-white' : 'border-border text-muted hover:text-foreground')}>
-                        {active && <motion.span layoutId="pill-ind" transition={{ type: 'spring', damping: 30, stiffness: 420 }} style={{ background: c.tint }} className="absolute inset-0 rounded-full" />}
+                        {active && <motion.span layoutId="pill-ind" transition={{ type: 'spring', damping: 30, stiffness: 420 }} className="absolute inset-0 rounded-full bg-accent" />}
                         <Icon className="relative size-3.5" />
                         <span className="relative">{c.label}</span>
                       </button>
@@ -904,7 +985,7 @@ export default function CommunityPage() {
 
               {/* messages */}
               <div className="relative min-h-0 flex-1">
-                <div ref={scrollRef} onScroll={onScroll} className="absolute inset-0 overflow-y-auto overscroll-contain px-2.5 py-4 sm:px-5 [background-image:radial-gradient(color-mix(in_srgb,var(--ch)_14%,transparent)_1px,transparent_1.5px)] [background-size:22px_22px]" style={{ overflowAnchor: 'auto' }}>
+                <div ref={scrollRef} onScroll={onScroll} className="absolute inset-0 overflow-y-auto overscroll-contain px-2.5 py-4 sm:px-5" style={{ overflowAnchor: 'auto' }}>
                   {loading ? (
                     <div className="space-y-4" aria-label="Loading messages">
                       {[0, 1, 2, 3].map((i) => (
@@ -943,16 +1024,14 @@ export default function CommunityPage() {
                         }
                         const { msg, first, last } = row
                         const pending = isTemp(msg.id)
-                        const isMe = pending
-                          ? true
-                          : Boolean(
-                              (user?.id && msg.user_id && msg.user_id === user.id) ||
-                              (authorHandle && msg.username.includes(`@${authorHandle}`)) ||
-                              mySentIds.has(msg.id)
-                            )
+                        const isMe = isMine(msg)
                         const isLiked = !!liked[msg.id]
                         const editing = editId === msg.id
                         const showLike = msg.likes > 0 || isLiked
+                        const quoted = msg.reply_to ? byId.get(msg.reply_to) : undefined
+                        const quote = msg.reply_to ? { name: quoted ? nameOf(quoted) : msg.reply_snap?.name || 'Message', text: quoted ? previewOf(quoted.content) : msg.reply_snap?.text || 'Original message' } : null
+                        const mediaOnly = !msg.anime_title && !quote && parseContent(msg.content).every((x) => x.t === 'media')
+                        const rlist = [...(reacts[msg.id] ?? [])].sort((a, b) => b.n - a.n || REACTIONS.findIndex((r) => r.e === a.emoji) - REACTIONS.findIndex((r) => r.e === b.emoji))
                         const matchHandle = msg.username.match(/@([a-zA-Z0-9_-]+)/)
                         const authorHandleFromMsg = matchHandle ? matchHandle[1] : (msg.username.startsWith('@') ? msg.username.slice(1) : undefined)
                         const prof = !isMe && msg.user_id ? chatProfiles[msg.user_id] : undefined
@@ -1002,32 +1081,45 @@ export default function CommunityPage() {
                                 </div>
                               )}
 
-                              <div
-                                onDoubleClick={() => void like(msg)}
-                                className={cn(
-                                  'relative w-fit max-w-full rounded-[1.25rem] px-3.5 py-2 text-[0.9rem] leading-relaxed',
-                                  isMe ? 'bg-gradient-to-br from-accent to-[color-mix(in_srgb,var(--accent)_72%,#000)] text-accent-fg shadow-md shadow-accent/20' : 'border border-border bg-card-2 text-foreground',
-                                  last && (isMe ? 'rounded-br-md' : 'rounded-bl-md'),
-                                )}
-                              >
-                                {msg.anime_title && <ShowCard msg={msg} />}
+                              <div className={cn('flex max-w-full items-center gap-1', isMe && 'flex-row-reverse')}>
+                                <div
+                                  id={`msg-${msg.id}`}
+                                  {...(pending || editing ? {} : holdProps(() => setMenuId(msg.id)))}
+                                  onDoubleClick={() => void like(msg)}
+                                  style={{ WebkitTouchCallout: 'none' }}
+                                  className={cn(
+                                    'relative w-fit min-w-0 max-w-full rounded-[1.25rem] px-3.5 py-2 text-[0.9rem] leading-relaxed transition-shadow pointer-coarse:select-none',
+                                    mediaOnly && 'p-1',
+                                    isMe ? 'bg-foreground text-background' : 'border border-border bg-card-2 text-foreground',
+                                    last && (isMe ? 'rounded-br-md' : 'rounded-bl-md'),
+                                    flash === msg.id && 'ring-2 ring-accent/70',
+                                  )}
+                                >
+                                  {quote && <ReplyQuote name={quote.name} text={quote.text} mine={isMe} onJump={quoted ? () => jump(quoted.id) : undefined} />}
+                                  {msg.anime_title && <ShowCard msg={msg} />}
 
-                                {editing ? (
-                                  <div className="w-[min(18rem,70vw)] space-y-2 py-0.5">
-                                    <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} maxLength={MAX_LEN} autoFocus className="w-full resize-none rounded-xl border border-white/30 bg-black/40 p-2 text-sm text-white outline-none focus:border-white" />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button type="button" onClick={() => setEditId(null)} className="rounded-lg bg-black/30 px-3 py-1 text-xs font-semibold text-white/85 hover:bg-black/50">Cancel</button>
-                                      <button type="button" disabled={savingEdit || !editText.trim()} onClick={() => void saveEdit(msg.id)} className="rounded-lg bg-white px-3 py-1 text-xs font-bold text-black disabled:opacity-50">{savingEdit ? 'Saving…' : 'Save'}</button>
+                                  {editing ? (
+                                    <div className="w-[min(18rem,70vw)] space-y-2 py-0.5">
+                                      <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} maxLength={MAX_LEN} autoFocus className="w-full resize-none rounded-xl border border-white/30 bg-black/40 p-2 text-sm text-white outline-none focus:border-white" />
+                                      <div className="flex justify-end gap-1.5">
+                                        <button type="button" onClick={() => setEditId(null)} className="rounded-lg bg-black/30 px-3 py-1 text-xs font-semibold text-white/85 hover:bg-black/50">Cancel</button>
+                                        <button type="button" disabled={savingEdit || !editText.trim()} onClick={() => void saveEdit(msg.id)} className="rounded-lg bg-white px-3 py-1 text-xs font-bold text-black disabled:opacity-50">{savingEdit ? 'Saving…' : 'Save'}</button>
+                                      </div>
                                     </div>
-                                  </div>
-                                ) : (
-                                  <RichText text={msg.content} />
+                                  ) : (
+                                    <MessageBody text={msg.content} onMedia={onMedia} />
+                                  )}
+                                </div>
+                                {!pending && !editing && (
+                                  <button type="button" onClick={() => setMenuId(msg.id)} aria-label="Message options" className="hidden size-7 shrink-0 place-items-center rounded-full text-muted opacity-0 transition hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100 pointer-fine:grid">
+                                    <MoreHorizontal className="size-4" />
+                                  </button>
                                 )}
                               </div>
 
                               {/* reactions + own-message actions */}
                               {!editing && !pending && (
-                                <div className={cn('mt-1 flex items-center gap-1 px-1', isMe && 'flex-row-reverse')}>
+                                <div className={cn('mt-1 flex flex-wrap items-center gap-1 px-1', isMe && 'flex-row-reverse')}>
                                   <span className="relative">
                                     {burst === msg.id && <HeartBurst />}
                                     <button
@@ -1045,21 +1137,12 @@ export default function CommunityPage() {
                                       {msg.likes > 0 && <span className="font-semibold tabular-nums">{msg.likes}</span>}
                                     </button>
                                   </span>
-                                  {isMe && (
-                                    <span className="flex items-center gap-0.5 opacity-70 transition sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover/msg:opacity-100">
-                                      {confirmId === msg.id ? (
-                                        <>
-                                          <button type="button" onClick={() => void remove(msg.id)} className="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-bold text-red-400 hover:bg-red-500/25">Delete</button>
-                                          <button type="button" onClick={() => setConfirmId(null)} className="rounded-full px-2 py-0.5 text-xs text-muted hover:text-foreground">Keep</button>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <button type="button" onClick={() => { setEditId(msg.id); setEditText(msg.content) }} aria-label="Edit message" className="grid size-6 place-items-center rounded-full text-muted transition hover:bg-foreground/10 hover:text-foreground"><Pencil className="size-3" /></button>
-                                          <button type="button" onClick={() => setConfirmId(msg.id)} aria-label="Delete message" className="grid size-6 place-items-center rounded-full text-muted transition hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-3" /></button>
-                                        </>
-                                      )}
-                                    </span>
-                                  )}
+                                  {rlist.map((r) => (
+                                    <button key={r.emoji} type="button" onClick={() => void react(msg, r.emoji)} aria-pressed={r.mine} aria-label={`${r.emoji} ${r.n}`} className={cn('flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs transition active:scale-90', r.mine ? 'border-accent/50 bg-accent/10 text-foreground' : 'border-border text-muted hover:text-foreground')}>
+                                      <Emoji e={r.emoji} size={14} />
+                                      <span className="font-semibold tabular-nums">{r.n}</span>
+                                    </button>
+                                  ))}
                                 </div>
                               )}
                             </div>
@@ -1092,6 +1175,18 @@ export default function CommunityPage() {
               {/* composer */}
               <div className="border-t border-border bg-background/80 px-2.5 pt-2 backdrop-blur-xl sm:px-4" style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}>
                 <AnimatePresence initial={false}>
+                  {replyTo && (
+                    <motion.div key="reply" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                      <div className="mb-2 flex items-center gap-2 rounded-2xl border border-border bg-card-2/70 py-1.5 pl-3 pr-1.5">
+                        <Reply className="size-3.5 shrink-0 text-accent" />
+                        <span className="min-w-0 flex-1 text-xs">
+                          <span className="block truncate font-bold">Replying to {nameOf(replyTo)}</span>
+                          <span className="block truncate text-muted">{previewOf(replyTo.content)}</span>
+                        </span>
+                        <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="grid size-7 place-items-center rounded-full text-muted hover:bg-foreground/10 hover:text-foreground"><X className="size-3.5" /></button>
+                      </div>
+                    </motion.div>
+                  )}
                   {tagged && (
                     <motion.div key="tag" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                       <div className="mb-2 flex items-center gap-2.5 rounded-2xl border border-accent/30 bg-accent/10 p-1.5 pr-2.5">
@@ -1106,6 +1201,12 @@ export default function CommunityPage() {
                   )}
                 </AnimatePresence>
 
+                {!user ? (
+                  <button type="button" onClick={() => void signInWithGoogle()} className="mb-2 flex w-full items-center justify-center gap-2 rounded-[1.5rem] border border-border bg-card-2/70 px-4 py-3 text-sm font-bold transition hover:border-accent/60 active:scale-[0.98]">
+                    <GoogleIcon className="size-4" />
+                    <span>Log in to message</span>
+                  </button>
+                ) : (<>
                 <div className="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto">
                   <button type="button" onClick={() => { setTagQuery(''); setTagOpen(true) }} className={cn('flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95', tagged ? 'border-accent/50 bg-accent/10 text-accent' : 'border-border text-muted hover:text-foreground')}>
                     <Clapperboard className="size-3.5" />
@@ -1128,7 +1229,7 @@ export default function CommunityPage() {
                   </div>
                 </div>
 
-                <div className="flex items-end gap-2 rounded-[1.5rem] border border-border bg-card-2/70 p-1.5 pl-4 transition focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/20">
+                <div className="flex items-end gap-2 rounded-[1.5rem] border border-border bg-card-2/70 p-1.5 pl-4 transition focus-within:border-accent/60 ">
                   <textarea
                     ref={inputRef}
                     value={text}
@@ -1141,11 +1242,12 @@ export default function CommunityPage() {
                     className="max-h-32 min-h-9 flex-1 resize-none self-center bg-transparent py-1.5 text-[0.95rem] leading-snug text-foreground outline-none placeholder:text-muted"
                   />
                   {text.length > MAX_LEN - 120 && <span className={cn('self-center pr-1 text-xs tabular-nums', text.length >= MAX_LEN ? 'text-red-400' : 'text-muted')}>{MAX_LEN - text.length}</span>}
-                  <button type="button" onClick={() => void send()} disabled={!text.trim() || sending} aria-label="Send message" className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-accent-fg shadow-lg shadow-accent/30 transition enabled:hover:brightness-110 enabled:active:scale-90 disabled:opacity-35">
+                  <button type="button" onClick={() => void send()} disabled={!text.trim() || sending} aria-label="Send message" className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-accent-fg transition enabled:hover:brightness-110 enabled:active:scale-90 disabled:opacity-35">
                     {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="ml-0.5 size-4" />}
                   </button>
                 </div>
-                <p className="mt-1.5 hidden px-2 text-xs text-muted sm:block">Enter to send, Shift+Enter for a new line. Double-click a message to heart it. Wrap words in ||bars|| to hide spoilers.</p>
+                <p className="mt-1.5 hidden px-2 text-xs text-muted sm:block">Enter to send, Shift+Enter for a new line. Hold (or right-click) a message to reply or react. Wrap words in ||bars|| to hide spoilers.</p>
+                </>)}
               </div>
             </main>
 
@@ -1160,6 +1262,19 @@ export default function CommunityPage() {
           </LayoutGroup>
         </div>
       </div>
+
+      <MsgMenu
+        open={!!menuMsg}
+        preview={menuMsg ? previewOf(menuMsg.content) : ''}
+        mine={!!menuMsg && isMine(menuMsg) && !isTemp(menuMsg.id)}
+        mineReacts={menuMsg ? (reacts[menuMsg.id] ?? []).filter((r) => r.mine).map((r) => r.emoji) : []}
+        onClose={() => setMenuId(null)}
+        onReact={(e) => menuMsg && void react(menuMsg, e)}
+        onReply={() => menuMsg && startReply(menuMsg)}
+        onCopy={() => menuMsg && void navigator.clipboard?.writeText(menuMsg.content).then(() => toast('Copied', 'info'), () => toast('Could not copy', 'error'))}
+        onEdit={() => { if (menuMsg) { setEditId(menuMsg.id); setEditText(menuMsg.content) } }}
+        onUnsend={() => menuMsg && void remove(menuMsg.id)}
+      />
 
       {/* ----------------------------------------------------------- sheets */}
       <Sheet open={pulseOpen} onClose={() => setPulseOpen(false)} title="Room pulse">

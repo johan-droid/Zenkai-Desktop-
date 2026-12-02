@@ -69,14 +69,23 @@ async function get<T>(path: string, timeout = 25000): Promise<T> {
   }
 }
 
+const MAX_MEMO = 150
 const memo = new Map<string, Promise<unknown>>()
 function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const hit = memo.get(key)
-  if (hit) return hit as Promise<T>
+  if (hit) {
+    memo.delete(key)
+    memo.set(key, hit)
+    return hit as Promise<T>
+  }
   const p = fn().catch((e) => {
     memo.delete(key)
     throw e
   })
+  if (memo.size >= MAX_MEMO) {
+    const oldest = memo.keys().next().value
+    if (oldest !== undefined) memo.delete(oldest)
+  }
   memo.set(key, p)
   return p
 }

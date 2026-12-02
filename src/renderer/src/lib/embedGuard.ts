@@ -44,6 +44,12 @@ export const ALLOWED_EMBED_ORIGINS = [
   'vidzee.net',
   'moviebox.ph',
   'movieboxonline.net',
+  'rozgarlelo.modiplay.xyz',
+  'vidbolt.xyz',
+  'vidout.pages.dev',
+  'vidlink.pro',
+  'player.smashystream.com',
+  'vidsrc.pm',
 ]
 
 export function isAllowedEmbedOrigin(rawUrl?: string): boolean {

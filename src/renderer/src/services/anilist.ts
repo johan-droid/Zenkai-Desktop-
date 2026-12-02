@@ -1,4 +1,4 @@
-import type { AniAiringEntry, AniCardMedia, AniMedia, AniMediaDetails, AniRecommendationNode, AniStreamingEpisode, HomeData, WatchOrderEntry } from '../types/anime'
+import type { AniAiringEntry, AniCardMedia, AniCharacterEdge, AniMedia, AniMediaDetails, AniRecommendationNode, AniStreamingEpisode, HomeData, WatchOrderEntry } from '../types/anime'
 import { getSeason } from '../lib/utils'
 import { fetchAnimeFallback } from './fallback'
 import { AniListDownError, markAniListDown, markAniListUp } from '../lib/anilistStatus'
@@ -186,8 +186,10 @@ async function searchAniList(search: string, genre?: string): Promise<AniMedia[]
 }
 
 /* ---------- Details ---------- */
+export type VoiceLanguage = 'JAPANESE' | 'ENGLISH'
+
 const DETAILS_QUERY = /* GraphQL */ `
-  query ($id: Int, $idMal: Int) {
+  query ($id: Int, $idMal: Int, $voiceLang: StaffLanguage = JAPANESE) {
     Media(id: $id, idMal: $idMal, type: ANIME) {
       ...MediaFields
       meanScore
@@ -205,7 +207,7 @@ const DETAILS_QUERY = /* GraphQL */ `
         edges {
           role
           node { id name { full } image { large } }
-          voiceActors(language: JAPANESE, sort: RELEVANCE) { id name { full } image { large } }
+          voiceActors(language: $voiceLang, sort: RELEVANCE) { id name { full } image { large } }
         }
       }
       staff(sort: RELEVANCE, perPage: 8) {
@@ -263,14 +265,35 @@ async function withFallback(run: () => Promise<AniMediaDetails>, id: number, fro
   }
 }
 
-export const fetchAnimeById = (id: number) => {
+export const fetchAnimeById = (id: number, voiceLang: VoiceLanguage = 'JAPANESE') => {
   const custom = getCustomShowById(id)
   if (custom) return Promise.resolve(custom)
-  return withFallback(async () => (await gql<{ Media: AniMediaDetails }>(DETAILS_QUERY, { id })).Media, id, false)
+  return withFallback(async () => (await gql<{ Media: AniMediaDetails }>(DETAILS_QUERY, { id, voiceLang })).Media, id, false)
 }
 
-export const fetchAnimeByMalId = (idMal: number) =>
-  withFallback(async () => (await gql<{ Media: AniMediaDetails }>(DETAILS_QUERY, { idMal })).Media, idMal, true)
+export const fetchAnimeByMalId = (idMal: number, voiceLang: VoiceLanguage = 'JAPANESE') =>
+  withFallback(async () => (await gql<{ Media: AniMediaDetails }>(DETAILS_QUERY, { idMal, voiceLang })).Media, idMal, true)
+
+const CHARACTERS_QUERY = /* GraphQL */ `
+  query ($id: Int, $voiceLang: StaffLanguage = JAPANESE) {
+    Media(id: $id, type: ANIME) {
+      characters(sort: [ROLE, RELEVANCE], perPage: 12) {
+        edges {
+          role
+          node { id name { full } image { large } }
+          voiceActors(language: $voiceLang, sort: RELEVANCE) { id name { full } image { large } }
+        }
+      }
+    }
+  }
+`
+
+export async function fetchAnimeCharacters(id: number, voiceLang: VoiceLanguage = 'JAPANESE'): Promise<AniCharacterEdge[]> {
+  const custom = getCustomShowById(id)
+  if (custom) return custom.characters?.edges ?? []
+  const data = await gql<{ Media: { characters: { edges: AniCharacterEdge[] } } | null }>(CHARACTERS_QUERY, { id, voiceLang })
+  return data.Media?.characters?.edges ?? []
+}
 
 /* ---------- Catalog (Trending / Popular / Top / Browse) ---------- */
 export interface CatalogParams {

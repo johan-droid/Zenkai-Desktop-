@@ -6,6 +6,7 @@ import {
   Cpu,
   Download,
   FolderOpen,
+  FolderSearch,
   Laptop,
   RefreshCw,
   Shield,
@@ -16,6 +17,13 @@ import type { IpcEvents } from '../../../shared/ipc-contract'
 import type { UnifiedGpuDiagnostics } from '../../../shared/gpu-types'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
+
+function formatBytes(bytes: number): string {
+  if (bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
+  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
+}
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -78,6 +86,23 @@ export function DesktopSettingsCard() {
   const [gpuDiag, setGpuDiag] = useState<UnifiedGpuDiagnostics | null>(null)
   const [refreshingGpu, setRefreshingGpu] = useState(false)
 
+  // Offline download storage usage
+  const [storage, setStorage] = useState<{ usedBytes: number; freeBytes: number } | null>(null)
+  const [refreshingStorage, setRefreshingStorage] = useState(false)
+
+  const refreshStorage = useCallback(async () => {
+    if (!window.zenkai?.downloads?.storage) return
+    setRefreshingStorage(true)
+    try {
+      const s = await window.zenkai.downloads.storage()
+      setStorage(s)
+    } catch {
+      // non-fatal
+    } finally {
+      setRefreshingStorage(false)
+    }
+  }, [])
+
   // 1. Initial Load of settings & version
   useEffect(() => {
     if (typeof window === 'undefined' || !window.zenkai) return
@@ -85,6 +110,7 @@ export function DesktopSettingsCard() {
     void window.zenkai.settings.get().then((s) => setSettings(s))
     void window.zenkai.app.version().then((v) => setAppVersion(v))
     void window.zenkai.gpu?.getDiagnostics().then((d: UnifiedGpuDiagnostics) => setGpuDiag(d)).catch(() => {})
+    void refreshStorage()
 
     const unsubscribe = window.zenkai.app.onStatus((status) => {
       setUpdaterStatus(status)
@@ -386,20 +412,62 @@ export function DesktopSettingsCard() {
           title="Download Storage Location"
           hint={settings?.downloadDir ? `Downloads saved to: ${settings.downloadDir}` : 'Default system Downloads folder'}
         >
-          {settings?.downloadDir && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (window.zenkai?.app.openFile) {
-                  void window.zenkai.app.openFile(settings.downloadDir)
+              onClick={async () => {
+                if (!window.zenkai?.settings?.pickDownloadDir) return
+                try {
+                  const res = await window.zenkai.settings.pickDownloadDir()
+                  if (!res.canceled && res.path) {
+                    await updateSetting('downloadDir', res.path)
+                    await refreshStorage()
+                  }
+                } catch (err) {
+                  toast(`Failed to select folder: ${String(err)}`, 'error')
                 }
               }}
+              aria-label="Browse download folder"
               className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
             >
-              <FolderOpen className="size-3.5 text-muted" />
-              <span>Open Folder</span>
+              <FolderSearch className="size-3.5 text-muted" />
+              <span>Browse</span>
             </button>
-          )}
+            {settings?.downloadDir && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.zenkai?.app.openFile) {
+                    void window.zenkai.app.openFile(settings.downloadDir)
+                  }
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
+              >
+                <FolderOpen className="size-3.5 text-muted" />
+                <span>Open Folder</span>
+              </button>
+            )}
+          </div>
+        </Row>
+
+        <Row
+          title="Offline Storage"
+          hint={
+            storage
+              ? `${formatBytes(storage.usedBytes)} used by offline downloads${storage.freeBytes > 0 ? ` · ${formatBytes(storage.freeBytes)} free` : ''}`
+              : 'Calculating local download storage usage...'
+          }
+        >
+          <button
+            type="button"
+            onClick={() => void refreshStorage()}
+            disabled={refreshingStorage}
+            aria-label="Refresh offline storage"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95 disabled:opacity-50"
+          >
+            <RefreshCw className={cn('size-3.5 text-muted', refreshingStorage && 'animate-spin')} />
+            <span>{storage ? formatBytes(storage.usedBytes) : 'Refresh'}</span>
+          </button>
         </Row>
       </section>
 

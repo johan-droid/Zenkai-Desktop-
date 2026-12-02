@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
+  AlertCircle,
   Download,
   FolderOpen,
+  Pause,
   Play,
+  RotateCcw,
   Trash2,
   HardDrive,
   RefreshCw,
   Film,
-  Sparkles,
 } from 'lucide-react'
 import type { DownloadItem } from '../../../shared/ipc-contract'
 import { toast } from '../lib/toast'
@@ -16,7 +18,7 @@ import { cn } from '../lib/utils'
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
   return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
 }
 
@@ -24,6 +26,7 @@ export default function DownloadsPage() {
   const [downloads, setDownloads] = useState<DownloadItem[]>([])
   const [loading, setLoading] = useState(true)
   const [downloadDir, setDownloadDir] = useState<string>('')
+  const [freeBytes, setFreeBytes] = useState<number>(0)
   const [filter, setFilter] = useState<'all' | 'active' | 'done'>('all')
 
   const fetchList = useCallback(async () => {
@@ -32,8 +35,14 @@ export default function DownloadsPage() {
       return
     }
     try {
-      const items = await window.zenkai.downloads.list()
+      const [items, storage] = await Promise.all([
+        window.zenkai.downloads.list(),
+        window.zenkai.downloads.storage?.().catch(() => null),
+      ])
       setDownloads(items || [])
+      if (storage && typeof storage.freeBytes === 'number') {
+        setFreeBytes(storage.freeBytes)
+      }
     } catch (err) {
       console.error('Failed to list downloads:', err)
     } finally {
@@ -52,13 +61,24 @@ export default function DownloadsPage() {
 
     void fetchList()
 
-    // Poll frequently if active items exist
+    const onFocus = () => void fetchList()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [fetchList])
+
+  const hasActiveOrQueued = useMemo(
+    () => downloads.some((d) => d.status === 'active' || d.status === 'queued'),
+    [downloads]
+  )
+
+  // Smart polling: poll every 2s only while active or queued downloads exist
+  useEffect(() => {
+    if (!hasActiveOrQueued) return
     const interval = window.setInterval(() => {
       void fetchList()
     }, 2000)
-
     return () => window.clearInterval(interval)
-  }, [fetchList])
+  }, [hasActiveOrQueued, fetchList])
 
   const handleOpenFolder = (filePath?: string) => {
     const target = filePath || downloadDir
@@ -73,6 +93,39 @@ export default function DownloadsPage() {
     window.zenkai.app.openFile(filePath).catch(() => {
       toast('Failed to open video file', 'error')
     })
+  }
+
+  const handlePause = async (id: string, name: string) => {
+    if (!window.zenkai?.downloads?.pause) return
+    try {
+      await window.zenkai.downloads.pause(id)
+      await fetchList()
+      toast(`Paused ${name}`)
+    } catch {
+      toast('Failed to pause download', 'error')
+    }
+  }
+
+  const handleResume = async (id: string, name: string) => {
+    if (!window.zenkai?.downloads?.resume) return
+    try {
+      await window.zenkai.downloads.resume(id)
+      await fetchList()
+      toast(`Resumed ${name}`)
+    } catch {
+      toast('Failed to resume download', 'error')
+    }
+  }
+
+  const handleRetry = async (id: string, name: string) => {
+    if (!window.zenkai?.downloads?.retry) return
+    try {
+      await window.zenkai.downloads.retry(id)
+      await fetchList()
+      toast(`Retrying ${name}`)
+    } catch {
+      toast('Failed to retry download', 'error')
+    }
   }
 
   const handleRemove = async (id: string, name: string) => {
@@ -160,6 +213,9 @@ export default function DownloadsPage() {
         <div className="rounded-2xl border border-border/60 bg-card/40 p-4">
           <span className="text-xs font-medium text-muted">Offline Disk Footprint</span>
           <p className="mt-1 font-mono text-2xl font-bold text-emerald-400">{formatBytes(totalCompletedBytes)}</p>
+          {freeBytes > 0 && (
+            <p className="mt-0.5 font-mono text-[11px] text-muted">{formatBytes(freeBytes)} free</p>
+          )}
         </div>
       </div>
 
@@ -204,6 +260,8 @@ export default function DownloadsPage() {
           {shownItems.map((item) => {
             const isDone = item.status === 'done'
             const isError = item.status === 'error'
+            const isPaused = item.status === 'paused'
+            const canPause = item.status === 'active' || item.status === 'queued'
             const pct = item.total > 0
               ? Math.min(100, Math.round((item.bytes / item.total) * 100))
               : item.segmentsTotal && item.segmentsDone
@@ -215,7 +273,7 @@ export default function DownloadsPage() {
                 key={item.id}
                 className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card/50 p-4 transition hover:border-foreground/30 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Film className="size-4 shrink-0 text-accent" />
                     <h3 className="truncate font-semibold text-sm text-foreground">
@@ -227,6 +285,7 @@ export default function DownloadsPage() {
                         isDone && 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
                         item.status === 'active' && 'bg-sky-500/15 text-sky-400 border border-sky-500/30 animate-pulse',
                         item.status === 'queued' && 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
+                        isPaused && 'bg-foreground/10 text-foreground/80 border border-border',
                         isError && 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                       )}
                     >
@@ -245,13 +304,14 @@ export default function DownloadsPage() {
                       <span>
                         {formatBytes(item.bytes)} / {formatBytes(item.total)} ({pct}%)
                       </span>
-                    ) : item.segmentsTotal ? (
-                      <span>
-                        Segment {item.segmentsDone ?? 0} / {item.segmentsTotal} ({pct}%)
-                      </span>
                     ) : (
                       <span>{formatBytes(item.bytes)}</span>
                     )}
+                    {!isDone && item.segmentsTotal ? (
+                      <span>
+                        Seg {item.segmentsDone ?? 0} / {item.segmentsTotal}
+                      </span>
+                    ) : null}
                     {item.server && <span>Server: {item.server}</span>}
                     {item.path && <span className="truncate max-w-xs">{item.path}</span>}
                   </div>
@@ -261,16 +321,61 @@ export default function DownloadsPage() {
                       <div
                         className={cn(
                           'h-full transition-all duration-300',
-                          isError ? 'bg-rose-500' : 'bg-accent'
+                          isError ? 'bg-rose-500' : isPaused ? 'bg-muted' : 'bg-accent'
                         )}
-                        style={{ width: `${Math.max(5, pct)}%` }}
+                        style={{
+                          width: `${item.status === 'active' ? Math.max(4, pct) : pct}%`,
+                        }}
                       />
+                    </div>
+                  )}
+
+                  {isError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                      <AlertCircle className="size-3.5 shrink-0 mt-0.5 text-rose-400" />
+                      <span className="break-words">{item.error || 'Download failed'}</span>
                     </div>
                   )}
                 </div>
 
                 {/* Actions */}
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  {canPause && (
+                    <button
+                      type="button"
+                      onClick={() => void handlePause(item.id, item.name || item.id)}
+                      aria-label="Pause download"
+                      title="Pause download"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
+                    >
+                      <Pause className="size-3.5 text-muted" />
+                      <span>Pause</span>
+                    </button>
+                  )}
+                  {isPaused && (
+                    <button
+                      type="button"
+                      onClick={() => void handleResume(item.id, item.name || item.id)}
+                      aria-label="Resume download"
+                      title="Resume download"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-bold text-accent-fg shadow-lg shadow-accent/25 transition hover:brightness-110 active:scale-95"
+                    >
+                      <Play className="size-3.5 fill-current" />
+                      <span>Resume</span>
+                    </button>
+                  )}
+                  {isError && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRetry(item.id, item.name || item.id)}
+                      aria-label="Retry download"
+                      title="Retry download"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/25 active:scale-95"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span>Retry</span>
+                    </button>
+                  )}
                   {isDone && item.path && (
                     <>
                       <button
@@ -309,4 +414,3 @@ export default function DownloadsPage() {
     </main>
   )
 }
-

@@ -1,9 +1,9 @@
-import { ipcMain } from "electron";
+import { BrowserWindow, dialog, ipcMain } from "electron";
 import { z } from "zod";
 import { SettingsSchema, type Settings } from "../../shared/settings.schema";
 import { getSettings, updateSettings } from "../settings";
 
-const GetInput = z.undefined();
+const NoInput = z.undefined();
 
 // Patch schema: validate ONLY the keys the caller sent, key by key.
 // (zod v4's SettingsSchema.partial() fills absent keys with defaults, which
@@ -40,7 +40,7 @@ function reject(channel: string, issues: unknown): never {
 }
 
 ipcMain.handle("settings:get", async (_e, raw: unknown) => {
-  const parsed = GetInput.safeParse(raw);
+  const parsed = NoInput.safeParse(raw);
   if (!parsed.success) reject("settings:get", parsed.error.issues);
   return getSettings();
 });
@@ -50,4 +50,26 @@ ipcMain.handle("settings:set", async (_e, raw: unknown) => {
   if (!parsed.success) reject("settings:set", parsed.error.issues);
   // validated per key → merge only the sent keys
   return updateSettings(parsed.data as Partial<Settings>);
+});
+
+ipcMain.handle("settings:pickDownloadDir", async (_e, raw: unknown) => {
+  const parsed = NoInput.safeParse(raw);
+  if (!parsed.success) reject("settings:pickDownloadDir", parsed.error.issues);
+
+  const opts: Electron.OpenDialogOptions = {
+    title: "Select Download Folder",
+    defaultPath: getSettings().downloadDir,
+    properties: ["openDirectory", "createDirectory"],
+  };
+  const win =
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+  const res = win
+    ? await dialog.showOpenDialog(win, opts)
+    : await dialog.showOpenDialog(opts);
+
+  if (res.canceled || res.filePaths.length === 0) {
+    return { canceled: true };
+  }
+  return { canceled: false, path: res.filePaths[0] };
 });

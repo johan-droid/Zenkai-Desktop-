@@ -3,9 +3,13 @@ import { z } from "zod";
 import { resolveStream } from "../api/stream";
 import {
   listDownloads,
+  pauseDownload,
   removeDownload,
+  resumeDownload,
   resumeDownloads,
+  retryDownload,
   startDownload,
+  storageUsage,
 } from "../downloads/manager";
 
 const HttpUrl = z.string().url().refine((u) => {
@@ -21,6 +25,8 @@ const StartV3Input = z.object({
   server: z.string().max(32).regex(/^[a-z0-9_-]+$/i),
   withSubtitles: z.boolean().default(true),
   name: z.string().max(1024).optional(),
+  title: z.string().max(512).optional(),
+  format: z.string().max(64).optional(),
 });
 
 const StartLegacyInput = z.object({
@@ -38,7 +44,7 @@ const ResolveInput = z.object({
   server: z.string().max(32).regex(/^[a-z0-9_-]+$/i),
 });
 
-const RemoveInput = z.string().min(1).max(128);
+const IdInput = z.string().min(1).max(128);
 const NoInput = z.undefined();
 
 function reject(channel: string, issues: unknown): never {
@@ -82,9 +88,33 @@ ipcMain.handle("downloads:list", async (_e, raw: unknown) => {
 });
 
 ipcMain.handle("downloads:remove", async (_e, raw: unknown) => {
-  const parsed = RemoveInput.safeParse(raw);
+  const parsed = IdInput.safeParse(raw);
   if (!parsed.success) reject("downloads:remove", parsed.error.issues);
   removeDownload(parsed.data);
+});
+
+ipcMain.handle("downloads:pause", async (_e, raw: unknown) => {
+  const parsed = IdInput.safeParse(raw);
+  if (!parsed.success) reject("downloads:pause", parsed.error.issues);
+  pauseDownload(parsed.data);
+});
+
+ipcMain.handle("downloads:resume", async (_e, raw: unknown) => {
+  const parsed = IdInput.safeParse(raw);
+  if (!parsed.success) reject("downloads:resume", parsed.error.issues);
+  resumeDownload(parsed.data);
+});
+
+ipcMain.handle("downloads:retry", async (_e, raw: unknown) => {
+  const parsed = IdInput.safeParse(raw);
+  if (!parsed.success) reject("downloads:retry", parsed.error.issues);
+  retryDownload(parsed.data);
+});
+
+ipcMain.handle("downloads:storage", async (_e, raw: unknown) => {
+  const parsed = NoInput.safeParse(raw);
+  if (!parsed.success) reject("downloads:storage", parsed.error.issues);
+  return storageUsage();
 });
 
 // Resume downloads interrupted by a previous run — deferred to app ready

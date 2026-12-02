@@ -343,7 +343,12 @@ flowchart LR
 - Frontend updates are staged in `userData/renderer-updates/staged` and activated atomically into `active`.
 - Upon launch, the new build is monitored for 5 seconds. If a fatal crash (`render-process-gone`) or load failure occurs, the engine automatically rolls back to the previous snapshot or the bundled baseline.
 
-### 3. Linux Package Direct-to-Downloads
+### 3. In-App Update Notification
+- When a newer stable release is detected, a polished glass popup (bottom-right, never modal) shows the installed vs. available version, the release date, and a short "What's new" summary.
+- Actions: **Update Now** (guarded download), **Later** (remembered per version, so a declined release never re-prompts), and **View Release Notes**.
+- Download progress, verification, error/retry, and restart states render in the same card. Details: [`docs/IN-APP-UPDATE-UX.md`](docs/IN-APP-UPDATE-UX.md), [`docs/UPDATE-SYSTEM.md`](docs/UPDATE-SYSTEM.md).
+
+### 4. Linux Package Direct-to-Downloads
 - For native Linux package users (`.deb` / `.rpm`), the application avoids fragile system-file overwrites.
 - Clicking "Download Update" streams the installer directly into the user's `Downloads` folder, with one-click file manager highlighting when finished.
 

@@ -16,6 +16,7 @@ import {
 import {
   ascensionCell,
   getAscensionState,
+  checkAchievements,
   claimQuestReward,
   equipCosmetic,
   type AscensionState,
@@ -60,8 +61,9 @@ export const AscensionPage: React.FC = () => {
   const [frameCategory, setFrameCategory] = useState<string>('')
   const [frameSearch, setFrameSearch] = useState<string>('')
 
-  // Subscribe to ascension store
+  // Subscribe to ascension store (and unlock anything already earned)
   useEffect(() => {
+    void checkAchievements()
     return ascensionCell.subscribe(() => {
       setState(getAscensionState())
     })
@@ -850,7 +852,7 @@ export const AscensionPage: React.FC = () => {
 
                         {/* Live Shader Preview on Clean Card Surface */}
                         <div className="py-4 my-0.5 flex items-center justify-center text-center">
-                          <div className="text-xl sm:text-2xl font-black tracking-wide text-center truncate max-w-full">
+                          <div className="text-xl sm:text-2xl font-black tracking-wide text-center truncate max-w-full -mx-8 px-8 -my-5 py-5">
                             <TextEffectRenderer
                               text={displayName}
                               effectId={eff.id}

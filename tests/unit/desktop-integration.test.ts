@@ -346,8 +346,14 @@ describe("Desktop Integration Suite", () => {
       zenkai.app.openFile(path.join(host.downloadsDir, "missing-episode.ts")),
     ).rejects.toThrow(/Target path does not exist for app:openFile/);
 
-    // Paths outside every allowed root are rejected
-    await expect(zenkai.app.openFile("file:///etc/hostname")).rejects.toThrow(
+    // Paths outside every allowed root are rejected. Each platform uses a
+    // real existing path outside the allowed roots (drive-less file URLs
+    // are rejected as unsafe on Windows before containment is checked).
+    const outsideUrl =
+      process.platform === "win32"
+        ? "file:///C:/Windows/System32/drivers/etc/hosts"
+        : "file:///etc/hostname";
+    await expect(zenkai.app.openFile(outsideUrl)).rejects.toThrow(
       /Path outside allowed directories for app:openFile/,
     );
 

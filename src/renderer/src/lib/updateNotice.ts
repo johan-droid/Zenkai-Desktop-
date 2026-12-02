@@ -56,14 +56,33 @@ export function persistDismissedVersion(
   }
 }
 
-/** Condenses release notes markdown into a short "What's new" summary line list. */
+/** Condenses release notes (markdown or electron-updater HTML) into short "What's new" lines. */
 export function summarizeReleaseNotes(notes: string | undefined, maxLines = 3): string[] {
   if (!notes) return []
-  return notes
-    .split('\n')
-    .map((line) => line.replace(/^[-*#\s]+/, '').trim())
-    .filter((line) => line.length > 0 && !/^(what'?s changed|changelog)/i.test(line))
-    .slice(0, maxLines)
+  const out: string[] = []
+  for (const raw of notes.split('\n')) {
+    let line = raw
+      .trim()
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, '') // electron-updater may deliver markdown rendered to HTML
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+    if (/^#{1,6}\s/.test(line)) continue // markdown headings never make good summary lines
+    line = line
+      .replace(/^[-*#\s]+/, '')
+      .replace(/\*\*/g, '') // bold markers that survived HTML rendering
+      .replace(/`([^`]+)`/g, '$1')
+      .trim()
+    if (!line) continue
+    if (/^(what'?s changed|changelog)/i.test(line)) continue
+    if (/^\[?\d+\.\d+\.\d+\]?\s*[-—]/.test(line)) continue // version-date headings
+    out.push(line)
+    if (out.length >= maxLines) break
+  }
+  return out
 }
 
 /** Formats an ISO release date for display; returns null when unparseable. */

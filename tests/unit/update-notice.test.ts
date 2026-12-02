@@ -123,6 +123,19 @@ describe("release notes summarization", () => {
     expect(summarizeReleaseNotes(undefined)).toEqual([]);
     expect(summarizeReleaseNotes("")).toEqual([]);
   });
+
+  it("strips HTML tags and entities from electron-updater style notes", () => {
+    const notes = "<h2>[1.0.7] - 2026-11-26</h2>\n<ul>\n<li><strong>Stability fixes</strong> for `playback`</li>\n<li>Tom &amp; Jerry trailers</li>";
+    expect(summarizeReleaseNotes(notes, 3)).toEqual([
+      "Stability fixes for playback",
+      "Tom & Jerry trailers",
+    ]);
+  });
+
+  it("skips version-date headings in markdown notes", () => {
+    const notes = "## [1.1.0] - 2026-12-02\n- Real feature line";
+    expect(summarizeReleaseNotes(notes, 3)).toEqual(["Real feature line"]);
+  });
 });
 
 describe("release date formatting", () => {

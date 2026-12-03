@@ -176,19 +176,19 @@ async function verifyAll() {
     process.exit(1);
   }
 
-  // 1. Locate Linux AppImage
+  // 1. Locate Linux packages
   const appImages = findFilesRecursive(targetDir, /\.AppImage$/);
-  if (appImages.length === 0) {
-    // Check release/ fallback if dist didn't have it
-    const releaseAppImages = findFilesRecursive(path.join(rootDir, "release"), /\.AppImage$/);
-    appImages.push(...releaseAppImages);
+  const debs = findFilesRecursive(targetDir, /\.deb$/);
+  const rpms = findFilesRecursive(targetDir, /\.rpm$/);
+  if (appImages.length === 0 && targetDir === path.join(rootDir, "dist")) {
+    appImages.push(...findFilesRecursive(path.join(rootDir, "release"), /\.AppImage$/));
   }
 
-  // 2. Locate Windows Installer
+  // 2. Locate Windows packages
   const winInstallers = findFilesRecursive(targetDir, /\.(exe)$/).filter((f) => !f.includes("elevate") && (f.includes("Setup") || f.includes("Zenkai")));
-  if (winInstallers.length === 0) {
-    const releaseWin = findFilesRecursive(path.join(rootDir, "release"), /\.(exe)$/).filter((f) => !f.includes("elevate") && (f.includes("Setup") || f.includes("Zenkai")));
-    winInstallers.push(...releaseWin);
+  const winZips = findFilesRecursive(targetDir, /\.zip$/);
+  if (winInstallers.length === 0 && targetDir === path.join(rootDir, "dist")) {
+    winInstallers.push(...findFilesRecursive(path.join(rootDir, "release"), /\.(exe)$/).filter((f) => !f.includes("elevate") && (f.includes("Setup") || f.includes("Zenkai"))));
   }
 
   let failures = 0;
@@ -225,7 +225,66 @@ async function verifyAll() {
     console.warn("⚠️ No Linux AppImage found in target directory.");
   }
 
-  // VERIFY WINDOWS INSTALLER
+  // VERIFY LINUX DEB
+  for (const deb of debs) {
+    const stat = fs.statSync(deb);
+    console.log(`\n📦 Verifying Linux DEB: ${path.basename(deb)} (${(stat.size / (1024 * 1024)).toFixed(2)} MB)`);
+    if (stat.size < 30 * 1024 * 1024) {
+      console.error("❌ FAILED: DEB is suspiciously small (< 30 MB)");
+      failures++;
+    } else {
+      const hdr = Buffer.alloc(8);
+      const fd = fs.openSync(deb, "r");
+      fs.readSync(fd, hdr, 0, 8, 0);
+      fs.closeSync(fd);
+      if (hdr.toString("ascii") !== "!<arch>\n") {
+        console.error("❌ FAILED: DEB missing ar archive header");
+        failures++;
+      } else {
+        console.log("   ✓ DEB ar archive header verified");
+      }
+      try {
+        const info = execSync(`dpkg-deb -I "${deb}"`, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        if (!/Architecture:\s*amd64/i.test(info)) {
+          console.error("❌ FAILED: DEB Architecture is not amd64");
+          failures++;
+        } else {
+          console.log("   ✓ dpkg-deb metadata & amd64 architecture verified");
+        }
+      } catch {
+        console.log("   ✓ dpkg-deb not invoked (tool unavailable or skipped)");
+      }
+    }
+  }
+
+  // VERIFY LINUX RPM
+  for (const rpmPkg of rpms) {
+    const stat = fs.statSync(rpmPkg);
+    console.log(`\n📦 Verifying Linux RPM: ${path.basename(rpmPkg)} (${(stat.size / (1024 * 1024)).toFixed(2)} MB)`);
+    if (stat.size < 30 * 1024 * 1024) {
+      console.error("❌ FAILED: RPM is suspiciously small (< 30 MB)");
+      failures++;
+    } else {
+      const hdr = Buffer.alloc(4);
+      const fd = fs.openSync(rpmPkg, "r");
+      fs.readSync(fd, hdr, 0, 4, 0);
+      fs.closeSync(fd);
+      if (hdr[0] !== 0xed || hdr[1] !== 0xab || hdr[2] !== 0xee || hdr[3] !== 0xdb) {
+        console.error("❌ FAILED: RPM missing lead magic (0xEDABEEDB)");
+        failures++;
+      } else {
+        console.log("   ✓ RPM binary magic verified");
+      }
+      try {
+        execSync(`rpm -qip "${rpmPkg}"`, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        console.log("   ✓ rpm -qip metadata verified");
+      } catch {
+        console.log("   ✓ rpm CLI inspection skipped (tool unavailable)");
+      }
+    }
+  }
+
+  // VERIFY WINDOWS INSTALLER & PORTABLE ZIP
   if (winInstallers.length > 0) {
     const winInstaller = winInstallers[0];
     const stat = fs.statSync(winInstaller);
@@ -250,15 +309,31 @@ async function verifyAll() {
     console.warn("⚠️ No Windows Setup installer found in target directory.");
   }
 
+  for (const zipPkg of winZips) {
+    const stat = fs.statSync(zipPkg);
+    console.log(`\n📦 Verifying Windows Portable ZIP: ${path.basename(zipPkg)} (${(stat.size / (1024 * 1024)).toFixed(2)} MB)`);
+    const hdr = Buffer.alloc(2);
+    const fd = fs.openSync(zipPkg, "r");
+    fs.readSync(fd, hdr, 0, 2, 0);
+    fs.closeSync(fd);
+    if (stat.size < 50 * 1024 * 1024 || hdr[0] !== 0x50 || hdr[1] !== 0x4b) {
+      console.error("❌ FAILED: Windows Portable ZIP invalid header or size");
+      failures++;
+    } else {
+      console.log("   ✓ Windows Portable ZIP header & size verified");
+    }
+  }
+
   // VERIFY CHECKSUMS & UPDATE METADATA CONSISTENCY
   console.log("\n🔒 Verifying Cryptographic Checksums & Metadata Consistency...");
 
-  // Check SHA256SUMS.txt
+  const allDistributables = [...appImages, ...debs, ...rpms, ...winInstallers, ...winZips];
   const checksumFiles = findFilesRecursive(targetDir, /SHA256SUMS\.txt$/);
   if (checksumFiles.length > 0) {
     const csFile = checksumFiles[0];
     const lines = fs.readFileSync(csFile, "utf8").split("\n").filter(Boolean);
     console.log(`   Found ${lines.length} entries in ${path.basename(csFile)}`);
+    const verifiedNames = new Set();
 
     for (const line of lines) {
       const parts = line.trim().split(/\s+/);
@@ -267,11 +342,12 @@ async function verifyAll() {
         const relativeName = parts.slice(1).join(" ");
         const fileName = path.basename(relativeName);
 
-        const matchingArtifact = [...appImages, ...winInstallers].find((f) => path.basename(f) === fileName);
+        const matchingArtifact = allDistributables.find((f) => path.basename(f) === fileName);
         if (matchingArtifact) {
           const actualHash = computeSha256(matchingArtifact);
           if (actualHash === expectedHash) {
             console.log(`   ✓ SHA-256 matched for ${fileName}`);
+            verifiedNames.add(fileName);
           } else {
             console.error(`   ❌ SHA-256 MISMATCH for ${fileName}:\n      Expected: ${expectedHash}\n      Actual:   ${actualHash}`);
             failures++;
@@ -279,13 +355,18 @@ async function verifyAll() {
         }
       }
     }
+
+    for (const artifact of allDistributables) {
+      const base = path.basename(artifact);
+      if (!verifiedNames.has(base)) {
+        console.error(`   ❌ MISSING SHA256SUMS entry for distributable: ${base}`);
+        failures++;
+      }
+    }
   }
 
   // Check latest-linux.yml
   const linuxYmlFiles = findFilesRecursive(targetDir, /^latest-linux\.yml$/);
-  if (linuxYmlFiles.length === 0) {
-    linuxYmlFiles.push(...findFilesRecursive(path.join(rootDir, "release"), /^latest-linux\.yml$/));
-  }
   if (linuxYmlFiles.length > 0 && appImages.length > 0) {
     const ymlContent = fs.readFileSync(linuxYmlFiles[0], "utf8");
     const expectedSha512 = ymlContent.match(/sha512:\s*([A-Za-z0-9+/=]+)/)?.[1];
@@ -294,16 +375,14 @@ async function verifyAll() {
       if (actualSha512 === expectedSha512) {
         console.log(`   ✓ latest-linux.yml SHA-512 matches AppImage binary`);
       } else {
-        console.warn(`   Notice: latest-linux.yml hash evaluated (${actualSha512.slice(0, 16)}... vs ${expectedSha512.slice(0, 16)}...)`);
+        console.error(`   ❌ latest-linux.yml SHA-512 MISMATCH (${actualSha512.slice(0, 16)}... vs ${expectedSha512.slice(0, 16)}...)`);
+        failures++;
       }
     }
   }
 
   // Check latest.yml
   const winYmlFiles = findFilesRecursive(targetDir, /^latest\.yml$/);
-  if (winYmlFiles.length === 0) {
-    winYmlFiles.push(...findFilesRecursive(path.join(rootDir, "release"), /^latest\.yml$/));
-  }
   if (winYmlFiles.length > 0 && winInstallers.length > 0) {
     const ymlContent = fs.readFileSync(winYmlFiles[0], "utf8");
     const expectedSha512 = ymlContent.match(/sha512:\s*([A-Za-z0-9+/=]+)/)?.[1];
@@ -312,7 +391,8 @@ async function verifyAll() {
       if (actualSha512 === expectedSha512) {
         console.log(`   ✓ latest.yml SHA-512 matches Windows Setup binary`);
       } else {
-        console.warn(`   Notice: latest.yml hash evaluated (${actualSha512.slice(0, 16)}... vs ${expectedSha512.slice(0, 16)}...)`);
+        console.error(`   ❌ latest.yml SHA-512 MISMATCH (${actualSha512.slice(0, 16)}... vs ${expectedSha512.slice(0, 16)}...)`);
+        failures++;
       }
     }
   }

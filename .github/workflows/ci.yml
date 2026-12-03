@@ -17,6 +17,7 @@ jobs:
   quality-linux:
     name: Quality Gates & Tests (Linux)
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -96,9 +97,31 @@ jobs:
               tests/e2e/windows-ota-lifecycle.spec.ts
           fi
 
+      - name: Collect Linux Failure Diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          echo "=== Runner Diagnostics ===" | tee -a "$GITHUB_STEP_SUMMARY"
+          uname -a | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h / | tee -a "$GITHUB_STEP_SUMMARY"
+          free -h | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Node: $(node -v) | pnpm: $(pnpm -v)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Playwright Failure Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-linux-playwright-diagnostics-${{ github.run_id }}
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
   quality-windows:
     name: Quality Gates & Tests (Windows)
     runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository

@@ -16,7 +16,7 @@ const LegalLink = () => (
 )
 
 export function Footer() {
-  const { release } = useRelease()
+  const { appVersion } = useRelease()
   const section = sectionOf(useLocation().pathname)
   if (section === 'movies') return <MoviesFooter />
   if (section === 'novel' || section === 'manga') return <ReaderFooter kind={section} />
@@ -53,7 +53,7 @@ export function Footer() {
             </li>
             <li>
               <button type="button" onClick={openChangelog} className="transition-colors hover:text-accent">
-                What&apos;s new (v{release.version})
+                What&apos;s new (v{appVersion})
               </button>
             </li>
             <li className="hidden md:list-item">
@@ -92,7 +92,7 @@ export function Footer() {
         <p>
           © {new Date().getFullYear()} Zenkai Desktop. <LegalLink />
         </p>
-        <span className="font-mono text-[11px] text-muted/80">v{release.version}</span>
+        <span className="font-mono text-[11px] text-muted/80">v{appVersion}</span>
       </div>
     </footer>
   )
@@ -100,7 +100,7 @@ export function Footer() {
 
 /** Novels and Manga get their own small footer: no anime links, no app promo. */
 function ReaderFooter({ kind }: { kind: 'novel' | 'manga' }) {
-  const { release } = useRelease()
+  const { appVersion } = useRelease()
   const novel = kind === 'novel'
   return (
     <footer className={cn('relative mt-10 overflow-hidden border-t border-border pb-14 pt-14')}>
@@ -136,7 +136,7 @@ function ReaderFooter({ kind }: { kind: 'novel' | 'manga' }) {
           </li>
           <li>
             <button type="button" onClick={openChangelog} className="transition-colors hover:text-accent">
-              What&apos;s new (v{release.version})
+              What&apos;s new (v{appVersion})
             </button>
           </li>
         </ul>
@@ -145,7 +145,7 @@ function ReaderFooter({ kind }: { kind: 'novel' | 'manga' }) {
         <p>
           © {new Date().getFullYear()} Zenkai Desktop. <LegalLink />
         </p>
-        <span className="font-mono text-[11px] text-muted/80">v{release.version}</span>
+        <span className="font-mono text-[11px] text-muted/80">v{appVersion}</span>
       </div>
     </footer>
   )
@@ -153,7 +153,7 @@ function ReaderFooter({ kind }: { kind: 'novel' | 'manga' }) {
 
 /** Movies get their own small black & white footer. */
 function MoviesFooter() {
-  const { release } = useRelease()
+  const { appVersion } = useRelease()
   return (
     <footer className="relative mt-10 overflow-hidden border-t border-border pb-28 pt-14 md:pb-14">
       <DotPattern className="[mask-image:radial-gradient(500px_circle_at_center,white,transparent)]" />
@@ -170,7 +170,7 @@ function MoviesFooter() {
           <li><a href="https://www.themoviedb.org" target="_blank" rel="noreferrer noopener" className="transition-colors hover:text-accent">TMDB</a></li>
           <li>
             <button type="button" onClick={openChangelog} className="transition-colors hover:text-accent">
-              What&apos;s new (v{release.version})
+              What&apos;s new (v{appVersion})
             </button>
           </li>
         </ul>
@@ -179,7 +179,7 @@ function MoviesFooter() {
         <p>
           © {new Date().getFullYear()} Zenkai Desktop. <LegalLink />
         </p>
-        <span className="font-mono text-[11px] text-muted/80">v{release.version}</span>
+        <span className="font-mono text-[11px] text-muted/80">v{appVersion}</span>
       </div>
     </footer>
   )

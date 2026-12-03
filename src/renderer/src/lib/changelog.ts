@@ -101,22 +101,20 @@ export function fetchLatestRelease(): Promise<ReleaseData> {
     .catch(() => CURRENT_RELEASE))
 }
 
-export function useRelease(): { release: ReleaseData; ready: boolean } {
-  const [s, set] = useState({ release: CURRENT_RELEASE, ready: false })
+export function useRelease(): { release: ReleaseData; ready: boolean; appVersion: string } {
+  const [s, set] = useState({ release: CURRENT_RELEASE, ready: false, appVersion: CURRENT_RELEASE.version })
   useEffect(() => {
     let off = false
-    // Synchronize with Electron native app version if available
+    // Running app version is display-only (footer). It must never replace
+    // release.version: the changelog "seen" marker is keyed on the fetched
+    // release version, and mixing in the runtime version (which is the
+    // Electron version in unpackaged/dev runs) makes the modal reopen.
     if (typeof window !== 'undefined' && window.zenkai?.app?.version) {
       window.zenkai.app.version().then((v) => {
-        if (!off && v) {
-          set((prev) => ({
-            ...prev,
-            release: { ...prev.release, version: v },
-          }))
-        }
+        if (!off && v) set((prev) => ({ ...prev, appVersion: v }))
       }).catch(() => {})
     }
-    void fetchLatestRelease().then((release) => !off && set({ release, ready: true }))
+    void fetchLatestRelease().then((release) => !off && set((prev) => ({ ...prev, release, ready: true })))
     return () => {
       off = true
     }

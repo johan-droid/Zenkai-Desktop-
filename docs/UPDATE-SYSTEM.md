@@ -88,3 +88,12 @@ to `update-diagnostics.json` inside the app's `userData` directory and exposed v
 
 The update service is never load-bearing for startup: any failure leaves the application fully
 functional, and a declined update simply keeps the current version.
+
+## 7. Checksum Integrity vs. Publisher Authenticity & Signing Roadmap
+
+- **What is verified today**: All `v1.1.0` installers and updater feeds (`latest.yml`, `latest-linux.yml`, `SHA256SUMS.txt`) provide **cryptographic checksum integrity** (SHA-512 / SHA-256), protecting against transport corruption and mirror tampering.
+- **Current limitation**: Release artifacts are **unsigned** (no Windows Authenticode certificate or Apple Developer ID is configured in CI). Windows SmartScreen and macOS Gatekeeper will warn until publisher code signing is enabled.
+- **Signing roadmap (zero-paid-API path)**:
+  - **Windows**: Enable `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` or SignPath Foundation open-source code signing in `.github/workflows/release.yml` (free for eligible OSS projects).
+  - **Linux**: Optionally sign `SHA256SUMS.txt` with a project GPG/Sigstore Cosign OIDC keyless signature via GitHub Actions `id-token: write`.
+  - **macOS**: Configure `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` + Developer ID cert in `scripts/after-sign.mjs` when macOS distribution is enabled.

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-03
+
+### Fixed
+- **Session Storage Flush on Quit**: Flushed Chromium session storage (`flushStorageData()`) during `before-quit` in `src/main/index.ts` so persisted renderer state (including changelog/update modal dismissals) survives fast restarts.
+- **App Version vs. Release Version Decoupling**: Added `resolveAppVersion()` fallback in `src/main/ipc/app.ipc.ts` and decoupled display `appVersion` from `release.version` in `changelog.ts` and `Footer.tsx`, preventing `ChangelogModal` from falsely reopening on version mismatches.
+
+### Infrastructure & QA
+- **Upstream Sync & Release Hardening**: Added automated upstream sync manifest/detector (`scripts/check-upstream-sync.mjs`, `.github/workflows/upstream-sync.yml`), least-privilege workflow permissions, CI failure diagnostics, and strict SHA-512 / DEB / RPM / Portable ZIP verification in `scripts/verify-artifacts.mjs`.
+- **Cross-Platform Unit Test Alignment**: Fixed macOS path (`/etc/hosts`) and `.dmg` asset selection assertions in `tests/unit/desktop-integration.test.ts`.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

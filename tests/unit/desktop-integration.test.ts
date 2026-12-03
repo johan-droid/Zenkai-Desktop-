@@ -352,7 +352,7 @@ describe("Desktop Integration Suite", () => {
     const outsideUrl =
       process.platform === "win32"
         ? "file:///C:/Windows/System32/drivers/etc/hosts"
-        : "file:///etc/hostname";
+        : "file:///etc/hosts";
     await expect(zenkai.app.openFile(outsideUrl)).rejects.toThrow(
       /Path outside allowed directories for app:openFile/,
     );
@@ -546,7 +546,11 @@ describe("Desktop Integration Suite", () => {
     const goodSha256 = crypto.createHash("sha256").update(genuinePayload).digest("hex");
     const badSha256 = "0".repeat(64);
     const assetName =
-      process.platform === "win32" ? "Zenkai-Desktop-1.0.8-Setup.exe" : "Zenkai-Desktop-1.0.8-x86_64.AppImage";
+      process.platform === "win32"
+        ? "Zenkai-Desktop-1.0.8-Setup.exe"
+        : process.platform === "darwin"
+          ? "Zenkai-Desktop-1.0.8-arm64.dmg"
+          : "Zenkai-Desktop-1.0.8-x86_64.AppImage";
 
     process.env.APPIMAGE = "/tmp/Zenkai-Desktop-1.0.7-x86_64.AppImage";
     let serveBadSha = true;

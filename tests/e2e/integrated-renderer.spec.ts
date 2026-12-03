@@ -126,7 +126,18 @@ test.describe("E2E: Authentic Integrated Website Renderer", () => {
 
         // Allow the 750ms ChangelogModal startup window to pass and verify dismissal persisted
         await win2.waitForTimeout(1000);
-        await expect(win2.locator('[role="dialog"][aria-labelledby="changelog-title"]')).toHaveCount(0);
+        const changelog2 = win2.locator('[role="dialog"][aria-labelledby="changelog-title"]');
+        const openCount = await changelog2.count();
+        if (openCount > 0) {
+          const diag = await win2.evaluate(() => ({
+            seen: window.localStorage.getItem("zenkai_release_seen_version"),
+            cache: window.localStorage.getItem("zenkai_desktop_release_cache_v2"),
+            title: document.querySelector("#changelog-title")?.textContent,
+            eyebrow: document.querySelector('[aria-labelledby="changelog-title"] p')?.textContent,
+          }));
+          throw new Error(`ChangelogModal unexpectedly reopened after restart: ${JSON.stringify(diag)}`);
+        }
+        await expect(changelog2).toHaveCount(0);
         await downloadsLink2.first().click();
 
         const heading2 = win2.locator('h1:has-text("Offline Downloads")');

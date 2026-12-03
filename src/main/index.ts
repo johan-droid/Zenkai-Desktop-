@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut } from "electron";
+import { app, BrowserWindow, globalShortcut, session } from "electron";
 import { log } from "./logger";
 import "./ipc";
 import { buildMenu } from "./menu";
@@ -71,6 +71,14 @@ app.whenReady().then(() => {
     log.main.debug("App activated (macOS/dock)");
     if (BrowserWindow.getAllWindows().length === 0) setupWindow();
   });
+});
+
+app.on("before-quit", () => {
+  try {
+    session.defaultSession.flushStorageData();
+  } catch {
+    // ignore storage flush errors during shutdown
+  }
 });
 
 app.on("will-quit", () => {

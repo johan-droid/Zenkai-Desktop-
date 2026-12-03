@@ -96,6 +96,7 @@ test.describe("E2E: Authentic Integrated Website Renderer", () => {
 
         const heading = win1.locator('h1:has-text("Offline Downloads")');
         await expect(heading).toBeVisible({ timeout: 10000 });
+        await app1.evaluate(({ session }) => session.defaultSession.flushStorageData());
       } finally {
         await app1.close();
       }
@@ -105,6 +106,11 @@ test.describe("E2E: Authentic Integrated Website Renderer", () => {
       try {
         const win2 = await app2.firstWindow();
         await win2.waitForLoadState("domcontentloaded");
+
+        const persistedSeen = await win2.evaluate(() =>
+          window.localStorage.getItem("zenkai_release_seen_version"),
+        );
+        expect(persistedSeen).toBeTruthy();
 
         await win2.evaluate(() => {
           if (window.location.protocol === "file:") {
@@ -118,13 +124,13 @@ test.describe("E2E: Authentic Integrated Website Renderer", () => {
         const downloadsLink2 = win2.locator('aside[aria-label="Desktop Navigation"] a[href$="/downloads"]');
         await expect(downloadsLink2.first()).toBeVisible({ timeout: 15000 });
 
-        // Wait past the 750ms ChangelogModal timer to prove persisted dismissal holds after restart
-        await win2.waitForFunction(() => document.querySelectorAll('[role="dialog"][aria-labelledby="changelog-title"]').length === 0);
+        // Allow the 750ms ChangelogModal startup window to pass and verify dismissal persisted
+        await win2.waitForTimeout(1000);
+        await expect(win2.locator('[role="dialog"][aria-labelledby="changelog-title"]')).toHaveCount(0);
         await downloadsLink2.first().click();
 
         const heading2 = win2.locator('h1:has-text("Offline Downloads")');
         await expect(heading2).toBeVisible({ timeout: 10000 });
-        await expect(win2.locator('[role="dialog"][aria-labelledby="changelog-title"]')).toHaveCount(0);
       } finally {
         await app2.close();
       }

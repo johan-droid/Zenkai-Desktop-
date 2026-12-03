@@ -1,4 +1,6 @@
 import { _electron as electron, expect, test } from "@playwright/test";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /**
@@ -14,8 +16,9 @@ test("home hero pager stays visible and shelves start below the hero", async () 
   delete launchEnv.ZENKAI_WEB_URL;
   delete launchEnv.ZENKAI_MODE;
 
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "zenkai-e2e-home-"));
   const app = await electron.launch({
-    args: ["--no-sandbox", path.join(__dirname, "../../out/main/index.js")],
+    args: ["--no-sandbox", `--user-data-dir=${userDataDir}`, path.join(__dirname, "../../out/main/index.js")],
     env: launchEnv,
   });
 
@@ -31,16 +34,11 @@ test("home hero pager stays visible and shelves start below the hero", async () 
     const hero = win.locator('[aria-roledescription="carousel"]').first();
     await expect(hero).toBeVisible({ timeout: 20000 });
 
-    // Onboarding overlays (release notes) can cover the hero on first launch.
-    await win.waitForTimeout(1200);
-    for (const name of ["Continue", "Got it", "Maybe later"]) {
-      const button = win.getByRole("button", { name, exact: true }).first();
-      if (await button.isVisible().catch(() => false)) await button.click().catch(() => {});
-    }
-    // Release notes can finish loading after the initial page render.
-    await win.locator('[role="dialog"]').waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    // Onboarding overlays (release notes) can cover the hero on first launch; scope strictly to [role="dialog"].
+    const dialog = win.locator('[role="dialog"]').first();
+    await dialog.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
     for (const name of ["Continue", "Got it", "Maybe later", "Close"]) {
-      const button = win.getByRole("button", { name, exact: true }).first();
+      const button = dialog.getByRole("button", { name, exact: true }).first();
       if (await button.isVisible().catch(() => false)) await button.click().catch(() => {});
     }
     await win.waitForTimeout(400);
@@ -72,5 +70,6 @@ test("home hero pager stays visible and shelves start below the hero", async () 
     expect(layout!.pagerOnTop).toBe(true);
   } finally {
     await app.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });

@@ -1,11 +1,31 @@
 #!/usr/bin/env node
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+
+const hasHardwareVideoFixtures = fs.existsSync(
+  path.join(rootDir, 'tests/e2e/fixtures/test-720p.mp4'),
+);
+
+const e2eCommand = hasHardwareVideoFixtures
+  ? 'env -u ELECTRON_RUN_AS_NODE xvfb-run -a pnpm e2e'
+  : [
+      'env -u ELECTRON_RUN_AS_NODE xvfb-run -a pnpm exec playwright test',
+      'tests/e2e/app.spec.ts',
+      'tests/e2e/home-layout.spec.ts',
+      'tests/e2e/integrated-renderer.spec.ts',
+      'tests/e2e/ota-updater-lifecycle.spec.ts',
+      'tests/e2e/qa-workflows.spec.ts',
+      'tests/e2e/shell.spec.ts',
+      'tests/e2e/update-notification.spec.ts',
+      'tests/e2e/webgpu-hardware.spec.ts',
+      'tests/e2e/windows-ota-lifecycle.spec.ts',
+    ].join(' ');
 
 console.log('===========================================================');
 console.log('       Zenkai Desktop — Comprehensive QA Release Gate       ');
@@ -17,7 +37,7 @@ const steps = [
   { name: '3. Static Type Verification', command: 'pnpm typecheck' },
   { name: '4. Code Quality & Linting', command: 'pnpm lint' },
   { name: '5. Unit & Subsystem Test Suite', command: 'pnpm test' },
-  { name: '6. Playwright Electron E2E & Workflows', command: 'env -u ELECTRON_RUN_AS_NODE xvfb-run -a pnpm e2e' },
+  { name: '6. Playwright Electron E2E & Workflows', command: e2eCommand },
   { name: '7. QA Report & Release Readiness Generation', command: 'node scripts/generate-qa-report.mjs' },
 ];
 

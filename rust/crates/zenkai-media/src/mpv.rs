@@ -159,6 +159,11 @@ impl MpvEngine {
                 }
             };
             set_opt("vo", "libmpv");
+            if let Ok(ao) = std::env::var("ZENKAI_MPV_AO") {
+                if !ao.trim().is_empty() {
+                    set_opt("ao", ao.trim());
+                }
+            }
             set_opt("hwdec", if hw_decode { "auto-safe" } else { "no" });
             set_opt("terminal", "no");
             set_opt("sub-ass", "yes");

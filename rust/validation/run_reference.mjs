@@ -13,12 +13,11 @@
  * Requires: google-chrome, WebGPU (Vulkan/RADV on this host).
  */
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = resolve(HERE, "..", "..");
 const PORT = 9444;
 const PROFILE = "/tmp/opencode/chrome-val-profile";
 

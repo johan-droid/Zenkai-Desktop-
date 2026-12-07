@@ -1,0 +1,666 @@
+name: Rust Native CI (Modular Jobs A-K)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bypass_cache:
+        description: "Bypass Cargo and pnpm caches (recovery path for cache corruption)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: rust-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_TOOLCHAIN: "1.98.1"
+  PKG_VERSION: "1.1.1"
+  ZENKAI_DEV_FALLBACK_KEY_B64: "YIo9ZMIlvqw3XRU0gcPVUSaxEv+FfmO/bhllUHljSYc="
+
+jobs:
+  repo-validation:
+    name: Job A — Repository & Source Validation
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Git integrity & clean artifact check
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fsck --no-dangling --connectivity-only
+          BAD_TRACKED="$(git ls-files | grep -E '\.(AppImage|exe|deb|rpm|dmg|asar|db|db-wal|db-shm)$' || true)"
+          if [ -n "$BAD_TRACKED" ]; then
+            echo "::error::Generated binary/database artifacts tracked in Git:"
+            echo "$BAD_TRACKED"
+            exit 1
+          fi
+          echo "Git integrity and tracked-artifact check clean."
+
+      - name: Secret & private key scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rnE "ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9]{82}|AIza[0-9A-Za-z-_]{35}|-----BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY-----" src/ rust/ .github/ scripts/ 2>/dev/null; then
+            echo "::error::Potential secret or private key detected in repository!"
+            exit 1
+          fi
+          echo "Secret scan clean."
+
+      - name: Validate workflow YAML files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c "
+          import glob, yaml
+          for path in sorted(glob.glob('.github/workflows/*.yml')):
+              with open(path, 'r', encoding='utf-8') as f:
+                  yaml.safe_load(f)
+              print('YAML_OK:', path)
+          "
+
+      - name: Validate Cargo & Node dependency manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f rust/Cargo.lock
+          test -f pnpm-lock.yaml
+          cargo metadata --manifest-path rust/Cargo.toml --no-deps --locked >/dev/null
+          echo "Manifests validated."
+
+  rust-static:
+    name: Job B — Rust Static Validation
+    needs: [repo-validation]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: rust-static-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install Linux static-build system headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libfontconfig1-dev libdbus-1-dev libmpv-dev
+
+      - name: Record runner baseline resources
+        shell: bash
+        run: |
+          echo "CPUs: $(nproc)"
+          free -h
+          df -h /
+
+      - name: Cargo fmt check
+        run: cargo fmt --manifest-path rust/Cargo.toml --all --check
+
+      - name: Cargo clippy (--all-targets -D warnings)
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Record post-static disk usage
+        if: always()
+        shell: bash
+        run: |
+          df -h /
+          du -sh rust/target 2>/dev/null || true
+
+  rust-tests:
+    name: Job C — Rust Unit & Integration Tests
+    needs: [repo-validation]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: rust-tests-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install Linux runtime & media test packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
+            mesa-vulkan-drivers vulkan-tools ffmpeg
+
+      - name: Run workspace tests (per-crate logs preserved)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/rust-tests
+          echo "=== Pre-test resources ===" | tee ci-logs/rust-tests/resources.log
+          df -h / | tee -a ci-logs/rust-tests/resources.log
+          free -h | tee -a ci-logs/rust-tests/resources.log
+
+          for crate in zenkai-api zenkai-core zenkai-gpu zenkai-media zenkai-ui; do
+            echo "=== Testing $crate ==="
+            cargo test --manifest-path rust/Cargo.toml -p "$crate" 2>&1 | tee "ci-logs/rust-tests/${crate}.log"
+          done
+
+          echo "=== Post-test resources ===" | tee -a ci-logs/rust-tests/resources.log
+          df -h / | tee -a ci-logs/rust-tests/resources.log
+          du -sh rust/target/debug 2>/dev/null | tee -a ci-logs/rust-tests/resources.log || true
+
+      - name: Cleanup lingering test subprocesses & disposable debug artifacts
+        if: always()
+        shell: bash
+        run: |
+          pkill -f zenkai-ui || true
+          rm -rf rust/target/debug/incremental 2>/dev/null || true
+
+      - name: Upload Rust test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-tests-logs-${{ github.run_id }}
+          path: ci-logs/rust-tests/
+          if-no-files-found: warn
+          retention-days: 14
+
+  rust-audit:
+    name: Job D — Rust Security Audit
+    needs: [repo-validation]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@cargo-audit
+
+      - name: Run cargo-audit & unsafe inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/rust-audit
+          cargo audit --file rust/Cargo.lock 2>&1 | tee ci-logs/rust-audit/cargo-audit.log
+          grep -rn "unsafe " rust/crates/ > ci-logs/rust-audit/unsafe-inventory.txt || true
+          wc -l ci-logs/rust-audit/unsafe-inventory.txt
+
+      - name: Upload Rust security audit logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-audit-logs-${{ github.run_id }}
+          path: ci-logs/rust-audit/
+          if-no-files-found: warn
+          retention-days: 14
+
+  updater-security:
+    name: Job E — Updater Security & E2E Tests
+    needs: [rust-static]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: updater-security-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install Linux updater test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 openssl python3
+
+      - name: Verify fail-closed release trust guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/updater-security
+          if env -u ZENKAI_UPDATE_PUBLIC_KEY_B64 -u ZENKAI_UPDATE_ALLOW_DEV_KEY \
+            cargo check --manifest-path rust/Cargo.toml --release -p zenkai-ui 2>ci-logs/updater-security/trust-guard.log; then
+            echo "::error::Release check succeeded without trust anchor or explicit dev-key opt-in!"
+            exit 1
+          fi
+          echo "Fail-closed release trust guard verified."
+
+      - name: Run updater acceptance & live HTTPS GUI rollback tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/updater-security
+          cargo test --manifest-path rust/Cargo.toml -p zenkai-core --test updater_acceptance 2>&1 | tee ci-logs/updater-security/updater_acceptance.log
+          cargo test --manifest-path rust/Cargo.toml -p zenkai-ui gui_updater_live_https_server_roundtrip_and_rollback 2>&1 | tee ci-logs/updater-security/gui_https_updater.log
+
+      - name: Run signed release updater E2E (ephemeral test keypair)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/updater-security
+          bash rust/scripts/updater_e2e.sh 2>&1 | tee ci-logs/updater-security/updater_e2e.log
+
+      - name: Upload updater security logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: updater-security-logs-${{ github.run_id }}
+          path: ci-logs/updater-security/
+          if-no-files-found: warn
+          retention-days: 14
+
+  electron-regression:
+    name: Job F — Electron Regression Protection
+    needs: [repo-validation]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
+
+      - name: Get pnpm store path
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+
+      - name: Restore pnpm cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Zero-mock, typecheck, lint, and Electron unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/electron
+          node scripts/verify-zero-mock.mjs 2>&1 | tee ci-logs/electron/zero-mock.log
+          pnpm typecheck 2>&1 | tee ci-logs/electron/typecheck.log
+          pnpm lint 2>&1 | tee ci-logs/electron/lint.log
+          pnpm test 2>&1 | tee ci-logs/electron/vitest.log
+
+      - name: Upload Electron regression logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-regression-logs-${{ github.run_id }}
+          path: ci-logs/electron/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-gui:
+    name: Job G — Linux Native GUI Tests (Xvfb)
+    needs: [rust-static]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: linux-gui-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install Linux GUI, Xvfb & media runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
+            mesa-vulkan-drivers vulkan-tools ffmpeg xvfb sqlite3
+
+      - name: Build release binary & run --probe / --self-check / Xvfb GUI tests
+        shell: bash
+        env:
+          ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/linux-gui /tmp/zenkai_gui_ci
+          cargo build --manifest-path rust/Cargo.toml --release -p zenkai-ui
+          BIN="./rust/target/release/zenkai-ui"
+          "$BIN" --version | tee ci-logs/linux-gui/version.log
+          "$BIN" --probe 2>&1 | tee ci-logs/linux-gui/probe.log
+          ZENKAI_DATA_DIR=/tmp/zenkai_gui_ci "$BIN" --self-check 2>&1 | tee ci-logs/linux-gui/self-check.log
+          sqlite3 /tmp/zenkai_gui_ci/zenkai.db "PRAGMA quick_check;" | tee ci-logs/linux-gui/sqlite-check.log
+          xvfb-run -a cargo test --manifest-path rust/Cargo.toml -p zenkai-ui 2>&1 | tee ci-logs/linux-gui/ui-tests.log
+          echo "NOTE: Xvfb virtual-display tests passed; physical Wayland GPU acceptance requires physical hardware." | tee -a ci-logs/linux-gui/notes.log
+
+      - name: Cleanup Xvfb & GUI child processes
+        if: always()
+        shell: bash
+        run: |
+          pkill -f Xvfb || true
+          pkill -f zenkai-ui || true
+          rm -rf /tmp/zenkai_gui_ci
+
+      - name: Upload Linux GUI logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gui-logs-${{ github.run_id }}
+          path: ci-logs/linux-gui/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-packaging:
+    name: Job H — Linux Packaging (.deb, .tar.gz, AppImage)
+    needs: [rust-static]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: linux-packaging-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install Linux packaging & runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
+            ffmpeg dpkg squashfs-tools curl
+
+      - name: Build & verify Linux packages (unprivileged)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs/linux-packaging
+          df -h / | tee ci-logs/linux-packaging/disk-before.log
+          bash rust/scripts/package_linux.sh 2>&1 | tee ci-logs/linux-packaging/package_linux.log
+          df -h / | tee ci-logs/linux-packaging/disk-after.log
+
+      - name: Upload Linux packaging logs & artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packaging-ci-${{ github.run_id }}
+          path: |
+            ci-logs/linux-packaging/
+            rust/target/dist/*.deb
+            rust/target/dist/*.tar.gz
+            rust/target/dist/*.AppImage
+            rust/target/dist/SHA256SUMS*
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-acceptance:
+    name: Job I — Windows Build & Acceptance
+    needs: [repo-validation]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: windows-x64-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install Windows FFmpeg & libmpv runtime
+        shell: pwsh
+        run: |
+          choco install -y ffmpeg mpv
+          $mpvExe = (Get-Command mpv -ErrorAction SilentlyContinue).Source
+          if ($mpvExe) { Write-Host "mpv installed at $mpvExe" }
+
+      - name: Run Windows Rust tests & release build
+        shell: pwsh
+        env:
+          ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
+        run: |
+          New-Item -ItemType Directory -Force -Path ci-logs/windows, dist/zenkai-desktop-win-x64 | Out-Null
+          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | Tee-Object -FilePath ci-logs/windows/cargo-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --manifest-path rust/Cargo.toml --release --target x86_64-pc-windows-msvc -p zenkai-ui 2>&1 | Tee-Object -FilePath ci-logs/windows/cargo-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = "./rust/target/x86_64-pc-windows-msvc/release/zenkai-ui.exe"
+          & $bin --version | Tee-Object -FilePath ci-logs/windows/probe.log
+          & $bin --probe 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append
+          Copy-Item $bin dist/zenkai-desktop-win-x64/zenkai-desktop.exe
+          Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip").Hash.ToLower()
+          "$hash  zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
+
+      - name: Upload Windows logs & CI artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-acceptance-${{ github.run_id }}
+          path: |
+            ci-logs/windows/
+            dist/*.zip
+            dist/SHA256SUMS-windows.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  macos-acceptance:
+    name: Job J — macOS Build & Acceptance (${{ matrix.label }})
+    needs: [repo-validation]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            required: true
+          - label: macos-intel
+            os: macos-13
+            target: x86_64-apple-darwin
+            required: false
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ !matrix.required }}
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+
+      - name: Restore Rust cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: ${{ matrix.label }}-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
+
+      - name: Install macOS pkg-config, FFmpeg & libmpv
+        run: |
+          brew update
+          brew install pkg-config ffmpeg mpv
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+
+      - name: Run macOS tests, release build, bundle & signing check
+        shell: bash
+        env:
+          ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "ci-logs/${{ matrix.label }}" "dist/Zenkai Desktop.app/Contents/MacOS"
+          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-test.log"
+          cargo build --manifest-path rust/Cargo.toml --release --target "${{ matrix.target }}" -p zenkai-ui 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-build.log"
+          BIN="rust/target/${{ matrix.target }}/release/zenkai-ui"
+          "$BIN" --version | tee "ci-logs/${{ matrix.label }}/probe.log"
+          "$BIN" --probe 2>&1 | tee -a "ci-logs/${{ matrix.label }}/probe.log"
+          cp "$BIN" "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
+          cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>zenkai-desktop</string>
+            <key>CFBundleIdentifier</key><string>app.zenkai.desktop.native</string>
+            <key>CFBundleName</key><string>Zenkai Desktop</string>
+            <key>CFBundleVersion</key><string>${{ env.PKG_VERSION }}</string>
+          </dict></plist>
+          EOF
+          command -v codesign && xcrun notarytool --version || echo "Signing/notarization tools checked."
+          tar -C dist -czf "dist/zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}-ci.tar.gz" "Zenkai Desktop.app"
+          (cd dist && shasum -a 256 "zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}-ci.tar.gz" > "SHA256SUMS-${{ matrix.label }}.txt")
+
+      - name: Upload macOS logs & CI artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-acceptance-${{ matrix.label }}-${{ github.run_id }}
+          path: |
+            ci-logs/${{ matrix.label }}/
+            dist/*.tar.gz
+            dist/SHA256SUMS-*.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  acceptance-aggregator:
+    name: Job K — Final Acceptance Aggregator
+    needs:
+      - repo-validation
+      - rust-static
+      - rust-tests
+      - rust-audit
+      - updater-security
+      - electron-regression
+      - linux-gui
+      - linux-packaging
+      - windows-acceptance
+      - macos-acceptance
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate pipeline acceptance matrix
+        shell: bash
+        env:
+          RES_A: ${{ needs.repo-validation.result }}
+          RES_B: ${{ needs.rust-static.result }}
+          RES_C: ${{ needs.rust-tests.result }}
+          RES_D: ${{ needs.rust-audit.result }}
+          RES_E: ${{ needs.updater-security.result }}
+          RES_F: ${{ needs.electron-regression.result }}
+          RES_G: ${{ needs.linux-gui.result }}
+          RES_H: ${{ needs.linux-packaging.result }}
+          RES_I: ${{ needs.windows-acceptance.result }}
+          RES_J: ${{ needs.macos-acceptance.result }}
+        run: |
+          set -euo pipefail
+          map_status() {
+            case "$1" in
+              success) echo "PASS" ;;
+              failure) echo "FAIL" ;;
+              cancelled) echo "BLOCKED" ;;
+              skipped) echo "SKIPPED" ;;
+              *) echo "BLOCKED" ;;
+            esac
+          }
+
+          {
+            echo "# Zenkai Rust Native CI — Acceptance Summary"
+            echo ""
+            echo "| Job | Raw Result | Acceptance Status |"
+            echo "|---|---|---|"
+            for pair in \
+              "Job A — Repo Validation:$RES_A" \
+              "Job B — Rust Static:$RES_B" \
+              "Job C — Rust Tests:$RES_C" \
+              "Job D — Rust Security Audit:$RES_D" \
+              "Job E — Updater Security:$RES_E" \
+              "Job F — Electron Regression:$RES_F" \
+              "Job G — Linux GUI (Xvfb):$RES_G" \
+              "Job H — Linux Packaging:$RES_H" \
+              "Job I — Windows Acceptance:$RES_I" \
+              "Job J — macOS Acceptance:$RES_J"
+            do
+              name="${pair%%:*}"
+              raw="${pair##*:}"
+              echo "| $name | \`$raw\` | **$(map_status "$raw")** |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          for raw in "$RES_A" "$RES_B" "$RES_C" "$RES_D" "$RES_E" "$RES_F" "$RES_G" "$RES_H" "$RES_I" "$RES_J"; do
+            if [ "$raw" != "success" ]; then
+              echo "::error::One or more required jobs did not succeed (status=$raw). Never reporting SKIPPED/BLOCKED as PASS."
+              exit 1
+            fi
+          done

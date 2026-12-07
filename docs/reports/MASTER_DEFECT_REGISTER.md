@@ -1,0 +1,12 @@
+# Zenkai Master Completion Program — Defect Register
+
+This register tracks production blockers, verified resolutions, and remaining external or cross-phase defects across Phases 9.2–15.
+
+| ID | Phase | Severity | Component | Description | Status | Evidence / Resolution |
+|---|---|---|---|---|---|---|
+| DEF-92-01 | 9.2 | High | `.github/workflows/rust-poc.yml` | CI `push` and `pull_request` triggers pointed to deleted `feat/rust-poc` branch instead of `main`. | **CLOSED (Local)** | Updated `branches: [main]` in `.github/workflows/rust-poc.yml`; validated YAML with `yaml.safe_load`. Remote CI execution pending authorized push. |
+| DEF-92-02 | 9.2 | High | `zenkai-ui` Updater | Needed live HTTPS GUI updater round-trip test proving TLS manifest/artifact fetch, Ed25519 signature verification, active-playback deferral, `--self-check` install, failed-update rollback, and SQLite preservation. | **CLOSED** | Extracted `install_verified_update_to_target` in `rust/crates/zenkai-ui/src/main.rs` and added `gui_updater_live_https_server_roundtrip_and_rollback` (using `openssl` end-entity cert with `CA:FALSE` + Python TLS server + `ZenkaiApp::update` + `Storage::open_file`). Passes in `cargo test`. |
+| DEF-92-03 | 9.2 | Medium | `tests/unit/upstream-parity-sync.test.ts:719` | Electron test asserts `weekly_watch_10` progress `6` on hardcoded `period_key: "2026-W49"`, which resets to `0` on week `2026-W50` (`2026-12-07`/`08`). | **DIAGNOSED (Won't Fix in Protected Baseline)** | Confirmed calendar rollover in `src/renderer/src/lib/ascension/ascensionStore.ts`; `0` diff preserved on Electron `v1.1.1`. |
+| DEF-92-04 | 9.2 | Blocker (External) | Release Trust Chain | Production Ed25519 signing key ceremony and GitHub Actions secret provisioning require human maintainer action. | **OPEN (External)** | Documented owner, exact env/key injection steps, and verification checklist in `PHASE_9_2_PRODUCTION_BLOCKERS.md`. |
+| DEF-92-05 | 9.2 | Blocker (External) | Linux `.deb` Root Install | `sudo -n true` unavailable; automated `sudo dpkg -i` system install smoke cannot run unprivileged. | **OPEN (External)** | Non-root `dpkg-deb` / `package_linux.sh` verified; exact `sudo dpkg -i` command documented for operator. |
+| DEF-92-06 | 9.2 | Medium (Transitive) | `rust/Cargo.lock` (`lru 0.12.5`) | `cargo audit` flags `RUSTSEC-2026-0253` and `RUSTSEC-2026-0002` in transitive `lru 0.12.5` plus 10 unmaintained transitive advisories. | **OPEN (Phase 14)** | Tracked for Phase 14 Security & Dependency Hardening. |

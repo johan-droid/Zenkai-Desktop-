@@ -21,3 +21,6 @@ zenkai-media = { path = "../zenkai-media" }
 
 [dev-dependencies]
 base64.workspace = true
+ed25519-dalek = "3.0"
+reqwest.workspace = true
+sha2.workspace = true

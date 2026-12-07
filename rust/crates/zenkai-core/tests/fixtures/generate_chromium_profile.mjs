@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global indexedDB */
 /**
  * Generates a REAL Chromium profile (Local Storage LevelDB + IndexedDB LevelDB)
  * containing Zenkai-shaped user data, using the actual Playwright Chromium binary.

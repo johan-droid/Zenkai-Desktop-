@@ -238,15 +238,15 @@ async fn fetch_signed_update_manifest(
 /// update, runs the `--self-check` health check and rolls back automatically
 /// on failure. The anti-replay sequence is persisted only after a healthy
 /// activation. Shared verbatim by the CLI `--apply-update` flow.
-fn install_verified_update(
+fn install_verified_update_to_target(
     manifest: &zenkai_core::updater::SignedReleaseManifest,
     staged_file: &Path,
     db_dir: &Path,
+    target: &Path,
 ) -> anyhow::Result<SignedUpdateInstallOutcome> {
     use zenkai_core::updater::{run_staged_update_with_health_check, verify_staged_binary_sha256};
     verify_staged_binary_sha256(staged_file, &manifest.sha256)?;
 
-    let target = std::env::current_exe()?;
     let health_db = db_dir.to_path_buf();
     let health_check = move |active: &Path| -> bool {
         std::process::Command::new(active)
@@ -258,7 +258,7 @@ fn install_verified_update(
             .unwrap_or(false)
     };
     let healthy =
-        run_staged_update_with_health_check(staged_file, &target, &manifest.version, health_check)?;
+        run_staged_update_with_health_check(staged_file, target, &manifest.version, health_check)?;
     if !healthy {
         return Ok(SignedUpdateInstallOutcome::RolledBack {
             version: manifest.version.clone(),
@@ -268,6 +268,15 @@ fn install_verified_update(
     Ok(SignedUpdateInstallOutcome::Installed {
         version: manifest.version.clone(),
     })
+}
+
+fn install_verified_update(
+    manifest: &zenkai_core::updater::SignedReleaseManifest,
+    staged_file: &Path,
+    db_dir: &Path,
+) -> anyhow::Result<SignedUpdateInstallOutcome> {
+    let target = std::env::current_exe()?;
+    install_verified_update_to_target(manifest, staged_file, db_dir, &target)
 }
 
 /// GUI install flow, part 1: download the artifact from the signed manifest's
@@ -5365,5 +5374,276 @@ mod tests {
         );
         let _ = app.update(Message::DismissStorageNotice);
         assert!(app.storage_notice.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gui_updater_live_https_server_roundtrip_and_rollback() {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+        use sha2::{Digest, Sha256};
+        use zenkai_core::storage::WatchlistItem;
+
+        let tmp = std::env::temp_dir().join("zenkai_p92_gui_https_updater");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("srv")).unwrap();
+        std::fs::create_dir_all(tmp.join("app")).unwrap();
+        std::fs::create_dir_all(tmp.join("data")).unwrap();
+
+        // 1. Generate TLS cert + key for local HTTPS server
+        let cert_pem = tmp.join("cert.pem");
+        let key_pem = tmp.join("key.pem");
+        let ssl_ok = std::process::Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "basicConstraints=critical,CA:FALSE",
+                "-addext",
+                "keyUsage=critical,digitalSignature,keyEncipherment",
+                "-addext",
+                "extendedKeyUsage=serverAuth",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+                "-keyout",
+                key_pem.to_str().unwrap(),
+                "-out",
+                cert_pem.to_str().unwrap(),
+            ])
+            .status()
+            .expect("openssl required for HTTPS updater test");
+        assert!(ssl_ok.success());
+
+        // 2. Seed SQLite user data & initial v1.1.1 installed app
+        let db_path = tmp.join("data/zenkai.db");
+        let st = Storage::open_file(&db_path).unwrap();
+        st.upsert_watchlist(&WatchlistItem {
+            media_id: 21,
+            media_type: "ANIME".into(),
+            title: "ONE PIECE".into(),
+            list_status: "WATCHING".into(),
+            progress: 1120,
+            updated_at: 1_796_200_000,
+        })
+        .unwrap();
+        let (mut app, _) = ZenkaiApp::from_storage(st, false);
+
+        let target_exe = tmp.join("app/zenkai-desktop");
+        std::fs::write(
+            &target_exe,
+            b"#!/bin/sh\nif [ \"$1\" = \"--self-check\" ]; then echo v1.1.1; exit 0; fi\n",
+        )
+        .unwrap();
+
+        // 3. Build signed v1.2.4 (healthy) and v1.2.5 (failing health check) payloads
+        let signing_key = SigningKey::from_bytes(&[77u8; 32]);
+        let verifying_key = VerifyingKey::from(&signing_key);
+
+        let good_bin =
+            b"#!/bin/sh\nif [ \"$1\" = \"--self-check\" ]; then echo v1.2.4 OK; exit 0; fi\n";
+        let good_sha = format!("{:x}", Sha256::digest(good_bin));
+        std::fs::write(tmp.join("srv/zenkai-1.2.4.bin"), good_bin).unwrap();
+
+        let bad_bin = b"#!/bin/sh\nexit 134\n";
+        let bad_sha = format!("{:x}", Sha256::digest(bad_bin));
+        std::fs::write(tmp.join("srv/zenkai-1.2.5.bin"), bad_bin).unwrap();
+
+        // 4. Start local HTTPS server via python3 stdlib ssl + http.server
+        let port_file = tmp.join("port.txt");
+        let mut srv_child = std::process::Command::new("python3")
+            .args([
+                "-c",
+                r#"
+import http.server, os, ssl, sys
+os.chdir(sys.argv[1])
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Q)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[2], sys.argv[3])
+httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+open(sys.argv[4], "w").write(str(httpd.server_port))
+httpd.serve_forever()
+"#,
+                tmp.join("srv").to_str().unwrap(),
+                cert_pem.to_str().unwrap(),
+                key_pem.to_str().unwrap(),
+                port_file.to_str().unwrap(),
+            ])
+            .spawn()
+            .expect("python3 https server");
+
+        let mut port = None;
+        for _ in 0..40 {
+            if let Ok(p) = std::fs::read_to_string(&port_file) {
+                if let Ok(n) = p.trim().parse::<u16>() {
+                    port = Some(n);
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let port = port.expect("HTTPS server did not bind port");
+
+        let run_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let good_manifest = zenkai_core::updater::SignedReleaseManifest {
+                version: "1.2.4".into(),
+                target_os: std::env::consts::OS.into(),
+                target_arch: std::env::consts::ARCH.into(),
+                asset_name: "zenkai-1.2.4.bin".into(),
+                asset_url: format!("https://127.0.0.1:{port}/zenkai-1.2.4.bin"),
+                sha256: good_sha.clone(),
+                issued_at_unix: now - 60,
+                expires_at_unix: now + 3600,
+                manifest_seq: 1,
+            };
+            let gm_bytes = serde_json::to_vec(&good_manifest).unwrap();
+            let gm_sig = B64.encode(signing_key.sign(&gm_bytes).to_bytes());
+            std::fs::write(tmp.join("srv/latest-manifest.json"), &gm_bytes).unwrap();
+            std::fs::write(tmp.join("srv/latest-manifest.sig"), &gm_sig).unwrap();
+
+            let cert_bytes = std::fs::read(&cert_pem).unwrap();
+            let req_cert = reqwest::Certificate::from_pem(&cert_bytes).unwrap();
+            let client = reqwest::Client::builder()
+                .add_root_certificate(req_cert)
+                .build()
+                .unwrap();
+
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let (fetched_m, staged_good) = rt.block_on(async {
+                let m_bytes = client
+                    .get(format!("https://127.0.0.1:{port}/latest-manifest.json"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .bytes()
+                    .await
+                    .unwrap();
+                let s_txt = client
+                    .get(format!("https://127.0.0.1:{port}/latest-manifest.sig"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .text()
+                    .await
+                    .unwrap();
+                let sig_arr: [u8; 64] = B64.decode(s_txt.trim()).unwrap().try_into().unwrap();
+                verifying_key
+                    .verify_strict(&m_bytes, &ed25519_dalek::Signature::from_bytes(&sig_arr))
+                    .unwrap();
+                let parsed: zenkai_core::updater::SignedReleaseManifest =
+                    serde_json::from_slice(&m_bytes).unwrap();
+                let asset = client
+                    .get(&parsed.asset_url)
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .bytes()
+                    .await
+                    .unwrap();
+                let staged = tmp.join("staged-1.2.4.bin");
+                std::fs::write(&staged, &asset).unwrap();
+                zenkai_core::security::verify_sha256_hex(&asset, &parsed.sha256).unwrap();
+                (parsed, staged)
+            });
+
+            // Playback deferral check in GUI state machine
+            let _ = app.update(Message::SignedUpdateChecked(Ok(fetched_m.clone())));
+            app.playing = true;
+            let _ = app.update(Message::InstallSignedUpdate);
+            assert!(matches!(
+                app.signed_update,
+                SignedUpdateUiState::Deferred { .. }
+            ));
+            app.playing = false;
+
+            // Healthy GUI install + --self-check
+            let outcome = install_verified_update_to_target(
+                &fetched_m,
+                &staged_good,
+                &tmp.join("data"),
+                &target_exe,
+            )
+            .unwrap();
+            let _ = app.update(Message::SignedUpdateInstallFinished(Ok(outcome)));
+            assert_eq!(
+                app.signed_update,
+                SignedUpdateUiState::Updated {
+                    version: "1.2.4".into()
+                }
+            );
+            assert_eq!(read_update_state_seq(&tmp.join("data")).unwrap(), 1);
+
+            // Failed v1.2.5 HTTPS download -> --self-check fails -> rollback to v1.2.4
+            let bad_manifest = zenkai_core::updater::SignedReleaseManifest {
+                version: "1.2.5".into(),
+                target_os: std::env::consts::OS.into(),
+                target_arch: std::env::consts::ARCH.into(),
+                asset_name: "zenkai-1.2.5.bin".into(),
+                asset_url: format!("https://127.0.0.1:{port}/zenkai-1.2.5.bin"),
+                sha256: bad_sha,
+                issued_at_unix: now - 60,
+                expires_at_unix: now + 3600,
+                manifest_seq: 2,
+            };
+            let bm_bytes = serde_json::to_vec(&bad_manifest).unwrap();
+            let bm_sig = B64.encode(signing_key.sign(&bm_bytes).to_bytes());
+            std::fs::write(tmp.join("srv/latest-manifest.json"), &bm_bytes).unwrap();
+            std::fs::write(tmp.join("srv/latest-manifest.sig"), &bm_sig).unwrap();
+
+            let staged_bad = rt.block_on(async {
+                let asset = client
+                    .get(&bad_manifest.asset_url)
+                    .send()
+                    .await
+                    .unwrap()
+                    .bytes()
+                    .await
+                    .unwrap();
+                let staged = tmp.join("staged-1.2.5.bin");
+                std::fs::write(&staged, &asset).unwrap();
+                staged
+            });
+            let _ = app.update(Message::SignedUpdateChecked(Ok(bad_manifest.clone())));
+            let rb_outcome = install_verified_update_to_target(
+                &bad_manifest,
+                &staged_bad,
+                &tmp.join("data"),
+                &target_exe,
+            )
+            .unwrap();
+            let _ = app.update(Message::SignedUpdateInstallFinished(Ok(rb_outcome)));
+            assert!(matches!(
+                app.signed_update,
+                SignedUpdateUiState::RolledBack { .. }
+            ));
+            assert_eq!(std::fs::read(&target_exe).unwrap(), good_bin);
+            assert_eq!(read_update_state_seq(&tmp.join("data")).unwrap(), 1);
+            let st_check = Storage::open_file(&db_path).unwrap();
+            assert!(st_check.quick_check().unwrap());
+            assert_eq!(st_check.list_watchlist().unwrap().len(), 1);
+        }));
+
+        let _ = srv_child.kill();
+        let _ = srv_child.wait();
+        let _ = std::fs::remove_dir_all(&tmp);
+        run_res.unwrap();
     }
 }

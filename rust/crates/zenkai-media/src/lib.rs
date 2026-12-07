@@ -141,14 +141,48 @@ mod tests {
         if !libmpv_available() {
             return;
         }
-        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let repo_fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/e2e/fixtures/test-720p.mp4");
-        assert!(
-            fixture.exists(),
-            "test fixture missing: {}",
-            fixture.display()
-        );
-        let abs_mp4 = std::fs::canonicalize(fixture).unwrap();
+        let generated_fixture = if repo_fixture.exists() {
+            None
+        } else {
+            let tmp = std::env::temp_dir()
+                .join(format!("zenkai_media_test_720p_{}.mp4", std::process::id()));
+            let status = std::process::Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=1280x720:rate=30:duration=2",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:sample_rate=48000:duration=2",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:v",
+                    "libx264",
+                    "-c:a",
+                    "aac",
+                ])
+                .arg(&tmp)
+                .status()
+                .expect("test-720p.mp4 missing and ffmpeg unavailable");
+            assert!(
+                status.success(),
+                "ffmpeg failed generating 720p media fixture"
+            );
+            Some(tmp)
+        };
+        let abs_mp4 = std::fs::canonicalize(
+            generated_fixture
+                .as_deref()
+                .unwrap_or(repo_fixture.as_path()),
+        )
+        .unwrap();
 
         let mut engine = MpvEngine::open(true).expect("libmpv must initialize");
         assert!(engine.api_version() > 0);
@@ -380,6 +414,9 @@ mod tests {
 
         drop(engine);
         let _ = std::fs::remove_dir_all(&tmp);
+        if let Some(f) = generated_fixture {
+            let _ = std::fs::remove_file(f);
+        }
     }
 
     #[test]
@@ -490,6 +527,9 @@ mod tests {
 
     #[test]
     fn live_libmpv_discovers_dynamic_multitrack_audio_subtitles_and_no_audio() {
+        if !libmpv_available() {
+            return;
+        }
         let tmp = std::env::temp_dir().join("zenkai_multitrack_test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
@@ -607,7 +647,12 @@ mod tests {
         // Restore compatible preference ("jpn") & verify non-matching ("fra") falls back to active
         let picked = mpv.select_compatible_track_preference("audio", "jpn");
         assert!(picked.contains("jpn") && picked.contains("#2"));
-        mpv.poll_events(0.05);
+        for _ in 0..20 {
+            mpv.poll_events(0.05);
+            if mpv.audio_tracks().iter().any(|t| t.id == 2 && t.selected) {
+                break;
+            }
+        }
         assert!(mpv.audio_tracks().iter().any(|t| t.id == 2 && t.selected));
 
         let fallback = mpv.select_compatible_track_preference("audio", "fra");

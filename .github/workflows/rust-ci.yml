@@ -427,7 +427,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
             libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
-            ffmpeg dpkg squashfs-tools curl
+            ffmpeg dpkg squashfs-tools desktop-file-utils curl
 
       - name: Build & verify Linux packages (unprivileged)
         shell: bash
@@ -480,6 +480,25 @@ jobs:
           choco install -y ffmpeg mpv
           $mpvExe = (Get-Command mpv -ErrorAction SilentlyContinue).Source
           if ($mpvExe) { Write-Host "mpv installed at $mpvExe" }
+          try {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="zenkai-ci"}
+            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
+            if ($asset) {
+              $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
+              $extract = "$env:RUNNER_TEMP\mpv-dev"
+              Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+              7z x $archive "-o$extract" -y | Out-Null
+              $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+              if ($dll) {
+                New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\libmpv-bin" | Out-Null
+                Copy-Item $dll.FullName "$env:RUNNER_TEMP\libmpv-bin\libmpv-2.dll"
+                "$env:RUNNER_TEMP\libmpv-bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                Write-Host "Installed libmpv-2.dll from $($asset.name)"
+              }
+            }
+          } catch {
+            Write-Host "Warning: could not fetch mpv-dev libmpv-2.dll: $_"
+          }
 
       - name: Run Windows Rust tests & release build
         shell: pwsh

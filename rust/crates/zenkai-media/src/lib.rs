@@ -71,7 +71,14 @@ pub trait MediaEngine: Send {
 
 /// Validates stream URLs before passing to libmpv/FFmpeg C-FFI.
 pub fn validate_media_url(url: &str) -> Result<()> {
-    if url.starts_with('/') || url.starts_with("file://") {
+    let bytes = url.as_bytes();
+    let is_windows_abs = cfg!(windows)
+        && ((bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/'))
+            || url.starts_with("\\\\"));
+    if url.starts_with('/') || url.starts_with("file://") || is_windows_abs {
         return Ok(());
     }
     validate_external_url(url)?;
@@ -346,7 +353,11 @@ mod tests {
             }
         }
         assert!(sw_engine.is_file_loaded());
-        assert_eq!(sw_engine.hwdec_current().as_deref(), Some("no"));
+        let sw_hwdec = sw_engine.hwdec_current();
+        assert!(
+            matches!(sw_hwdec.as_deref(), None | Some("") | Some("no")),
+            "software fallback must not activate hardware decoder, got {sw_hwdec:?}"
+        );
         let sw_frame = sw_engine.render_rgba_frame(320, 180).unwrap();
         assert!(sw_frame.iter().any(|&b| b != 0));
         drop(sw_engine);

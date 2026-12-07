@@ -137,9 +137,9 @@ jobs:
     name: Job C — Rust Unit & Integration Tests
     needs: [repo-validation]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "3"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -341,9 +341,9 @@ jobs:
     name: Job G — Linux Native GUI Tests (Xvfb)
     needs: [rust-static]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "3"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

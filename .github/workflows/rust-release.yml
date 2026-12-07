@@ -36,7 +36,7 @@ env:
 jobs:
   validate-release:
     name: 1. Validate Release Tag, Commit & Trust Anchor
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -85,7 +85,7 @@ jobs:
   build-linux:
     name: 2a. Build & Verify Linux Release
     needs: [validate-release]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -248,7 +248,7 @@ jobs:
   stage-release:
     name: 3. Stage Checksums, Manifest & Optional Publish
     needs: [validate-release, build-linux, build-windows, build-macos]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write

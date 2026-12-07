@@ -1717,18 +1717,42 @@ mod tests {
 
     #[test]
     fn benchmarks_sobel_and_genuine_anime4k_cnn_x2m_on_gpu() {
-        let fixture720 = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let repo_fixture720 = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/e2e/fixtures/test-720p.mp4");
-        assert!(
-            fixture720.exists(),
-            "fixture missing: {}",
-            fixture720.display()
-        );
+        let generated_fixture = if repo_fixture720.exists() {
+            None
+        } else {
+            let tmp = std::env::temp_dir()
+                .join(format!("zenkai_gpu_bench_720p_{}.mp4", std::process::id()));
+            let status = std::process::Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=1280x720:rate=30",
+                    "-frames:v",
+                    "15",
+                    "-pix_fmt",
+                    "yuv420p",
+                ])
+                .arg(&tmp)
+                .status()
+                .expect("test-720p.mp4 missing and ffmpeg unavailable to generate fallback");
+            assert!(
+                status.success(),
+                "ffmpeg failed generating 720p benchmark fixture"
+            );
+            Some(tmp)
+        };
+        let fixture720 = generated_fixture
+            .as_deref()
+            .unwrap_or(repo_fixture720.as_path());
         let rt = tokio::runtime::Runtime::new().unwrap();
         let sobel = rt
             .block_on(benchmark_sobel_2x_frames(
                 "Sobel2x 720p->1440p",
-                &fixture720,
+                fixture720,
                 1280,
                 720,
                 true,
@@ -1741,7 +1765,7 @@ mod tests {
         let cnn = rt
             .block_on(benchmark_anime4k_cnn_x2m(
                 "Anime4K CNNx2M 720p->1440p",
-                &fixture720,
+                fixture720,
                 1280,
                 720,
                 15,
@@ -1758,6 +1782,9 @@ mod tests {
         );
         assert_eq!(cnn.dst_width, 2560);
         assert_eq!(cnn.dst_height, 1440);
+        if let Some(tmp) = generated_fixture {
+            let _ = std::fs::remove_file(tmp);
+        }
         assert!(cnn.ms_per_frame_gpu > 0.0);
         assert!(
             cnn.mae_vs_bilinear > 0.05 && cnn.mae_vs_bilinear < 80.0,

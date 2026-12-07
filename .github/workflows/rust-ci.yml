@@ -32,7 +32,7 @@ env:
 jobs:
   repo-validation:
     name: Job A — Repository & Source Validation
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -87,7 +87,7 @@ jobs:
   rust-static:
     name: Job B — Rust Static Validation
     needs: [repo-validation]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       CARGO_BUILD_JOBS: "2"
@@ -136,7 +136,7 @@ jobs:
   rust-tests:
     name: Job C — Rust Unit & Integration Tests
     needs: [repo-validation]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CARGO_BUILD_JOBS: "2"
@@ -199,7 +199,7 @@ jobs:
   rust-audit:
     name: Job D — Rust Security Audit
     needs: [repo-validation]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -226,7 +226,7 @@ jobs:
   updater-security:
     name: Job E — Updater Security & E2E Tests
     needs: [rust-static]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: "2"
@@ -290,7 +290,7 @@ jobs:
   electron-regression:
     name: Job F — Electron Regression Protection
     needs: [repo-validation]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -340,7 +340,7 @@ jobs:
   linux-gui:
     name: Job G — Linux Native GUI Tests (Xvfb)
     needs: [rust-static]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CARGO_BUILD_JOBS: "2"
@@ -403,7 +403,7 @@ jobs:
   linux-packaging:
     name: Job H — Linux Packaging (.deb, .tar.gz, AppImage)
     needs: [rust-static]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CARGO_BUILD_JOBS: "2"
@@ -523,12 +523,7 @@ jobs:
             os: macos-latest
             target: aarch64-apple-darwin
             required: true
-          - label: macos-intel
-            os: macos-13
-            target: x86_64-apple-darwin
-            required: false
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ !matrix.required }}
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: "2"
@@ -607,7 +602,7 @@ jobs:
       - windows-acceptance
       - macos-acceptance
     if: always()
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Evaluate pipeline acceptance matrix
@@ -650,12 +645,13 @@ jobs:
               "Job G — Linux GUI (Xvfb):$RES_G" \
               "Job H — Linux Packaging:$RES_H" \
               "Job I — Windows Acceptance:$RES_I" \
-              "Job J — macOS Acceptance:$RES_J"
+              "Job J — macOS arm64 Acceptance:$RES_J"
             do
               name="${pair%%:*}"
               raw="${pair##*:}"
               echo "| $name | \`$raw\` | **$(map_status "$raw")** |"
             done
+            echo "| Job J — macOS Intel (macos-13) | \`unavailable\` | **BLOCKED (GitHub macos-13 pool retired)** |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
           for raw in "$RES_A" "$RES_B" "$RES_C" "$RES_D" "$RES_E" "$RES_F" "$RES_G" "$RES_H" "$RES_I" "$RES_J"; do

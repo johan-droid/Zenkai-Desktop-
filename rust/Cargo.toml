@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/zenkai-core",
+  "crates/zenkai-api",
+  "crates/zenkai-media",
+  "crates/zenkai-gpu",
+  "crates/zenkai-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+
+[workspace.dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+libloading = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1.42", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+url = "2.5"
+wgpu = "23.0"

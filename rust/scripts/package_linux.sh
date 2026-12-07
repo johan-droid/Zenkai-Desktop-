@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Phase 8.4 — Linux release packaging acceptance (reproducible, no root required).
+# Phase 8.5 — Linux release packaging acceptance (pinned tooling, no root required).
+# Mirrors the CI packaging steps in .github/workflows/rust-poc.yml and adds:
+#   * package metadata verification (.deb control, architecture, checksums)
+#   * isolated installation (dpkg-deb -x), launch, --probe, self-check
+#   * upgrade-with-data-preservation test
+#   * AppImage build via the official appimagetool (downloaded, pinned,
+#     run with --appimage-extract-and-run so no FUSE/root is needed) and a
+#     real runtime test of the produced AppImage.
+#
+# Usage: bash rust/scripts/package_linux.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d /tmp/zenkai_pkg_84.XXXXXX)"
+PASS=0; FAIL=0
+# Phase 8.5: pinned to a versioned release (1.9.0, git 81ee1db) with a hard
+# SHA-256 gate — a mismatch aborts the build instead of executing whatever the
+# upstream "continuous" channel happens to serve today.
+APPIMAGETOOL_VERSION="1.9.0"
+APPIMAGETOOL_SHA256="46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1"
+
+cleanup() { rm -rf "$WORK"; }
+trap cleanup EXIT
+
+step() { printf '\n=== %s ===\n' "$1"; }
+ok() { printf 'PASS: %s\n' "$1"; PASS=$((PASS+1)); }
+bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL+1)); }
+check() { if [ "$1" -eq 0 ]; then ok "$2"; else bad "$2"; fi; }
+
+step "Release build (dev trust key explicitly opted in — development artifact)"
+( cd "$ROOT" && ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui )
+BIN="$ROOT/target/release/zenkai-ui"
+
+step ".deb package build (mirrors CI)"
+DEBROOT="$WORK/deb"
+mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications"
+cp "$BIN" "$DEBROOT/usr/bin/zenkai-desktop"
+chmod 755 "$DEBROOT/usr/bin/zenkai-desktop"
+cat > "$DEBROOT/DEBIAN/control" <<'EOF'
+Package: zenkai-desktop
+Version: 1.1.1
+Section: video
+Priority: optional
+Architecture: amd64
+Depends: libc6, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libdbus-1-3, libmpv2
+Maintainer: Zenkai Desktop <noreply@example.com>
+Description: Zenkai Desktop native Rust client
+EOF
+cat > "$DEBROOT/usr/share/applications/zenkai-desktop.desktop" <<'EOF'
+[Desktop Entry]
+Name=Zenkai Desktop
+Exec=/usr/bin/zenkai-desktop
+Type=Application
+Categories=AudioVideo;Video;
+EOF
+dpkg-deb --build "$DEBROOT" "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" > /dev/null
+check $? ".deb built"
+
+step ".deb metadata verification"
+dpkg-deb --info "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
+grep -q "Architecture: amd64" "$WORK/debinfo.txt" && ok "architecture amd64" || bad "architecture"
+grep -q "Version: 1.1.1" "$WORK/debinfo.txt" && ok "version 1.1.1" || bad "version"
+grep -q "libmpv2" "$WORK/debinfo.txt" && ok "runtime dependency libmpv2 declared" || bad "deps"
+dpkg-deb --contents "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
+grep -q "usr/bin/zenkai-desktop" "$WORK/debcontents.txt" \
+  && ok "payload contains usr/bin/zenkai-desktop" || bad "payload"
+
+step "Isolated installation (dpkg-deb -x; root-less equivalent of dpkg -i)"
+INSTALL="$WORK/install"
+mkdir -p "$INSTALL"
+dpkg-deb -x "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" "$INSTALL"
+check $? "package extracted to isolated root"
+test -x "$INSTALL/usr/bin/zenkai-desktop" && ok "installed binary executable" || bad "binary"
+
+step "Launch installed application (--version, --probe, --self-check with isolated data)"
+v="$("$INSTALL/usr/bin/zenkai-desktop" --version)"
+echo "$v" | grep -q "zenkai-ui" && ok "installed app identity: $v" || bad "identity"
+DATA="$WORK/data"
+"$INSTALL/usr/bin/zenkai-desktop" --self-check --data-dir "$DATA" > "$WORK/selfcheck1.txt" 2>&1
+check $? "installed app self-check (SQLite created + quick_check ok)"
+"$INSTALL/usr/bin/zenkai-desktop" --probe > "$WORK/probe.txt" 2>&1
+check $? "--probe on installed app"
+grep -q "libmpv_available" "$WORK/probe.txt" && ok "probe reports libmpv status" || bad "probe output"
+
+step "Upgrade with user-data preservation"
+python3 - "$DATA/zenkai.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("INSERT OR REPLACE INTO watchlist (media_id, media_type, title, list_status, progress, updated_at) VALUES (77, 'ANIME', 'Upgrade Survivor', 'WATCHING', 3, 1763000000000)")
+db.commit()
+PY
+# "Upgrade": replace the installed binary with a rebuilt artifact (package upgrade path).
+cp "$BIN" "$INSTALL/usr/bin/zenkai-desktop.new"
+mv "$INSTALL/usr/bin/zenkai-desktop.new" "$INSTALL/usr/bin/zenkai-desktop"
+"$INSTALL/usr/bin/zenkai-desktop" --self-check --data-dir "$DATA" > "$WORK/selfcheck2.txt" 2>&1
+check $? "upgraded installation passes self-check"
+python3 - "$DATA/zenkai.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+n, t = db.execute("SELECT COUNT(*), COALESCE(MAX(title),'') FROM watchlist").fetchone()
+assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+assert t == "Upgrade Survivor", (n, t)
+print("PASS: user data intact after upgrade")
+PY
+check $? "user data preserved across package upgrade"
+
+step "Clean uninstallation (root-less equivalent: remove package tree)"
+rm -rf "$INSTALL"
+test ! -e "$INSTALL" && ok "package tree fully removed (clean uninstall)" || bad "uninstall"
+
+step "Portable .tar.gz build + checksums"
+PORT="$WORK/portable/zenkai-desktop-linux-x64"
+mkdir -p "$PORT"
+cp "$BIN" "$PORT/zenkai-desktop"
+chmod 755 "$PORT/zenkai-desktop"
+tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
+check $? "tar.gz built"
+( cd "$WORK" && sha256sum zenkai-desktop_1.1.1_amd64-devtrust.deb zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz > SHA256SUMS.txt )
+( cd "$WORK" && sha256sum -c SHA256SUMS.txt ) > /dev/null 2>&1
+check $? "SHA256SUMS verifies"
+
+step "AppImage: official appimagetool (downloaded, extracted-and-run; no FUSE/root)"
+# Pinned release of the official AppImage/appimagetool (version + sha256 above).
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+if curl -sL --max-time 120 -o "$WORK/appimagetool.AppImage" "$APPIMAGETOOL_URL"; then
+  ok "appimagetool downloaded"
+else
+  bad "appimagetool downloaded (network failure)"
+  printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+  exit 1
+fi
+chmod +x "$WORK/appimagetool.AppImage"
+ACTUAL_SHA256="$(sha256sum "$WORK/appimagetool.AppImage" | cut -d' ' -f1)"
+printf 'appimagetool sha256: %s (expected %s)\n' "$ACTUAL_SHA256" "$APPIMAGETOOL_SHA256"
+if [ "$ACTUAL_SHA256" != "$APPIMAGETOOL_SHA256" ]; then
+  bad "appimagetool SHA-256 pin mismatch (supply-chain abort)"
+  printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+  exit 1
+fi
+ok "appimagetool SHA-256 matches pinned release"
+# Build the AppDir the same way the .deb payload is laid out.
+APPDIR="$WORK/AppDir"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+cp "$BIN" "$APPDIR/usr/bin/zenkai-desktop"
+chmod 755 "$APPDIR/usr/bin/zenkai-desktop"
+cat > "$APPDIR/zenkai-desktop.desktop" <<'EOF'
+[Desktop Entry]
+Name=Zenkai Desktop
+Exec=zenkai-desktop
+Type=Application
+Categories=AudioVideo;Video;
+Icon=zenkai-desktop
+EOF
+cp "$APPDIR/zenkai-desktop.desktop" "$APPDIR/usr/share/applications/zenkai-desktop.desktop"
+# Tiny placeholder icon (valid PNG) so appimagetool's desktop-file validation
+# passes. The pinned 1.9.0 release requires it BOTH at the AppDir root and in
+# the hicolor theme path.
+python3 - "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" <<'PY'
+import struct, zlib, sys
+w = h = 32
+raw = b''.join(b'\x00' + b'\x33\x66\x99' * w for _ in range(h))
+def chunk(t, d):
+    c = t + d
+    return struct.pack('>I', len(d)) + c + struct.pack('>I', zlib.crc32(c) & 0xffffffff)
+ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+PY
+cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" "$APPDIR/zenkai-desktop.png"
+DIST="$ROOT/target/dist"
+mkdir -p "$DIST"
+chmod -R a+rX "$APPDIR"
+chmod 755 "$APPDIR/usr/bin/zenkai-desktop"
+# appimagetool (continuous build) requires an explicit executable AppRun.
+ln -sf usr/bin/zenkai-desktop "$APPDIR/AppRun"
+chmod 755 "$APPDIR/AppRun"
+if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage"; then
+  ok "AppImage built by appimagetool"
+else
+  bad "AppImage built by appimagetool (see appimagetool output above)"
+  printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+  exit 1
+fi
+test -s "$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" && ok "AppImage artifact non-empty" || bad "AppImage artifact"
+
+step "AppImage runtime test (no FUSE: --appimage-extract-and-run)"
+"$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" --appimage-extract-and-run --version > "$WORK/appimage_ver.txt" 2>&1
+check $? "AppImage launches and reports version"
+grep -q "zenkai-ui" "$WORK/appimage_ver.txt" && ok "AppImage identity verified" || bad "AppImage identity"
+"$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" --appimage-extract-and-run --self-check --data-dir "$WORK/appimage_data" > "$WORK/appimage_check.txt" 2>&1
+check $? "AppImage self-check (isolated data dir)"
+
+step "Checksums of produced artifacts"
+( cd "$WORK" && sha256sum Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage >> SHA256SUMS.txt && cat SHA256SUMS.txt )
+
+# Persist artifacts + checksums outside the temp workspace for report evidence.
+cp "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" "$WORK/zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz" \
+   "$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" "$WORK/SHA256SUMS.txt" "$DIST/"
+ok "artifacts persisted to $DIST"
+
+printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

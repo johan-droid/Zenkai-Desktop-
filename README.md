@@ -446,6 +446,7 @@ flowchart TD
 - **Preload Bridge (`src/preload/index.ts`)**: Strictly exposes 9 sanctioned modules on `window.zenkai` via `contextBridge`. Direct access to `ipcRenderer`, `process`, or Node built-ins is completely blocked.
 - **Renderer (`src/renderer/`)**: Bundled React 19 single-page application with Tailwind CSS v4 styling, Lucide icons, and WebGL/WebGPU shaders.
 - **Anti-Cross-Title Resolver (`server/mapping.js` & `src/renderer/src/lib/servers.ts`)**: Resolves canonical AniList IDs to provider slugs deterministically, eliminating mismatched stream playback.
+- **Experimental Native Rust Workspace (`rust/`)**: `zenkai-core`, `zenkai-api`, `zenkai-media`, `zenkai-gpu`, and `zenkai-ui` provide an in-progress native Iced + `libmpv` + `wgpu` implementation alongside Electron. **Electron `v1.1.1` remains the production application**; see [`docs/reports/CONSOLIDATED_REMEDIATION_REGISTER.md`](docs/reports/CONSOLIDATED_REMEDIATION_REGISTER.md) for current readiness and blockers.
 
 ---
 

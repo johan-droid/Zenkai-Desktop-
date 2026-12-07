@@ -4,6 +4,20 @@ services/update-control/node_modules/
 
 # Build & Release Outputs
 out/
+rust/target/
+rust/fuzz/target/
+rust/fuzz/corpus-grown-*/
+rust/fuzz/artifacts/
+rust/validation/*.rgba
+rust/validation/dbg_ref*/
+rust/validation/inputs/
+rust/validation/previews/
+rust/validation/reference/
+rust/validation/report/
+rust/validation/rust_out/
+*.db
+*.db-wal
+*.db-shm
 dist/**/*.AppImage
 dist/**/*.exe
 dist/**/*.zip
@@ -37,6 +51,7 @@ skills-lock.json
 
 # Logs
 *.log
+!rust/crates/zenkai-core/tests/fixtures/**/*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

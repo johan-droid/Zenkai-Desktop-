@@ -1,0 +1,242 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Anime4K reference harness</title>
+  </head>
+  <body>
+    <pre id="status">loading…</pre>
+    <!-- Original anime4k-webgpu UMD bundle (same package Electron uses). -->
+    <script src="../../node_modules/anime4k-webgpu/lib/index.js"></script>
+    <script>
+      // Blit shaders identical to src/renderer/src/lib/upscale.ts (WGSL), retargeted
+      // to copy preset output (rgba16float) into an rgba8unorm readback texture —
+      // this mirrors the production canvas presentation step (f32 -> unorm8 round).
+      const BLIT_WGSL = `
+struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+  var pos = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+  var o: V;
+  o.p = vec4f(pos[i], 0, 1);
+  o.uv = vec2f((pos[i].x + 1) * 0.5, (1 - pos[i].y) * 0.5);
+  return o;
+}
+@group(0) @binding(0) var s: sampler;
+@group(0) @binding(1) var t: texture_2d<f32>;
+@fragment fn fs(v: V) -> @location(0) vec4f { return textureSample(t, s, v.uv); }`;
+
+      window.runPreset = async (
+        presetName,
+        width,
+        height,
+        inB64,
+        inputFormat,
+      ) => {
+        const mod = window["anime4k-webgpu"];
+        if (!mod)
+          return { ok: false, error: "anime4k-webgpu bundle not loaded" };
+        try {
+          const adapter = await navigator.gpu.requestAdapter({
+            powerPreference: "high-performance",
+          });
+          if (!adapter) return { ok: false, error: "no WebGPU adapter" };
+          const device = await adapter.requestDevice();
+
+          const bytes = Uint8Array.from(atob(inB64), (c) => c.charCodeAt(0));
+          const expected = width * height * 4;
+          if (bytes.length !== expected) {
+            return {
+              ok: false,
+              error: `input length ${bytes.length} != ${expected}`,
+            };
+          }
+
+          // --- input texture ---
+          let inputTex;
+          if (inputFormat === "rgba8") {
+            inputTex = device.createTexture({
+              size: [width, height],
+              format: "rgba8unorm",
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+            });
+            device.queue.writeTexture(
+              { texture: inputTex },
+              bytes,
+              { bytesPerRow: width * 4, rowsPerImage: height },
+              [width, height],
+            );
+          } else {
+            // production-faithful: video bytes -> rgba16float input (upscale.ts format)
+            const src8 = device.createTexture({
+              size: [width, height],
+              format: "rgba8unorm",
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+            });
+            device.queue.writeTexture(
+              { texture: src8 },
+              bytes,
+              { bytesPerRow: width * 4, rowsPerImage: height },
+              [width, height],
+            );
+            inputTex = device.createTexture({
+              size: [width, height],
+              format: "rgba16float",
+              usage:
+                GPUTextureUsage.TEXTURE_BINDING |
+                GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            const module = device.createShaderModule({ code: BLIT_WGSL });
+            const pipe = device.createRenderPipeline({
+              layout: "auto",
+              vertex: { module, entryPoint: "vs" },
+              fragment: {
+                module,
+                entryPoint: "fs",
+                targets: [{ format: "rgba16float" }],
+              },
+              primitive: { topology: "triangle-list" },
+            });
+            const sampler = device.createSampler({
+              magFilter: "linear",
+              minFilter: "linear",
+            });
+            const enc0 = device.createCommandEncoder();
+            const rp0 = enc0.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: inputTex.createView(),
+                  loadOp: "clear",
+                  storeOp: "store",
+                },
+              ],
+            });
+            rp0.setPipeline(pipe);
+            rp0.setBindGroup(
+              0,
+              device.createBindGroup({
+                layout: pipe.getBindGroupLayout(0),
+                entries: [
+                  { binding: 0, resource: sampler },
+                  { binding: 1, resource: src8.createView() },
+                ],
+              }),
+            );
+            rp0.draw(3);
+            rp0.end();
+            device.queue.submit([enc0.finish()]);
+          }
+
+          // --- construct the original preset ---
+          const ctors = {
+            fast: mod.CNNx2M,
+            denoise: mod.DenoiseCNNx2VL,
+            modeA: mod.ModeA,
+            modeB: mod.ModeB,
+            modeC: mod.ModeC,
+            modeAA: mod.ModeAA,
+          };
+          const Ctor = ctors[presetName];
+          if (!Ctor)
+            return { ok: false, error: `unknown preset ${presetName}` };
+          const dims = {
+            nativeDimensions: { width, height },
+            targetDimensions: { width: width * 2, height: height * 2 },
+          };
+          const preset =
+            presetName === "fast" || presetName === "denoise"
+              ? new Ctor({ device, inputTexture: inputTex })
+              : new Ctor({ device, inputTexture: inputTex, ...dims });
+
+          const t0 = performance.now();
+          const enc = device.createCommandEncoder();
+          preset.pass(enc);
+          device.queue.submit([enc.finish()]);
+          await device.queue.onSubmittedWorkDone();
+          const gpuMs = performance.now() - t0;
+
+          // --- readback: blit preset output (rgba16float) -> rgba8unorm, like the canvas step ---
+          const outTex = preset.getOutputTexture();
+          const outWidth = outTex.width;
+          const outHeight = outTex.height;
+          const dst8 = device.createTexture({
+            size: [outWidth, outHeight],
+            format: "rgba8unorm",
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+          });
+          const module = device.createShaderModule({ code: BLIT_WGSL });
+          const pipe = device.createRenderPipeline({
+            layout: "auto",
+            vertex: { module, entryPoint: "vs" },
+            fragment: {
+              module,
+              entryPoint: "fs",
+              targets: [{ format: "rgba8unorm" }],
+            },
+            primitive: { topology: "triangle-list" },
+          });
+          const sampler = device.createSampler({
+            magFilter: "linear",
+            minFilter: "linear",
+          });
+          const enc2 = device.createCommandEncoder();
+          const rp = enc2.beginRenderPass({
+            colorAttachments: [
+              { view: dst8.createView(), loadOp: "clear", storeOp: "store" },
+            ],
+          });
+          rp.setPipeline(pipe);
+          rp.setBindGroup(
+            0,
+            device.createBindGroup({
+              layout: pipe.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: sampler },
+                { binding: 1, resource: outTex.createView() },
+              ],
+            }),
+          );
+          rp.draw(3);
+          rp.end();
+
+          const bpr = Math.ceil((outWidth * 4) / 256) * 256;
+          const buf = device.createBuffer({
+            size: bpr * outHeight,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+          });
+          enc2.copyTextureToBuffer(
+            { texture: dst8 },
+            { buffer: buf, bytesPerRow: bpr },
+            [outWidth, outHeight],
+          );
+          device.queue.submit([enc2.finish()]);
+          await buf.mapAsync(GPUMapMode.READ);
+          const mapped = new Uint8Array(buf.getMappedRange());
+          // unpad rows
+          const tight = outWidth * 4;
+          const out = new Uint8Array(tight * outHeight);
+          for (let y = 0; y < outHeight; y++) {
+            out.set(mapped.subarray(y * bpr, y * bpr + tight), y * tight);
+          }
+          buf.unmap();
+
+          device.destroy();
+          let bin = "";
+          const CHUNK = 0x8000;
+          for (let i = 0; i < out.length; i += CHUNK) {
+            bin += String.fromCharCode.apply(null, out.subarray(i, i + CHUNK));
+          }
+          return {
+            ok: true,
+            outWidth,
+            outHeight,
+            gpuMs,
+            outB64: btoa(bin),
+          };
+        } catch (e) {
+          return { ok: false, error: e && e.message ? e.message : String(e) };
+        }
+      };
+      document.getElementById("status").textContent = "ready";
+    </script>
+  </body>
+</html>

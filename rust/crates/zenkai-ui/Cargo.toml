@@ -1,0 +1,23 @@
+[package]
+name = "zenkai-ui"
+version.workspace = true
+edition.workspace = true
+
+# Library facade re-exporting the novel parser module for the fuzz harness
+# (rust/fuzz). The binary target is unchanged.
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+iced = { version = "0.13", features = ["tokio", "image"] }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zenkai-api = { path = "../zenkai-api" }
+zenkai-core = { path = "../zenkai-core" }
+zenkai-gpu = { path = "../zenkai-gpu" }
+zenkai-media = { path = "../zenkai-media" }
+
+[dev-dependencies]
+base64.workspace = true

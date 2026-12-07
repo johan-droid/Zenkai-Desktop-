@@ -1,0 +1,228 @@
+name: Rust Native CI (Linux, Windows, macOS)
+
+on:
+  push:
+    branches:
+      - feat/rust-poc
+  pull_request:
+    branches:
+      - feat/rust-poc
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  electron-integrity-gate:
+    name: Electron Zero-Mock & Parity Guard
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/verify-zero-mock.mjs
+
+  rust-ci:
+    name: Rust Native (${{ matrix.label }})
+    needs: [electron-integrity-gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            allow_failure: false
+          - label: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            allow_failure: false
+          - label: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            allow_failure: false
+          - label: macos-intel
+            os: macos-13
+            target: x86_64-apple-darwin
+            # macos-13 Intel runner availability depends on GitHub Actions pool sunset schedule
+            allow_failure: true
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.allow_failure }}
+    timeout-minutes: 35
+    env:
+      # Single source of truth for packaged version metadata (deb/plist/zip).
+      PKG_VERSION: "1.1.1"
+      # Dev fallback public key (PUBLIC half only; safe to reference). Used by
+      # the post-build assertion below to prove a ceremony-key build is not
+      # silently anchored to the development trust key.
+      ZENKAI_DEV_FALLBACK_KEY_B64: "YIo9ZMIlvqw3XRU0gcPVUSaxEv+FfmO/bhllUHljSYc="
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install Linux UI, Vulkan, FFmpeg & libmpv packages
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
+            mesa-vulkan-drivers vulkan-tools ffmpeg dpkg
+
+      - name: Install Windows FFmpeg & libmpv runtime (x64)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install -y ffmpeg mpv
+          $mpvExe = (Get-Command mpv -ErrorAction SilentlyContinue).Source
+          if ($mpvExe) { Write-Host "mpv installed at $mpvExe" }
+
+      - name: Install macOS pkg-config, FFmpeg & libmpv
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install pkg-config ffmpeg mpv
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all --check
+
+      - name: Run Clippy lints
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Run workspace unit & integration tests
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+      - name: Build release binary & Anime4K CLI example
+        env:
+          # Trust-anchor policy (Phase 8.5, tightened): release artifacts are
+          # ONLY packaged when the ceremony public key is configured as a repo
+          # variable. Without it, builds opt into the dev fallback key
+          # (ALLOW_DEV_KEY=1) for compile/test coverage, and every packaging
+          # and upload step below is skipped — no dev-trust artifact is ever
+          # published under a release-sounding name.
+          ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
+        run: cargo build --manifest-path rust/Cargo.toml --release --target ${{ matrix.target }} -p zenkai-ui -p zenkai-gpu --example validate_preset
+
+      - name: Assert embedded update trust anchor (ceremony key only)
+        if: vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="./rust/target/${{ matrix.target }}/release/zenkai-ui"
+          [ -f "$BIN" ] || { echo "release binary missing"; exit 1; }
+          # Positive check: the ceremony public key must be embedded in the
+          # binary. Guarded against stale cargo cache by build.rs
+          # rerun-if-env-changed declarations in zenkai-ui and zenkai-core.
+          if ! grep -qF -- "$ZENKAI_UPDATE_PUBLIC_KEY_B64" "$BIN"; then
+            echo "FATAL: ceremony public key not found in release binary (stale or wrong trust anchor)"
+            exit 1
+          fi
+          # Negative check: the dev fallback key must not be the trust anchor.
+          # (The dev-key constant may still exist inside zenkai-core code
+          # pages; a hit here means it is embedded as the ui trust anchor.)
+          if grep -qF -- "$ZENKAI_DEV_FALLBACK_KEY_B64" "$BIN"; then
+            echo "FATAL: dev fallback key present in release binary"
+            exit 1
+          fi
+          echo "trust anchor OK: ceremony key embedded, dev key absent"
+
+      - name: Verify release binary hardware/media probe (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: ./rust/target/${{ matrix.target }}/release/zenkai-ui --probe
+
+      - name: Verify release binary hardware/media probe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./rust/target/${{ matrix.target }}/release/zenkai-ui.exe --probe
+
+      - name: Updater end-to-end acceptance (real signed builds, Linux only)
+        if: matrix.os == 'ubuntu-22.04'
+        run: bash rust/scripts/updater_e2e.sh
+
+      - name: Package Linux (.deb & portable .tar.gz)
+        # Phase 8.5: packaging (and upload) is refused unless the authorized
+        # ceremony public key is configured — dev-key builds are never
+        # packaged into release-named artifacts.
+        if: matrix.os == 'ubuntu-22.04' && vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 != ''
+        run: |
+          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/portable/zenkai-desktop-linux-x64
+          cp rust/target/${{ matrix.target }}/release/zenkai-ui dist/deb/usr/bin/zenkai-desktop
+          cp rust/target/${{ matrix.target }}/release/zenkai-ui dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
+          chmod 755 dist/deb/usr/bin/zenkai-desktop dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
+          cat > dist/deb/DEBIAN/control <<'EOF'
+          Package: zenkai-desktop
+          Version: ${{ env.PKG_VERSION }}
+          Section: video
+          Priority: optional
+          Architecture: amd64
+          Depends: libc6, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libdbus-1-3, libmpv2
+          Maintainer: Zenkai Desktop <noreply@example.com>
+          Description: Zenkai Desktop native Rust client
+          EOF
+          cat > dist/deb/usr/share/applications/zenkai-desktop.desktop <<'EOF'
+          [Desktop Entry]
+          Name=Zenkai Desktop
+          Exec=/usr/bin/zenkai-desktop
+          Type=Application
+          Categories=AudioVideo;Video;
+          EOF
+          dpkg-deb --build dist/deb "dist/zenkai-desktop_${{ env.PKG_VERSION }}_amd64.deb"
+          tar -C dist/portable -czf "dist/zenkai-desktop-${{ env.PKG_VERSION }}-linux-x86_64.tar.gz" zenkai-desktop-linux-x64
+          (cd dist && sha256sum "zenkai-desktop_${{ env.PKG_VERSION }}_amd64.deb" "zenkai-desktop-${{ env.PKG_VERSION }}-linux-x86_64.tar.gz" > SHA256SUMS.txt)
+
+      - name: Package Windows Portable (.zip)
+        if: runner.os == 'Windows' && vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 != ''
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/zenkai-desktop-win-x64 | Out-Null
+          Copy-Item rust/target/${{ matrix.target }}/release/zenkai-ui.exe dist/zenkai-desktop-win-x64/zenkai-desktop.exe
+          Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64.zip" -Force
+          # sha256sum(1)-compatible "HASH  filename" line so consumers can verify with sha256sum -c
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64.zip").Hash.ToLower()
+          "$hash  zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64.zip" | Set-Content -NoNewline dist/SHA256SUMS.txt
+
+      - name: Package macOS Bundle (.app & .tar.gz)
+        if: runner.os == 'macOS' && vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 != ''
+        run: |
+          mkdir -p "dist/Zenkai Desktop.app/Contents/MacOS"
+          cp rust/target/${{ matrix.target }}/release/zenkai-ui "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
+          cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>zenkai-desktop</string>
+            <key>CFBundleIdentifier</key><string>app.zenkai.desktop.native</string>
+            <key>CFBundleName</key><string>Zenkai Desktop</string>
+            <key>CFBundleVersion</key><string>${{ env.PKG_VERSION }}</string>
+          </dict></plist>
+          EOF
+          tar -C dist -czf "dist/zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}.tar.gz" "Zenkai Desktop.app"
+          (cd dist && shasum -a 256 "zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}.tar.gz" > SHA256SUMS.txt)
+
+      - name: Verify dependency security audit (Linux)
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --file rust/Cargo.lock
+
+      - name: Upload CI build artifacts
+        if: vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: zenkai-${{ matrix.label }}
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

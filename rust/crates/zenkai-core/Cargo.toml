@@ -3,6 +3,10 @@ name = "zenkai-core"
 version.workspace = true
 edition.workspace = true
 
+# Default-off, test-only local fixture hooks. Never enabled by release builds.
+[features]
+test-local-fixtures = []
+
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
@@ -19,3 +23,6 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "4.4"

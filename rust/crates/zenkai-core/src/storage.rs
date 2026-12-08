@@ -46,6 +46,8 @@ pub struct AppSettings {
     /// Subtitle delay in milliseconds (Electron settings.json `subtitleDelay`).
     #[serde(default)]
     pub subtitle_delay: i64,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
 }
 
 fn default_audio_track() -> String {
@@ -119,7 +121,7 @@ impl Default for AppSettings {
             rpc_enabled: true,
             pause_on_close: true,
             first_launch_seen: false,
-            accent_preset: default_accent_preset(),
+            accent_preset: "crimson".to_string(),
             anime_only_mode: false,
             auto_next_episode: true,
             manga_reading_mode: default_manga_reading_mode(),
@@ -133,8 +135,31 @@ impl Default for AppSettings {
             preferred_sub_track: default_sub_track(),
             subtitle_delay: 0,
             update_server_url: None,
+            sidebar_collapsed: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MovieProgress {
+    pub tmdb_id: u64,
+    pub media_type: String,
+    pub season: u32,
+    pub episode: u32,
+    pub title: String,
+    pub poster_url: Option<String>,
+    pub position_sec: f64,
+    pub duration_sec: f64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaMetadataCache {
+    pub media_key: String,
+    pub title: String,
+    pub cover_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -489,6 +514,47 @@ impl Storage {
             )?;
             tx.commit()?;
         }
+        if current < 7 {
+            let tx = self.conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS movie_progress (
+                    tmdb_id INTEGER NOT NULL,
+                    media_type TEXT NOT NULL,
+                    season INTEGER NOT NULL DEFAULT 0,
+                    episode INTEGER NOT NULL DEFAULT 0,
+                    title TEXT NOT NULL DEFAULT '',
+                    poster_url TEXT,
+                    position_sec REAL NOT NULL,
+                    duration_sec REAL NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (tmdb_id, media_type, season, episode)
+                );
+                CREATE TABLE IF NOT EXISTS media_metadata_cache (
+                    media_key TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    cover_url TEXT,
+                    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+                );",
+            )?;
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (7, unixepoch())",
+                [],
+            )?;
+            tx.commit()?;
+        }
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS installed_extensions (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL,
+                manifest_url TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                types_json TEXT NOT NULL DEFAULT '[]',
+                catalogs_json TEXT NOT NULL DEFAULT '[]',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                installed_at INTEGER NOT NULL DEFAULT (unixepoch())
+            );",
+        )?;
         Ok(())
     }
 
@@ -1091,4 +1157,173 @@ impl Storage {
             .query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         Ok(status.eq_ignore_ascii_case("ok"))
     }
+
+    pub fn upsert_media_metadata(
+        &self,
+        key: &str,
+        title: &str,
+        cover_url: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO media_metadata_cache (media_key, title, cover_url, updated_at)
+             VALUES (?1, ?2, ?3, unixepoch())
+             ON CONFLICT(media_key) DO UPDATE SET
+                title = excluded.title,
+                cover_url = COALESCE(excluded.cover_url, media_metadata_cache.cover_url),
+                updated_at = unixepoch()",
+            params![key, title, cover_url],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_media_metadata_all(&self) -> Result<Vec<MediaMetadataCache>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT media_key, title, cover_url FROM media_metadata_cache ORDER BY updated_at DESC LIMIT 200",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(MediaMetadataCache {
+                media_key: r.get(0)?,
+                title: r.get(1)?,
+                cover_url: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn save_movie_progress(&self, p: &MovieProgress) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO movie_progress (tmdb_id, media_type, season, episode, title, poster_url, position_sec, duration_sec, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(tmdb_id, media_type, season, episode) DO UPDATE SET
+                title = CASE WHEN length(excluded.title) > 0 THEN excluded.title ELSE movie_progress.title END,
+                poster_url = COALESCE(excluded.poster_url, movie_progress.poster_url),
+                position_sec = excluded.position_sec,
+                duration_sec = excluded.duration_sec,
+                updated_at = excluded.updated_at",
+            params![
+                p.tmdb_id as i64,
+                p.media_type,
+                p.season as i64,
+                p.episode as i64,
+                p.title,
+                p.poster_url,
+                p.position_sec,
+                p.duration_sec,
+                p.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_recent_movie_progress(&self, limit: usize) -> Result<Vec<MovieProgress>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT tmdb_id, media_type, season, episode, title, poster_url, position_sec, duration_sec, updated_at
+             FROM movie_progress ORDER BY updated_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.max(1) as i64], |r| {
+            Ok(MovieProgress {
+                tmdb_id: r.get::<_, i64>(0)?.max(0) as u64,
+                media_type: r.get(1)?,
+                season: r.get::<_, i64>(2)?.max(0) as u32,
+                episode: r.get::<_, i64>(3)?.max(0) as u32,
+                title: r.get(4)?,
+                poster_url: r.get(5)?,
+                position_sec: r.get(6)?,
+                duration_sec: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn clear_movie_progress(
+        &self,
+        tmdb_id: u64,
+        media_type: &str,
+        season: u32,
+        episode: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM movie_progress WHERE tmdb_id = ?1 AND media_type = ?2 AND season = ?3 AND episode = ?4",
+            params![tmdb_id as i64, media_type, season as i64, episode as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_extensions(&self) -> Result<Vec<InstalledExtensionRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, version, manifest_url, description, types_json, catalogs_json, enabled, installed_at
+             FROM installed_extensions ORDER BY installed_at DESC, name ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(InstalledExtensionRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                version: r.get(2)?,
+                manifest_url: r.get(3)?,
+                description: r.get(4)?,
+                types_json: r.get(5)?,
+                catalogs_json: r.get(6)?,
+                enabled: r.get::<_, i64>(7)? != 0,
+                installed_at: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn upsert_extension(&self, ext: &InstalledExtensionRecord) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO installed_extensions (id, name, version, manifest_url, description, types_json, catalogs_json, enabled, installed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                version = excluded.version,
+                manifest_url = excluded.manifest_url,
+                description = excluded.description,
+                types_json = excluded.types_json,
+                catalogs_json = excluded.catalogs_json,
+                enabled = excluded.enabled",
+            params![
+                ext.id,
+                ext.name,
+                ext.version,
+                ext.manifest_url,
+                ext.description,
+                ext.types_json,
+                ext.catalogs_json,
+                if ext.enabled { 1 } else { 0 },
+                ext.installed_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_extension_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE installed_extensions SET enabled = ?2 WHERE id = ?1",
+            params![id, if enabled { 1 } else { 0 }],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_extension(&self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM installed_extensions WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InstalledExtensionRecord {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub manifest_url: String,
+    pub description: String,
+    pub types_json: String,
+    pub catalogs_json: String,
+    pub enabled: bool,
+    pub installed_at: i64,
 }

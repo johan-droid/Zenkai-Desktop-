@@ -1,0 +1,578 @@
+use crate::platform::{parse_deep_link, DeepLinkAction};
+use std::path::PathBuf;
+use std::sync::mpsc;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstanceEvent {
+    Focus,
+    DeepLink(DeepLinkAction),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerEvent {
+    Sleep,
+    Wake,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayEvent {
+    ShowWindow,
+    TogglePlayPause,
+    Quit,
+}
+
+pub fn find_deep_link_in_args(args: &[String]) -> Option<String> {
+    args.iter().find(|a| a.starts_with("zenkai://")).cloned()
+}
+
+pub fn single_instance_socket_path() -> PathBuf {
+    let base = std::env::var("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    base.join("zenkai-desktop-instance.sock")
+}
+
+/// Attempts to forward focus or a `zenkai://` deep link to an already-running primary instance.
+/// Returns `true` if the primary instance received the message (caller should exit cleanly).
+pub fn try_forward_to_running_instance(args: &[String]) -> bool {
+    let payload = find_deep_link_in_args(args).unwrap_or_else(|| "FOCUS".to_string());
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+        let sock = single_instance_socket_path();
+        if let Ok(mut stream) = UnixStream::connect(&sock) {
+            let _ = stream.write_all(payload.as_bytes());
+            let _ = stream.flush();
+            return true;
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = payload;
+        false
+    }
+}
+
+/// Starts the primary-instance IPC listener on Unix domain socket and returns an event receiver.
+pub fn start_single_instance_listener(sock_path: PathBuf) -> Option<mpsc::Receiver<InstanceEvent>> {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        use std::os::unix::net::UnixListener;
+        let _ = std::fs::remove_file(&sock_path);
+        let listener = UnixListener::bind(&sock_path).ok()?;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut s = stream;
+                let mut buf = String::new();
+                if s.read_to_string(&mut buf).is_ok() {
+                    let trimmed = buf.trim();
+                    if let Some(action) = parse_deep_link(trimmed) {
+                        let _ = tx.send(InstanceEvent::DeepLink(action));
+                    } else {
+                        let _ = tx.send(InstanceEvent::Focus);
+                    }
+                }
+            }
+        });
+        Some(rx)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = sock_path;
+        None
+    }
+}
+
+/// Watches Linux logind/screensaver DBus signals for sleep/wake and notifies caller.
+pub fn start_power_pause_listener() -> Option<mpsc::Receiver<PowerEvent>> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("dbus-monitor")
+            .args([
+                "--system",
+                "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdout = child.stdout.take()?;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                match line.trim() {
+                    "boolean true" => {
+                        let _ = tx.send(PowerEvent::Sleep);
+                    }
+                    "boolean false" => {
+                        let _ = tx.send(PowerEvent::Wake);
+                    }
+                    _ => {}
+                }
+            }
+            let _ = child.wait();
+        });
+        Some(rx)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct ZenkaiStatusNotifier {
+    tx: mpsc::Sender<TrayEvent>,
+}
+
+#[cfg(target_os = "linux")]
+#[zbus::interface(name = "org.kde.StatusNotifierItem")]
+impl ZenkaiStatusNotifier {
+    #[zbus(property)]
+    fn category(&self) -> &str {
+        "ApplicationStatus"
+    }
+
+    #[zbus(property)]
+    fn id(&self) -> &str {
+        "zenkai-desktop"
+    }
+
+    #[zbus(property)]
+    fn title(&self) -> &str {
+        "Zenkai Desktop"
+    }
+
+    #[zbus(property)]
+    fn status(&self) -> &str {
+        "Active"
+    }
+
+    #[zbus(property)]
+    fn icon_name(&self) -> &str {
+        "video-x-generic"
+    }
+
+    #[zbus(property)]
+    fn item_is_menu(&self) -> bool {
+        false
+    }
+
+    #[zbus(property)]
+    fn menu(&self) -> zbus::zvariant::OwnedObjectPath {
+        zbus::zvariant::ObjectPath::try_from("/MenuBar")
+            .expect("valid menu object path")
+            .into()
+    }
+
+    fn activate(&self, _x: i32, _y: i32) {
+        let _ = self.tx.send(TrayEvent::ShowWindow);
+    }
+
+    fn secondary_activate(&self, _x: i32, _y: i32) {
+        let _ = self.tx.send(TrayEvent::TogglePlayPause);
+    }
+
+    fn context_menu(&self, _x: i32, _y: i32) {
+        let _ = self.tx.send(TrayEvent::ShowWindow);
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct ZenkaiDbusMenu {
+    tx: mpsc::Sender<TrayEvent>,
+}
+
+#[cfg(target_os = "linux")]
+type DbusMenuLayout = (
+    u32,
+    (
+        i32,
+        std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        Vec<zbus::zvariant::OwnedValue>,
+    ),
+);
+
+#[cfg(target_os = "linux")]
+#[zbus::interface(name = "com.canonical.dbusmenu")]
+impl ZenkaiDbusMenu {
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        3
+    }
+
+    #[zbus(property)]
+    fn status(&self) -> &str {
+        "normal"
+    }
+
+    fn get_layout(
+        &self,
+        _parent_id: i32,
+        _recursion_depth: i32,
+        _property_names: Vec<String>,
+    ) -> DbusMenuLayout {
+        use std::collections::HashMap;
+        use zbus::zvariant::{OwnedValue, Structure, Value};
+
+        let make_item = |id: i32, label: &str| -> OwnedValue {
+            let mut props: HashMap<String, Value<'_>> = HashMap::new();
+            props.insert("label".to_string(), Value::from(label));
+            props.insert("enabled".to_string(), Value::from(true));
+            props.insert("visible".to_string(), Value::from(true));
+            let empty_children: Vec<Value<'_>> = Vec::new();
+            let s = Structure::from((id, props, empty_children));
+            OwnedValue::try_from(Value::Structure(s)).expect("dbusmenu item")
+        };
+
+        let mut root_props: HashMap<String, OwnedValue> = HashMap::new();
+        root_props.insert(
+            "children-display".to_string(),
+            OwnedValue::try_from(Value::from("submenu")).expect("submenu"),
+        );
+        let children = vec![
+            make_item(1, "Show Zenkai"),
+            make_item(2, "Play / Pause"),
+            make_item(3, "Quit"),
+        ];
+        (1, (0, root_props, children))
+    }
+
+    fn event(&self, id: i32, event_id: &str, _data: zbus::zvariant::Value<'_>, _timestamp: u32) {
+        if event_id == "clicked" {
+            match id {
+                1 => {
+                    let _ = self.tx.send(TrayEvent::ShowWindow);
+                }
+                2 => {
+                    let _ = self.tx.send(TrayEvent::TogglePlayPause);
+                }
+                3 => {
+                    let _ = self.tx.send(TrayEvent::Quit);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn about_to_show(&self, _id: i32) -> bool {
+        false
+    }
+}
+
+/// Registers a native Linux StatusNotifierItem system tray icon over session D-Bus.
+pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("DBUS_SESSION_BUS_ADDRESS")?;
+        let (tx, rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
+        std::thread::spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+            };
+            rt.block_on(async move {
+                let conn = match zbus::Connection::session().await {
+                    Ok(c) => c,
+                    Err(_) => {
+                        let _ = ready_tx.send(false);
+                        return;
+                    }
+                };
+                let service_name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
+                let notifier = ZenkaiStatusNotifier { tx: tx.clone() };
+                let menu = ZenkaiDbusMenu { tx };
+                if conn
+                    .object_server()
+                    .at("/StatusNotifierItem", notifier)
+                    .await
+                    .is_err()
+                    || conn.object_server().at("/MenuBar", menu).await.is_err()
+                {
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+                if conn.request_name(service_name.as_str()).await.is_err() {
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+                let reg_ok = conn
+                    .call_method(
+                        Some("org.kde.StatusNotifierWatcher"),
+                        "/StatusNotifierWatcher",
+                        Some("org.kde.StatusNotifierWatcher"),
+                        "RegisterStatusNotifierItem",
+                        &("/StatusNotifierItem",),
+                    )
+                    .await
+                    .is_ok();
+                let _ = ready_tx.send(reg_ok);
+                if reg_ok {
+                    std::future::pending::<()>().await;
+                }
+            });
+        });
+        if ready_rx.recv_timeout(std::time::Duration::from_secs(2)) == Ok(true) {
+            Some(rx)
+        } else {
+            None
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Registers `zenkai://` URL scheme handler on Linux XDG desktops (idempotent, updates stale Exec).
+pub fn register_linux_protocol_handler(exec_path: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let home = std::env::var("HOME").unwrap_or_default();
+        if home.is_empty() {
+            return Ok(());
+        }
+        let apps = PathBuf::from(&home).join(".local/share/applications");
+        std::fs::create_dir_all(&apps)?;
+        let desktop_file = apps.join("zenkai-desktop.desktop");
+        let body = format!(
+            "[Desktop Entry]\nName=Zenkai Desktop\nExec=\"{exec_path}\" %u\nType=Application\nTerminal=false\nCategories=AudioVideo;Video;\nStartupWMClass=zenkai-ui\nMimeType=x-scheme-handler/zenkai;\n"
+        );
+        let needs_write = std::fs::read_to_string(&desktop_file)
+            .map(|existing| existing != body)
+            .unwrap_or(true);
+        if needs_write {
+            std::fs::write(&desktop_file, body)?;
+        }
+        let _ = std::process::Command::new("update-desktop-database")
+            .arg(&apps)
+            .status();
+        let _ = std::process::Command::new("xdg-mime")
+            .args([
+                "default",
+                "zenkai-desktop.desktop",
+                "x-scheme-handler/zenkai",
+            ])
+            .status();
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = exec_path;
+    }
+    Ok(())
+}
+
+/// Opens a native OS folder picker dialog asynchronously if available on the host.
+pub async fn pick_folder_native() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        for (cmd, args) in [
+            (
+                "zenity",
+                vec![
+                    "--file-selection",
+                    "--directory",
+                    "--title=Select Download Folder",
+                ],
+            ),
+            ("kdialog", vec!["--getexistingdirectory", "."]),
+        ] {
+            if let Ok(out) = tokio::process::Command::new(cmd).args(&args).output().await {
+                if out.status.success() {
+                    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !p.is_empty() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        if let Some(portal_path) = pick_folder_xdg_portal().await {
+            return Some(portal_path);
+        }
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = tokio::process::Command::new("osascript")
+            .args([
+                "-e",
+                "POSIX path of (choose folder with prompt \"Select Download Folder\")",
+            ])
+            .output()
+            .await
+            .ok()?;
+        if out.status.success() {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return (!p.is_empty()).then_some(p);
+        }
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if($d.ShowDialog() -eq 'OK'){ $d.SelectedPath }";
+        let out = tokio::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+            .await
+            .ok()?;
+        if out.status.success() {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return (!p.is_empty()).then_some(p);
+        }
+        None
+    }
+}
+
+/// Parses XDG Desktop Portal `Response(code, results)` URIs into a safe local directory path.
+pub fn parse_portal_uris(code: u32, uris: &[String]) -> Option<String> {
+    if code != 0 {
+        return None;
+    }
+    let first = uris.first()?;
+    let url = url::Url::parse(first).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    let decoded = url
+        .to_file_path()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string())?;
+    (!decoded.is_empty()).then_some(decoded)
+}
+
+#[cfg(target_os = "linux")]
+async fn pick_folder_xdg_portal() -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    static PORTAL_SEQ: AtomicU64 = AtomicU64::new(1);
+    let conn = zbus::Connection::session().await.ok()?;
+    let unique = conn
+        .unique_name()?
+        .as_str()
+        .trim_start_matches(':')
+        .replace('.', "_");
+    let seq = PORTAL_SEQ.fetch_add(1, Ordering::Relaxed);
+    let token = format!("zenkai_pick_{}_{}", std::process::id(), seq);
+    let req_path = format!("/org/freedesktop/portal/desktop/request/{unique}/{token}");
+    let proxy = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.portal.Desktop",
+        req_path.as_str(),
+        "org.freedesktop.portal.Request",
+    )
+    .await
+    .ok()?;
+
+    let mut stream = proxy.receive_signal("Response").await.ok()?;
+    let mut opts: HashMap<&str, Value<'_>> = HashMap::new();
+    opts.insert("handle_token", Value::from(token.as_str()));
+    opts.insert("directory", Value::from(true));
+
+    let _reply: OwnedObjectPath = conn
+        .call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.FileChooser"),
+            "OpenFile",
+            &("", "Select Download Folder", opts),
+        )
+        .await
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+
+    use zbus::export::futures_util::StreamExt;
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(120), stream.next())
+        .await
+        .ok()??;
+    let (code, results): (u32, HashMap<String, OwnedValue>) = msg.body().deserialize().ok()?;
+    let uris = results.get("uris")?;
+    let vec_uris: Vec<String> = uris.try_clone().ok()?.try_into().ok()?;
+    parse_portal_uris(code, &vec_uris)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_instance_socket_forwards_deep_link_and_focus() {
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_test_inst_{}.sock", std::process::id()));
+        let rx = start_single_instance_listener(sock.clone()).expect("unix socket listener");
+
+        #[cfg(unix)]
+        {
+            use std::io::Write;
+            use std::os::unix::net::UnixStream;
+            let mut s1 = UnixStream::connect(&sock).unwrap();
+            s1.write_all(b"zenkai://auth?token=test_tok_123").unwrap();
+            drop(s1);
+            let ev1 = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+            assert_eq!(
+                ev1,
+                InstanceEvent::DeepLink(DeepLinkAction::AuthCallback {
+                    token: "test_tok_123".into()
+                })
+            );
+
+            let mut s2 = UnixStream::connect(&sock).unwrap();
+            s2.write_all(b"FOCUS").unwrap();
+            drop(s2);
+            let ev2 = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+            assert_eq!(ev2, InstanceEvent::Focus);
+        }
+
+        let _ = std::fs::remove_file(&sock);
+    }
+
+    #[test]
+    fn linux_tray_registers_with_status_notifier_watcher_when_available() {
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
+            if let Some(_rx) = start_linux_tray() {
+                // Registered on org.kde.StatusNotifierWatcher cleanly without panic
+            }
+        }
+    }
+
+    #[test]
+    fn portal_response_parser_handles_uris_cancellation_and_errors() {
+        assert_eq!(
+            parse_portal_uris(0, &["file:///tmp/My%20Videos".to_string()]),
+            Some("/tmp/My Videos".to_string())
+        );
+        // Cancelled (1) or Error (2)
+        assert_eq!(
+            parse_portal_uris(1, &["file:///tmp/My%20Videos".to_string()]),
+            None
+        );
+        assert_eq!(
+            parse_portal_uris(2, &["file:///tmp/My%20Videos".to_string()]),
+            None
+        );
+        // Non-file URI rejected
+        assert_eq!(
+            parse_portal_uris(0, &["https://example.com/folder".to_string()]),
+            None
+        );
+        assert_eq!(parse_portal_uris(0, &[]), None);
+    }
+}

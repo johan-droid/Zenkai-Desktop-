@@ -489,6 +489,14 @@ impl MpvEngine {
         )
     }
 
+    pub fn set_stream_referer(&mut self, referer: Option<&str>) -> Result<()> {
+        if let Some(r) = referer.map(str::trim).filter(|s| !s.is_empty()) {
+            validate_media_url(r)?;
+            self.set_prop("referrer", r)?;
+        }
+        Ok(())
+    }
+
     pub fn time_pos(&self) -> Option<f64> {
         self.get_prop("time-pos").and_then(|s| s.parse().ok())
     }

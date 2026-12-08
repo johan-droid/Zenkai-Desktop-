@@ -66,8 +66,29 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
         || (seg[0] & 0xffc0) == 0xfe80
 }
 
+/// Acceptance-test-only loopback allowance. Compiled solely with the default-off
+/// `test-local-fixtures` feature; production builds always enforce these checks.
+#[cfg(feature = "test-local-fixtures")]
+pub mod test_hooks {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ALLOW_LOCAL: AtomicBool = AtomicBool::new(false);
+
+    pub fn allow_local(allowed: bool) {
+        ALLOW_LOCAL.store(allowed, Ordering::SeqCst);
+    }
+
+    pub(crate) fn local_allowed() -> bool {
+        ALLOW_LOCAL.load(Ordering::SeqCst)
+    }
+}
+
 pub fn validate_external_url(raw: &str) -> Result<Url, SecurityError> {
     let url = Url::parse(raw).map_err(|e| SecurityError::InvalidUrl(e.to_string()))?;
+    #[cfg(feature = "test-local-fixtures")]
+    if test_hooks::local_allowed() && matches!(url.scheme(), "http" | "https") {
+        return Ok(url);
+    }
     match url.scheme() {
         "https" | "zenkai" => {}
         other => return Err(SecurityError::DisallowedScheme(other.to_string())),

@@ -138,7 +138,7 @@ fn end_to_end_updater_interruption_health_rollback_and_sqlite_integrity() {
         !rec_after,
         "SQLite DB must pass quick_check without recovery needed"
     );
-    assert_eq!(st_after.schema_version().unwrap(), 6);
+    assert_eq!(st_after.schema_version().unwrap(), 7);
     assert_eq!(st_after.load_settings().unwrap().theme, "light");
     assert_eq!(st_after.load_settings().unwrap().accent_preset, "crimson");
     assert_eq!(st_after.list_watchlist().unwrap().len(), 1);

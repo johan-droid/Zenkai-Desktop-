@@ -1,10 +1,51 @@
+pub mod anime_stream;
+pub mod extensions;
+pub mod manga;
+pub mod movies;
+pub mod novel;
+pub mod social;
+#[cfg(feature = "test-local-fixtures")]
+pub use anime_stream::test_hooks;
+pub use anime_stream::{
+    default_anime_servers, fetch_anime_servers, fetch_episode_subtitles, fetch_filler_episodes,
+    fetch_jikan_anime_search, fetch_kitsu_anime_search, forward_zenkai_api_json, proxy_fetch_asset,
+    resolve_anime_stream, ResolvedStream, ServerOption, SkipRange, SubtitleTrack,
+};
+pub use extensions::{
+    browse_stremio_catalog, curated_stremio_addons, fetch_stremio_manifest, fetch_stremio_meta,
+    fetch_stremio_streams, RepoPluginEntry, StremioCatalogDef, StremioManifest, StremioMetaDetail,
+    StremioMetaItem, StremioStream, StremioVideo,
+};
+pub use manga::{
+    fetch_manga_chapters_source, fetch_manga_home_source, fetch_manga_pages_source,
+    normalize_manga_source, search_manga_source, MangaEntry, MangaHomeData, SourceMangaChapter,
+    MANGA_SOURCES,
+};
+pub use movies::{
+    browse_movies, clear_tmdb_credentials, fetch_movie_details, fetch_movies_home,
+    fetch_opensubtitles, fetch_tv_season_episodes, has_tmdb_credentials, movie_genres,
+    resolve_movie_stream, search_movies_tmdb, set_tmdb_credentials, MovieCast, MovieDetails,
+    MovieEpisode, MovieItem, MovieResolvedStream, MovieSeason, MovieStreamVariant, MoviesHomeData,
+};
+pub use novel::{
+    fetch_novel_chapter_content_source, fetch_novel_chapters_source, fetch_novel_detail_source,
+    fetch_novel_home_source, normalize_novel_source, search_novels_source, NovelChapterRef,
+    NovelDetail, NovelHomeData, NovelItem, OnlineNovelChapterContent, NOVEL_SOURCES,
+};
+pub use social::{
+    create_post_comment, fetch_anilist_user_watchlist, fetch_direct_messages, fetch_leaderboard,
+    fetch_post_comments, fetch_public_profile, like_community_post, send_direct_message,
+    sync_ascension_to_cloud, unified_search_all, update_supabase_profile, AnilistRemoteEntry,
+    CommunityComment, DirectMessage, RankedUser, UnifiedSearchResults, UserProfile,
+};
+
 use anyhow::Result;
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use zenkai_core::{assert_safe_url, read_response_bytes_bounded, validate_external_url};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AnimeSummary {
     pub id: u64,
     pub title: String,
@@ -18,6 +59,41 @@ pub struct AnimeSummary {
     pub banner_image: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HomeRails {
+    pub trending: Vec<AnimeSummary>,
+    pub seasonal: Vec<AnimeSummary>,
+    pub top_rated: Vec<AnimeSummary>,
+    pub upcoming: Vec<AnimeSummary>,
+}
+
+fn strip_html_snippet(raw: Option<&str>) -> Option<String> {
+    let s = raw?;
+    let mut out = String::with_capacity(s.len().min(220));
+    let mut in_tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+        if out.len() >= 220 {
+            break;
+        }
+    }
+    let trimmed = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.is_empty() {
+        None
+    } else if trimmed.len() > 200 {
+        Some(format!("{}…", trimmed[..200].trim_end()))
+    } else {
+        Some(trimmed)
+    }
 }
 
 fn summary_from_anilist_json(m: &serde_json::Value, media_type: &str) -> AnimeSummary {
@@ -49,6 +125,7 @@ fn summary_from_anilist_json(m: &serde_json::Value, media_type: &str) -> AnimeSu
                     .collect()
             })
             .unwrap_or_default(),
+        description: strip_html_snippet(m["description"].as_str()),
     }
 }
 
@@ -74,19 +151,118 @@ pub fn safe_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
 
 /// Loads authentic bundled fallback snapshot (`public/home-data.json`) when offline.
 pub fn load_bundled_home_snapshot(path: &Path) -> Result<Vec<AnimeSummary>> {
+    let rails = load_bundled_home_rails(path)?;
+    if !rails.trending.is_empty() {
+        Ok(rails.trending)
+    } else {
+        Ok(rails.seasonal)
+    }
+}
+
+/// Loads all four home rails from `public/home-data.json` for rich offline / instant startup.
+pub fn load_bundled_home_rails(path: &Path) -> Result<HomeRails> {
     let raw = std::fs::read_to_string(path)?;
     let v: serde_json::Value = serde_json::from_str(&raw)?;
-    let arr = v["home"]["trending"]
-        .as_array()
-        .or_else(|| v["trending"].as_array())
-        .or_else(|| v["popular"].as_array())
-        .cloned()
-        .unwrap_or_default();
-    Ok(arr
-        .into_iter()
-        .take(30)
-        .map(|m| summary_from_anilist_json(&m, "ANIME"))
-        .collect())
+    let map_arr = |node: &serde_json::Value| -> Vec<AnimeSummary> {
+        node.as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .take(18)
+            .map(|m| summary_from_anilist_json(&m, "ANIME"))
+            .collect()
+    };
+    let trending = map_arr(if !v["home"]["trending"].is_null() {
+        &v["home"]["trending"]
+    } else {
+        &v["trending"]
+    });
+    let seasonal = map_arr(if !v["home"]["popular"].is_null() {
+        &v["home"]["popular"]
+    } else {
+        &v["popular"]
+    });
+    let top_rated = map_arr(&v["home"]["topRated"]);
+    let upcoming = map_arr(&v["home"]["upcoming"]);
+    Ok(HomeRails {
+        trending: trending.clone(),
+        seasonal: if seasonal.is_empty() {
+            trending.clone()
+        } else {
+            seasonal
+        },
+        top_rated: if top_rated.is_empty() {
+            trending.clone()
+        } else {
+            top_rated
+        },
+        upcoming,
+    })
+}
+
+/// Fetches Trending, Seasonal Popular, Top Rated, and Upcoming rails in a single batched AniList query.
+pub async fn fetch_anilist_home_rails(media_type: &str) -> Result<HomeRails> {
+    let endpoint = "https://graphql.anilist.co";
+    assert_safe_url(endpoint).await?;
+
+    let query = r#"
+      query ($type: MediaType) {
+        trending: Page(page: 1, perPage: 16) {
+          media(type: $type, sort: TRENDING_DESC) {
+            id title { english romaji } episodes chapters averageScore format genres description(asHtml: false)
+            coverImage { extraLarge large } bannerImage
+          }
+        }
+        seasonal: Page(page: 1, perPage: 12) {
+          media(type: $type, status: RELEASING, sort: POPULARITY_DESC) {
+            id title { english romaji } episodes chapters averageScore format genres description(asHtml: false)
+            coverImage { extraLarge large } bannerImage
+          }
+        }
+        topRated: Page(page: 1, perPage: 12) {
+          media(type: $type, sort: SCORE_DESC) {
+            id title { english romaji } episodes chapters averageScore format genres description(asHtml: false)
+            coverImage { extraLarge large } bannerImage
+          }
+        }
+        upcoming: Page(page: 1, perPage: 12) {
+          media(type: $type, status: NOT_YET_RELEASED, sort: POPULARITY_DESC) {
+            id title { english romaji } episodes chapters averageScore format genres description(asHtml: false)
+            coverImage { extraLarge large } bannerImage
+          }
+        }
+      }
+    "#;
+
+    let client = safe_http_client(12)?;
+    let resp: serde_json::Value = client
+        .post(endpoint)
+        .json(&serde_json::json!({
+            "query": query,
+            "variables": { "type": media_type }
+        }))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let map_section = |key: &str| -> Vec<AnimeSummary> {
+        resp["data"][key]["media"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| summary_from_anilist_json(&m, media_type))
+            .collect()
+    };
+
+    Ok(HomeRails {
+        trending: map_section("trending"),
+        seasonal: map_section("seasonal"),
+        top_rated: map_section("topRated"),
+        upcoming: map_section("upcoming"),
+    })
 }
 
 pub async fn fetch_anilist_catalog(
@@ -286,6 +462,19 @@ pub struct MediaRelation {
     pub title: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MediaCharacter {
+    pub name: String,
+    pub role: Option<String>,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StreamingEpisodeMeta {
+    pub title: String,
+    pub thumbnail: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaDetails {
     pub id: u64,
@@ -298,6 +487,16 @@ pub struct MediaDetails {
     pub episodes: Option<u32>,
     pub average_score: Option<u32>,
     pub format: Option<String>,
+    #[serde(default)]
+    pub cover_image: Option<String>,
+    #[serde(default)]
+    pub banner_image: Option<String>,
+    #[serde(default)]
+    pub studios: Vec<String>,
+    #[serde(default)]
+    pub characters: Vec<MediaCharacter>,
+    #[serde(default)]
+    pub streaming_episodes: Vec<StreamingEpisodeMeta>,
     #[serde(default)]
     pub next_airing_episode: Option<NextAiring>,
     #[serde(default)]
@@ -379,6 +578,52 @@ pub fn parse_media_details_json(m: &serde_json::Value, fallback_id: u64) -> Medi
             .map(|v| v as u32),
         average_score: m["averageScore"].as_u64().map(|v| v as u32),
         format: m["format"].as_str().map(ToString::to_string),
+        cover_image: m["coverImage"]["extraLarge"]
+            .as_str()
+            .or_else(|| m["coverImage"]["large"].as_str())
+            .map(ToString::to_string),
+        banner_image: m["bannerImage"].as_str().map(ToString::to_string),
+        studios: m["studios"]["nodes"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s["name"].as_str().map(ToString::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        characters: m["characters"]["edges"]
+            .as_array()
+            .map(|edges| {
+                edges
+                    .iter()
+                    .filter_map(|e| {
+                        let name = e["node"]["name"]["full"].as_str()?.to_string();
+                        Some(MediaCharacter {
+                            name,
+                            role: e["role"].as_str().map(ToString::to_string),
+                            image_url: e["node"]["image"]["medium"]
+                                .as_str()
+                                .map(ToString::to_string),
+                        })
+                    })
+                    .take(8)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        streaming_episodes: m["streamingEpisodes"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|ep| {
+                        let title = ep["title"].as_str()?.to_string();
+                        Some(StreamingEpisodeMeta {
+                            title,
+                            thumbnail: ep["thumbnail"].as_str().map(ToString::to_string),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         next_airing_episode,
         relations,
     }
@@ -401,6 +646,19 @@ pub async fn fetch_media_details(id: u64) -> Result<MediaDetails> {
           chapters
           averageScore
           format
+          coverImage { extraLarge large }
+          bannerImage
+          studios(isMain: true) { nodes { name } }
+          characters(sort: ROLE, perPage: 8) {
+            edges {
+              role
+              node {
+                name { full }
+                image { medium }
+              }
+            }
+          }
+          streamingEpisodes { title thumbnail }
           nextAiringEpisode { episode airingAt }
           relations {
             edges {

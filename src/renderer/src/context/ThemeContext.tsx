@@ -23,6 +23,7 @@ function readInitial(): Theme {
 
 function applyTheme(t: Theme) {
   document.documentElement.classList.toggle('dark', t === 'dark')
+  document.documentElement.classList.toggle('light', t === 'light')
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', t === 'dark' ? '#050506' : '#f6f6f8')

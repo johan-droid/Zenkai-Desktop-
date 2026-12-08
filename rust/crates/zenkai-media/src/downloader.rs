@@ -27,15 +27,42 @@ pub fn parse_hls_segments(playlist_url: &str, body: &str) -> Result<Vec<String>>
 /// enforcing HTTPS + SSRF redirect protection + `MAX_MEDIA_BYTES` streaming ceiling,
 /// then atomically renames `<dest>.part` -> `<dest>`.
 pub async fn download_file_resumable(url: &str, dest: &Path) -> Result<u64> {
-    download_file_resumable_impl(url, dest, true).await
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    download_file_resumable_impl(url, dest, true, rx, |_, _| {}).await
+}
+
+pub async fn download_file_resumable_with_progress<F>(
+    url: &str,
+    dest: &Path,
+    cancel_rx: tokio::sync::watch::Receiver<bool>,
+    on_progress: F,
+) -> Result<u64>
+where
+    F: FnMut(u64, u64),
+{
+    #[cfg(feature = "test-local-fixtures")]
+    let enforce_ssrf = !crate::test_hooks::local_allowed();
+    #[cfg(not(feature = "test-local-fixtures"))]
+    let enforce_ssrf = true;
+    download_file_resumable_impl(url, dest, enforce_ssrf, cancel_rx, on_progress).await
 }
 
 #[cfg(test)]
 pub(crate) async fn download_file_resumable_for_test(url: &str, dest: &Path) -> Result<u64> {
-    download_file_resumable_impl(url, dest, false).await
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    download_file_resumable_impl(url, dest, false, rx, |_, _| {}).await
 }
 
-async fn download_file_resumable_impl(url: &str, dest: &Path, enforce_ssrf: bool) -> Result<u64> {
+async fn download_file_resumable_impl<F>(
+    url: &str,
+    dest: &Path,
+    enforce_ssrf: bool,
+    cancel_rx: tokio::sync::watch::Receiver<bool>,
+    mut on_progress: F,
+) -> Result<u64>
+where
+    F: FnMut(u64, u64),
+{
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -79,13 +106,29 @@ async fn download_file_resumable_impl(url: &str, dest: &Path, enforce_ssrf: bool
         tokio::fs::File::create(&part).await?
     };
 
+    let total_expected = resp
+        .content_length()
+        .map(|cl| {
+            if append {
+                existing.saturating_add(cl)
+            } else {
+                cl
+            }
+        })
+        .unwrap_or(0);
+
     while let Some(chunk) = resp.chunk().await? {
+        if *cancel_rx.borrow() {
+            file.flush().await?;
+            anyhow::bail!("Download cancelled");
+        }
         written = written.saturating_add(chunk.len() as u64);
         if written > MAX_MEDIA_BYTES {
             let _ = std::fs::remove_file(&part);
             anyhow::bail!("Download exceeds maximum size ({MAX_MEDIA_BYTES} bytes)");
         }
         file.write_all(&chunk).await?;
+        on_progress(written, total_expected);
     }
     file.flush().await?;
     drop(file);
@@ -98,7 +141,24 @@ async fn download_file_resumable_impl(url: &str, dest: &Path, enforce_ssrf: bool
 /// Downloads an HLS VOD playlist sequentially by segment into `<dest>.part` and renames atomically,
 /// enforcing SSRF checks (including DNS resolution and redirect targets) on the playlist and every segment.
 pub async fn download_hls_vod(playlist_url: &str, dest: &Path) -> Result<(usize, u64)> {
-    download_hls_vod_impl(playlist_url, dest, true).await
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    download_hls_vod_impl(playlist_url, dest, true, rx, |_, _, _| {}).await
+}
+
+pub async fn download_hls_vod_with_progress<F>(
+    playlist_url: &str,
+    dest: &Path,
+    cancel_rx: tokio::sync::watch::Receiver<bool>,
+    on_progress: F,
+) -> Result<(usize, u64)>
+where
+    F: FnMut(u64, u32, u32),
+{
+    #[cfg(feature = "test-local-fixtures")]
+    let enforce_ssrf = !crate::test_hooks::local_allowed();
+    #[cfg(not(feature = "test-local-fixtures"))]
+    let enforce_ssrf = true;
+    download_hls_vod_impl(playlist_url, dest, enforce_ssrf, cancel_rx, on_progress).await
 }
 
 #[cfg(test)]
@@ -106,14 +166,20 @@ pub(crate) async fn download_hls_vod_for_test(
     playlist_url: &str,
     dest: &Path,
 ) -> Result<(usize, u64)> {
-    download_hls_vod_impl(playlist_url, dest, false).await
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    download_hls_vod_impl(playlist_url, dest, false, rx, |_, _, _| {}).await
 }
 
-async fn download_hls_vod_impl(
+async fn download_hls_vod_impl<F>(
     playlist_url: &str,
     dest: &Path,
     enforce_ssrf: bool,
-) -> Result<(usize, u64)> {
+    cancel_rx: tokio::sync::watch::Receiver<bool>,
+    mut on_progress: F,
+) -> Result<(usize, u64)>
+where
+    F: FnMut(u64, u32, u32),
+{
     let client = if enforce_ssrf {
         build_ssrf_safe_client(60)?
     } else {
@@ -144,7 +210,12 @@ async fn download_hls_vod_impl(
     let mut file = tokio::fs::File::create(&part).await?;
     let mut total_bytes = 0u64;
 
-    for seg_url in &segments {
+    let seg_total = segments.len() as u32;
+    for (idx, seg_url) in segments.iter().enumerate() {
+        if *cancel_rx.borrow() {
+            file.flush().await?;
+            anyhow::bail!("Download cancelled");
+        }
         let mut seg_resp = if enforce_ssrf {
             send_ssrf_safe_get(&client, seg_url, None)
                 .await?
@@ -153,6 +224,10 @@ async fn download_hls_vod_impl(
             client.get(seg_url).send().await?.error_for_status()?
         };
         while let Some(chunk) = seg_resp.chunk().await? {
+            if *cancel_rx.borrow() {
+                file.flush().await?;
+                anyhow::bail!("Download cancelled");
+            }
             total_bytes = total_bytes.saturating_add(chunk.len() as u64);
             if total_bytes > MAX_MEDIA_BYTES {
                 let _ = std::fs::remove_file(&part);
@@ -160,6 +235,7 @@ async fn download_hls_vod_impl(
             }
             file.write_all(&chunk).await?;
         }
+        on_progress(total_bytes, (idx + 1) as u32, seg_total);
     }
     file.flush().await?;
     drop(file);

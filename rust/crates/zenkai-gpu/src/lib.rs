@@ -9,6 +9,29 @@ pub mod anime4k_presets;
 pub mod anime4k_runner;
 pub use anime4k_runner::{upscale_single_frame_preset, Anime4kPreset, Anime4kPresetPipeline};
 
+/// Acceptance-test-only fault injection. Compiled solely with the default-off
+/// `test-fault-injection` feature; release/production builds cannot reach it.
+#[cfg(feature = "test-fault-injection")]
+pub mod test_hooks {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static FAIL_INIT: AtomicBool = AtomicBool::new(false);
+    static FAIL_RENDER: AtomicBool = AtomicBool::new(false);
+
+    pub fn set(fail_init: bool, fail_render: bool) {
+        FAIL_INIT.store(fail_init, Ordering::SeqCst);
+        FAIL_RENDER.store(fail_render, Ordering::SeqCst);
+    }
+
+    pub(crate) fn init_fails() -> bool {
+        FAIL_INIT.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn render_fails() -> bool {
+        FAIL_RENDER.load(Ordering::SeqCst)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CnnStageProfile {
     pub adapter_name: String,
@@ -1469,6 +1492,10 @@ pub struct LiveGpuUpscaler {
 
 impl LiveGpuUpscaler {
     pub fn init_sync() -> Result<Self> {
+        #[cfg(feature = "test-fault-injection")]
+        if test_hooks::init_fails() {
+            anyhow::bail!("injected GPU shader initialization failure");
+        }
         let instance = wgpu::Instance::default();
         let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1499,6 +1526,10 @@ impl LiveGpuUpscaler {
         src_w: u32,
         src_h: u32,
     ) -> Result<(Vec<u8>, u32, u32, FrameStageTimings)> {
+        #[cfg(feature = "test-fault-injection")]
+        if test_hooks::render_fails() {
+            anyhow::bail!("injected GPU shader rendering failure");
+        }
         anyhow::ensure!(
             rgba.len() == (src_w as usize) * (src_h as usize) * 4,
             "input RGBA length mismatch"

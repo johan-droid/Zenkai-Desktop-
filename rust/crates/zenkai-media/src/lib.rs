@@ -2,6 +2,23 @@ pub mod downloader;
 pub mod mpv;
 pub mod subtitles;
 
+/// Acceptance-test-only local fixture bypass. Compiled solely with the
+/// default-off `test-local-fixtures` feature; release builds always enforce SSRF.
+#[cfg(feature = "test-local-fixtures")]
+pub mod test_hooks {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ALLOW_LOCAL: AtomicBool = AtomicBool::new(false);
+
+    pub fn allow_local(allowed: bool) {
+        ALLOW_LOCAL.store(allowed, Ordering::SeqCst);
+    }
+
+    pub(crate) fn local_allowed() -> bool {
+        ALLOW_LOCAL.load(Ordering::SeqCst)
+    }
+}
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use zenkai_core::validate_external_url;

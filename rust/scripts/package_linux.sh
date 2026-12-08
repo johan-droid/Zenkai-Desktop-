@@ -35,9 +35,12 @@ BIN="$ROOT/target/release/zenkai-ui"
 
 step ".deb package build (mirrors CI)"
 DEBROOT="$WORK/deb"
-mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications"
+mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications" "$DEBROOT/usr/share/zenkai-desktop"
 cp "$BIN" "$DEBROOT/usr/bin/zenkai-desktop"
 chmod 755 "$DEBROOT/usr/bin/zenkai-desktop"
+WEB_DIST="$ROOT/../out/renderer"
+test -f "$WEB_DIST/index.html" || { echo "FAIL: missing $WEB_DIST/index.html (run pnpm build)"; exit 1; }
+cp -r "$WEB_DIST" "$DEBROOT/usr/share/zenkai-desktop/renderer"
 cat > "$DEBROOT/DEBIAN/control" <<'EOF'
 Package: zenkai-desktop
 Version: 1.1.1
@@ -115,6 +118,7 @@ PORT="$WORK/portable/zenkai-desktop-linux-x64"
 mkdir -p "$PORT"
 cp "$BIN" "$PORT/zenkai-desktop"
 chmod 755 "$PORT/zenkai-desktop"
+cp -r "$WEB_DIST" "$PORT/renderer"
 tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
 check $? "tar.gz built"
 ( cd "$WORK" && sha256sum zenkai-desktop_1.1.1_amd64-devtrust.deb zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz > SHA256SUMS.txt )
@@ -142,9 +146,10 @@ fi
 ok "appimagetool SHA-256 matches pinned release"
 # Build the AppDir the same way the .deb payload is laid out.
 APPDIR="$WORK/AppDir"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/zenkai-desktop"
 cp "$BIN" "$APPDIR/usr/bin/zenkai-desktop"
 chmod 755 "$APPDIR/usr/bin/zenkai-desktop"
+cp -r "$WEB_DIST" "$APPDIR/usr/share/zenkai-desktop/renderer"
 cat > "$APPDIR/zenkai-desktop.desktop" <<'EOF'
 [Desktop Entry]
 Name=Zenkai Desktop

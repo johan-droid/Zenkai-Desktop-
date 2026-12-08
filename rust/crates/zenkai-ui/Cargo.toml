@@ -10,14 +10,27 @@ path = "src/lib.rs"
 
 [dependencies]
 anyhow.workspace = true
-iced = { version = "0.13", features = ["tokio", "image"] }
+serde.workspace = true
 serde_json.workspace = true
+tao = "0.38"
 tokio.workspace = true
 tracing.workspace = true
+url.workspace = true
+wry = "0.58"
+# Platform-independent internal crates: imported unconditionally by bridge/webview/main.
 zenkai-api = { path = "../zenkai-api" }
 zenkai-core = { path = "../zenkai-core" }
 zenkai-gpu = { path = "../zenkai-gpu" }
 zenkai-media = { path = "../zenkai-media" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cairo-rs = { version = "0.22", features = ["png"] }
+webkit2gtk = "3.1"
+
+# Default-off acceptance-test hooks. Production packaging never enables these.
+[features]
+test-fault-injection = ["zenkai-gpu/test-fault-injection"]
+test-local-fixtures = ["zenkai-api/test-local-fixtures", "zenkai-media/test-local-fixtures", "zenkai-core/test-local-fixtures"]
 
 [dev-dependencies]
 base64.workspace = true

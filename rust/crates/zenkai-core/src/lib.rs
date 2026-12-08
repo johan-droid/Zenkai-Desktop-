@@ -1,11 +1,15 @@
 pub mod chromium;
+pub mod discord_rpc;
 pub mod keyring_store;
 pub mod leveldb;
 pub mod migration;
+pub mod os_hooks;
 pub mod platform;
 pub mod security;
 pub mod storage;
 pub mod updater;
+#[cfg(feature = "test-local-fixtures")]
+pub use security::test_hooks;
 
 pub use security::{
     assert_safe_url, build_ssrf_safe_client, is_private_ip, read_response_bytes_bounded,
@@ -14,7 +18,8 @@ pub use security::{
     MAX_UPDATE_BYTES,
 };
 pub use storage::{
-    AppSettings, AscensionState, DownloadRecord, MangaProgress, NovelProgress, PlaybackProgress,
+    AppSettings, AscensionState, DownloadRecord, InstalledExtensionRecord, MangaProgress,
+    MediaMetadataCache, MovieProgress, NovelProgress, OfflineChapterRecord, PlaybackProgress,
     Storage, WatchlistItem, WindowState,
 };
 
@@ -100,7 +105,7 @@ mod tests {
         .unwrap();
 
         let storage = Storage::open_in_memory().unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 6);
+        assert_eq!(storage.schema_version().unwrap(), 7);
         let rep = import_electron_userdata(&tmp, &storage).unwrap();
         assert!(rep.settings_migrated);
         assert!(rep.window_state_migrated);
@@ -193,7 +198,7 @@ mod tests {
             "corrupt SQLite file must trigger recovery backup"
         );
         assert!(db.with_extension("db.corrupt.bak").exists());
-        assert_eq!(storage.schema_version().unwrap(), 6);
+        assert_eq!(storage.schema_version().unwrap(), 7);
 
         let st0 = storage.load_ascension().unwrap();
         assert_eq!(st0.xp, 0);
@@ -382,7 +387,7 @@ mod tests {
     #[test]
     fn schema_v5_novel_recent_progress_and_legacy_settings_compat() {
         let storage = Storage::open_in_memory().unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 6);
+        assert_eq!(storage.schema_version().unwrap(), 7);
 
         // Legacy v4 settings JSON (missing new fields) must deserialize cleanly with defaults
         let legacy: AppSettings = serde_json::from_str(

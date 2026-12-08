@@ -3,6 +3,10 @@ name = "zenkai-gpu"
 version.workspace = true
 edition.workspace = true
 
+# Default-off, test-only GPU fault injection. Never enabled by release builds.
+[features]
+test-fault-injection = []
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true

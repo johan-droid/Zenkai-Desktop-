@@ -55,7 +55,7 @@ fn migrates_v1_v2_v3_v4_and_fresh_to_v5_preserving_all_records_idempotently() {
     {
         let (st, rec) = Storage::open_file_with_recovery(&fresh_db).unwrap();
         assert!(!rec);
-        assert_eq!(st.schema_version().unwrap(), 6);
+        assert_eq!(st.schema_version().unwrap(), 7);
     }
 
     // 2. Test v1 -> v5, v2 -> v5, v3 -> v5, v4 -> v5
@@ -78,7 +78,7 @@ fn migrates_v1_v2_v3_v4_and_fresh_to_v5_preserving_all_records_idempotently() {
                 !rec,
                 "v{ver} must migrate cleanly without corrupt quarantine"
             );
-            assert_eq!(st.schema_version().unwrap(), 6);
+            assert_eq!(st.schema_version().unwrap(), 7);
             assert!(
                 p.with_extension(format!("db.pre-v5-from-v{ver}.bak"))
                     .exists(),
@@ -135,7 +135,7 @@ fn migrates_v1_v2_v3_v4_and_fresh_to_v5_preserving_all_records_idempotently() {
         for _ in 0..2 {
             let (st_again, rec_again) = Storage::open_file_with_recovery(&p).unwrap();
             assert!(!rec_again);
-            assert_eq!(st_again.schema_version().unwrap(), 6);
+            assert_eq!(st_again.schema_version().unwrap(), 7);
             assert_eq!(
                 st_again.load_progress(21, 7).unwrap().unwrap().position_sec,
                 320.5
@@ -162,8 +162,91 @@ fn migrates_v1_v2_v3_v4_and_fresh_to_v5_preserving_all_records_idempotently() {
     }
     let (st_rec, rec_flag) = Storage::open_file_with_recovery(&inter_db).unwrap();
     assert!(!rec_flag);
-    assert_eq!(st_rec.schema_version().unwrap(), 6);
+    assert_eq!(st_rec.schema_version().unwrap(), 7);
     assert_eq!(st_rec.load_ascension().unwrap().xp, 950);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn migrates_existing_v6_and_interrupted_v7_preserving_offline_chapters_and_identifiers() {
+    let tmp = std::env::temp_dir().join("zenkai_v6_to_v7_audit");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    let v6_db = tmp.join("v6.db");
+    {
+        let conn = Connection::open(&v6_db).unwrap();
+        seed_v4(&conn);
+        conn.execute_batch(
+            "CREATE TABLE novel_progress (doc_id TEXT PRIMARY KEY, title TEXT NOT NULL, chapter_idx INTEGER NOT NULL DEFAULT 0, scroll_pct REAL NOT NULL DEFAULT 0.0, bookmarked INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+             INSERT INTO novel_progress VALUES ('/tmp/n.md', 'Test Novel', 2, 0.25, 1, 1700000040);
+             INSERT INTO schema_migrations VALUES (5, 1700000040);
+             CREATE TABLE offline_chapters (id TEXT PRIMARY KEY, kind TEXT NOT NULL, media_id TEXT NOT NULL, unit INTEGER NOT NULL, title TEXT NOT NULL, pages_json TEXT, content TEXT, cached_at INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO offline_chapters VALUES ('manga:weebcentral:ch1', 'manga', 'csm', 1, 'Ch 1', '[\"https://cdn.example.com/1.jpg\"]', NULL, 1700000050, 32);
+             CREATE TABLE user_identifiers (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+             INSERT INTO user_identifiers VALUES ('supabase_user_id', 'uid-42', 1700000050);
+             INSERT INTO schema_migrations VALUES (6, 1700000050);",
+        )
+        .unwrap();
+    }
+
+    let (st, rec) = Storage::open_file_with_recovery(&v6_db).unwrap();
+    assert!(!rec);
+    assert_eq!(st.schema_version().unwrap(), 7);
+    assert_eq!(
+        st.load_user_identifier("supabase_user_id")
+            .unwrap()
+            .as_deref(),
+        Some("uid-42")
+    );
+    let ch = st
+        .load_offline_chapter("manga:weebcentral:ch1")
+        .unwrap()
+        .expect("v6 offline chapter must survive v7 upgrade");
+    assert_eq!(ch.title, "Ch 1");
+    assert_eq!(
+        st.load_progress(21, 7).unwrap().unwrap().position_sec,
+        320.5
+    );
+
+    // Interrupted v7: movie_progress created before version 7 marker recorded
+    let inter_v7 = tmp.join("interrupted_v7.db");
+    {
+        let conn = Connection::open(&inter_v7).unwrap();
+        seed_v4(&conn);
+        conn.execute_batch(
+            "CREATE TABLE novel_progress (doc_id TEXT PRIMARY KEY, title TEXT NOT NULL, chapter_idx INTEGER NOT NULL DEFAULT 0, scroll_pct REAL NOT NULL DEFAULT 0.0, bookmarked INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+             INSERT INTO schema_migrations VALUES (5, 1700000040);
+             CREATE TABLE offline_chapters (id TEXT PRIMARY KEY, kind TEXT NOT NULL, media_id TEXT NOT NULL, unit INTEGER NOT NULL, title TEXT NOT NULL, pages_json TEXT, content TEXT, cached_at INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE user_identifiers (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+             INSERT INTO schema_migrations VALUES (6, 1700000050);
+             CREATE TABLE movie_progress (tmdb_id INTEGER NOT NULL, media_type TEXT NOT NULL, season INTEGER NOT NULL DEFAULT 0, episode INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', poster_url TEXT, position_sec REAL NOT NULL, duration_sec REAL NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (tmdb_id, media_type, season, episode));",
+        )
+        .unwrap();
+    }
+    let (st_i7, rec_i7) = Storage::open_file_with_recovery(&inter_v7).unwrap();
+    assert!(!rec_i7);
+    assert_eq!(st_i7.schema_version().unwrap(), 7);
+    assert!(st_i7.quick_check().unwrap());
+
+    // Extensions table is available and preserves records across reopen
+    let ext = zenkai_core::InstalledExtensionRecord {
+        id: "com.linvo.cinemeta".into(),
+        name: "Cinemeta".into(),
+        version: "3.0.13".into(),
+        manifest_url: "https://v3-cinemeta.strem.io/manifest.json".into(),
+        description: "Official catalog".into(),
+        types_json: "[\"movie\"]".into(),
+        catalogs_json: "[]".into(),
+        enabled: true,
+        installed_at: 1700000100,
+    };
+    st_i7.upsert_extension(&ext).unwrap();
+    drop(st_i7);
+    let (st_i7_reopen, rec2) = Storage::open_file_with_recovery(&inter_v7).unwrap();
+    assert!(!rec2);
+    assert_eq!(st_i7_reopen.list_extensions().unwrap().len(), 1);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

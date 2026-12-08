@@ -1,0 +1,2263 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use zenkai_api::{
+    browse_movies, browse_stremio_catalog, check_github_latest_release, clear_tmdb_credentials,
+    fetch_community_posts_paged, fetch_leaderboard, fetch_manga_chapters_source,
+    fetch_manga_home_source, fetch_manga_pages_source, fetch_movie_details, fetch_movies_home,
+    fetch_novel_chapter_content_source, fetch_novel_chapters_source, fetch_novel_detail_source,
+    fetch_novel_home_source, fetch_opensubtitles, fetch_stremio_manifest, fetch_stremio_meta,
+    fetch_stremio_streams, fetch_tv_season_episodes, forward_zenkai_api_json, has_tmdb_credentials,
+    resolve_anime_stream, search_manga_source, search_movies_tmdb, search_novels_source,
+    set_tmdb_credentials,
+};
+use zenkai_core::{
+    discord_rpc::{clear_presence, emit_presence},
+    keyring_store, os_hooks, validate_external_url, DownloadRecord, Storage,
+};
+use zenkai_gpu::{probe_gpu, Anime4kPreset, LiveGpuUpscaler, UpscaleKind};
+use zenkai_media::downloader::{
+    download_file_resumable_with_progress, download_hls_vod_with_progress,
+};
+use zenkai_media::mpv::MpvEngine;
+use zenkai_media::MediaEngine;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BridgeRequest {
+    pub id: u64,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BridgeResponse {
+    pub id: u64,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl BridgeResponse {
+    pub fn ok(id: u64, result: Value) -> Self {
+        Self {
+            id,
+            ok: true,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    pub fn err(id: u64, msg: impl Into<String>) -> Self {
+        Self {
+            id,
+            ok: false,
+            result: None,
+            error: Some(msg.into()),
+        }
+    }
+}
+
+pub struct BridgeState {
+    pub storage: Mutex<Storage>,
+    pub mpv: Mutex<Option<MpvEngine>>,
+    pub pending_seek_after_load: Mutex<Option<f64>>,
+    pub upscaler: Mutex<Option<LiveGpuUpscaler>>,
+    pub download_cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    pub is_playing: Mutex<bool>,
+    pub data_dir: PathBuf,
+}
+
+impl BridgeState {
+    pub fn new() -> anyhow::Result<Arc<Self>> {
+        let db_path = Storage::default_db_path();
+        let data_dir = db_path
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let storage = Storage::open_file(&db_path)?;
+
+        // Hydrate TMDB credentials from OS keyring into zenkai-api runtime store (never sent to JS).
+        let k = keyring_store::load_secret("tmdb_api_key").ok().flatten();
+        let b = keyring_store::load_secret("tmdb_bearer_token")
+            .ok()
+            .flatten();
+        if k.is_some() || b.is_some() {
+            set_tmdb_credentials(k.as_deref(), b.as_deref());
+        }
+
+        Ok(Arc::new(Self {
+            storage: Mutex::new(storage),
+            mpv: Mutex::new(None),
+            pending_seek_after_load: Mutex::new(None),
+            upscaler: Mutex::new(None),
+            download_cancels: Mutex::new(HashMap::new()),
+            is_playing: Mutex::new(false),
+            data_dir,
+        }))
+    }
+
+    #[cfg(test)]
+    pub fn new_in_memory() -> anyhow::Result<Arc<Self>> {
+        let storage = Storage::open_in_memory()?;
+        Ok(Arc::new(Self {
+            storage: Mutex::new(storage),
+            mpv: Mutex::new(None),
+            pending_seek_after_load: Mutex::new(None),
+            upscaler: Mutex::new(None),
+            download_cancels: Mutex::new(HashMap::new()),
+            is_playing: Mutex::new(false),
+            data_dir: std::env::temp_dir().join("zenkai_bridge_test"),
+        }))
+    }
+
+    pub fn pause_active_mpv(&self) {
+        if let Ok(mut guard) = self.mpv.lock() {
+            if let Some(mpv) = guard.as_mut() {
+                let _ = mpv.pause();
+            }
+        }
+        if let Ok(mut p) = self.is_playing.lock() {
+            *p = false;
+        }
+    }
+
+    /// Polls libmpv events and returns live player state when MpvEngine is active.
+    pub fn snapshot_player_state(&self) -> Option<Value> {
+        let mut guard = self.mpv.lock().ok()?;
+        let mpv = guard.as_mut()?;
+        mpv.poll_events(0.01);
+        let loaded = mpv.is_file_loaded();
+        if loaded {
+            if let Ok(mut pending) = self.pending_seek_after_load.lock() {
+                if let Some(seek_pos) = pending.take() {
+                    let _ = mpv.seek_seconds(seek_pos);
+                    mpv.poll_events(0.02);
+                }
+            }
+        }
+        let paused = mpv.get_prop("pause").as_deref() == Some("yes");
+        let ended = mpv.get_prop("eof-reached").as_deref() == Some("yes");
+        let hwdec = mpv.hwdec_current();
+        if let Ok(mut p) = self.is_playing.lock() {
+            *p = loaded && !paused && !ended;
+        }
+        Some(json!({
+            "loaded": loaded,
+            "paused": paused,
+            "ended": ended,
+            "position": mpv.time_pos().unwrap_or(0.0),
+            "duration": mpv.duration().unwrap_or(0.0),
+            "buffering": mpv.is_buffering(),
+            "hwdec": hwdec,
+            "audioTracks": mpv.audio_tracks(),
+            "subtitleTracks": mpv.subtitle_tracks(),
+            "videoTracks": mpv.video_tracks(),
+        }))
+    }
+}
+
+fn fs_free_bytes(dir: &PathBuf) -> u64 {
+    #[cfg(unix)]
+    {
+        if let Ok(out) = std::process::Command::new("df")
+            .arg("-B1")
+            .arg("--output=avail")
+            .arg(dir)
+            .output()
+        {
+            if out.status.success() {
+                if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().nth(1) {
+                    if let Ok(n) = line.trim().parse::<u64>() {
+                        return n;
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_download_task(
+    state: Arc<BridgeState>,
+    dl_id: String,
+    name: String,
+    aid: u64,
+    ep: u32,
+    audio: String,
+    server: String,
+    dl_dir: PathBuf,
+) {
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    state
+        .download_cancels
+        .lock()
+        .unwrap()
+        .insert(dl_id.clone(), cancel_tx);
+
+    tokio::spawn(async move {
+        let dir_res = std::fs::create_dir_all(&dl_dir);
+        let res: anyhow::Result<u64> = match dir_res {
+            Err(e) => Err(anyhow::anyhow!("Cannot create download directory: {e}")),
+            Ok(()) => {
+                let safe_name: String = name
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let out_path = dl_dir.join(format!("{safe_name}_ep{ep}.mp4"));
+                async {
+                    let stream =
+                        resolve_anime_stream(aid, ep, &server, &audio, &name, None).await?;
+                    let target = stream
+                        .raw_stream_url
+                        .as_deref()
+                        .unwrap_or(&stream.stream_url);
+                    let st_prog = Arc::clone(&state);
+                    let id_prog = dl_id.clone();
+                    if target.contains(".m3u8") {
+                        let (_segs, bytes) = download_hls_vod_with_progress(
+                            target,
+                            &out_path,
+                            cancel_rx,
+                            |b, sd, stot| {
+                                if let Ok(st) = st_prog.storage.lock() {
+                                    if let Ok(list) = st.list_downloads() {
+                                        if let Some(mut rec) =
+                                            list.into_iter().find(|d| d.id == id_prog)
+                                        {
+                                            rec.bytes = b;
+                                            rec.segments_done = sd;
+                                            rec.segments_total = stot;
+                                            let _ = st.upsert_download(&rec);
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        .await?;
+                        Ok::<u64, anyhow::Error>(bytes)
+                    } else {
+                        download_file_resumable_with_progress(
+                            target,
+                            &out_path,
+                            cancel_rx,
+                            |b, tot| {
+                                if let Ok(st) = st_prog.storage.lock() {
+                                    if let Ok(list) = st.list_downloads() {
+                                        if let Some(mut rec) =
+                                            list.into_iter().find(|d| d.id == id_prog)
+                                        {
+                                            rec.bytes = b;
+                                            rec.total = tot;
+                                            let _ = st.upsert_download(&rec);
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        .await
+                    }
+                }
+                .await
+            }
+        };
+
+        state.download_cancels.lock().unwrap().remove(&dl_id);
+        let st = state.storage.lock().unwrap();
+        let list = st.list_downloads().unwrap_or_default();
+        if let Some(mut rec) = list.into_iter().find(|d| d.id == dl_id) {
+            match res {
+                Ok(bytes) => {
+                    rec.status = "done".into();
+                    rec.bytes = bytes;
+                    rec.total = bytes;
+                    let safe_name: String = name
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    rec.output_path = Some(
+                        dl_dir
+                            .join(format!("{safe_name}_ep{ep}.mp4"))
+                            .to_string_lossy()
+                            .to_string(),
+                    );
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    if msg.contains("cancelled") {
+                        rec.status = "paused".into();
+                    } else {
+                        rec.status = "error".into();
+                        rec.error = Some(msg);
+                    }
+                }
+            }
+            let _ = st.upsert_download(&rec);
+        }
+    });
+}
+
+fn open_with_os_launcher(target: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(target);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(target);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", target]);
+        c
+    };
+    cmd.spawn()?;
+    Ok(())
+}
+
+fn ensure_mpv(guard: &mut Option<MpvEngine>, hw_decode: bool) -> anyhow::Result<&mut MpvEngine> {
+    if guard.is_none() {
+        *guard = Some(MpvEngine::open(hw_decode)?);
+    }
+    Ok(guard.as_mut().expect("mpv initialized"))
+}
+
+pub async fn dispatch_bridge(state: Arc<BridgeState>, req: BridgeRequest) -> BridgeResponse {
+    let id = req.id;
+    match dispatch_inner(state, req).await {
+        Ok(val) => BridgeResponse::ok(id, val),
+        Err(e) => BridgeResponse::err(id, e.to_string()),
+    }
+}
+
+async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::Result<Value> {
+    let p = &req.params;
+    match req.method.as_str() {
+        "app:version" => Ok(json!(option_env!("ZENKAI_BUILD_VERSION")
+            .filter(|v| !v.is_empty())
+            .unwrap_or("1.1.1"))),
+        "debug:log" => {
+            if let Some(msg) = p.get("msg").and_then(|v| v.as_str()) {
+                tracing::warn!("[webview] {msg}");
+            }
+            Ok(Value::Null)
+        }
+        "settings:get" => {
+            let st = state.storage.lock().unwrap();
+            let s = st.load_settings()?;
+            let dl_dir = if s.download_dir.trim().is_empty() {
+                state
+                    .data_dir
+                    .join("downloads")
+                    .to_string_lossy()
+                    .to_string()
+            } else {
+                s.download_dir.clone()
+            };
+            Ok(json!({
+                "pauseOnClose": true,
+                "hwDecode": s.hw_decode,
+                "aiUpscale": s.ai_upscale,
+                "gpuPreference": s.gpu_preference,
+                "subtitleDelay": 0.0,
+                "downloadDir": dl_dir,
+                "rpcEnabled": true,
+                "theme": "dark",
+                "autoNextEpisode": s.auto_next_episode,
+                "accentPreset": s.accent_preset,
+                "channel": s.channel,
+                "animeOnlyMode": s.anime_only_mode,
+                "installationId": "zenkai-rust-client",
+                "updateServerUrl": "https://update.zenkai.cfd",
+                "tmdbConfigured": has_tmdb_credentials(),
+            }))
+        }
+        "settings:set" => {
+            let st = state.storage.lock().unwrap();
+            let mut s = st.load_settings()?;
+            if let Some(v) = p.get("hwDecode").and_then(|v| v.as_bool()) {
+                s.hw_decode = v;
+            }
+            if let Some(v) = p.get("aiUpscale").and_then(|v| v.as_bool()) {
+                s.ai_upscale = v;
+            }
+            if let Some(v) = p.get("gpuPreference").and_then(|v| v.as_str()) {
+                if matches!(v, "auto" | "high-performance" | "power-saving") {
+                    s.gpu_preference = v.to_string();
+                }
+            }
+            if let Some(v) = p.get("downloadDir").and_then(|v| v.as_str()) {
+                s.download_dir = v.to_string();
+            }
+            if let Some(v) = p.get("autoNextEpisode").and_then(|v| v.as_bool()) {
+                s.auto_next_episode = v;
+            }
+            if let Some(v) = p.get("accentPreset").and_then(|v| v.as_str()) {
+                s.accent_preset = v.to_string();
+            }
+            if let Some(v) = p.get("channel").and_then(|v| v.as_str()) {
+                if matches!(v, "stable" | "beta" | "internal") {
+                    s.channel = v.to_string();
+                }
+            }
+            if let Some(v) = p.get("animeOnlyMode").and_then(|v| v.as_bool()) {
+                s.anime_only_mode = v;
+            }
+            st.save_settings(&s)?;
+            let dl_dir = if s.download_dir.trim().is_empty() {
+                state
+                    .data_dir
+                    .join("downloads")
+                    .to_string_lossy()
+                    .to_string()
+            } else {
+                s.download_dir.clone()
+            };
+            Ok(json!({
+                "pauseOnClose": true,
+                "hwDecode": s.hw_decode,
+                "aiUpscale": s.ai_upscale,
+                "gpuPreference": s.gpu_preference,
+                "subtitleDelay": 0.0,
+                "downloadDir": dl_dir,
+                "rpcEnabled": true,
+                "theme": "dark",
+                "autoNextEpisode": s.auto_next_episode,
+                "accentPreset": s.accent_preset,
+                "channel": s.channel,
+                "animeOnlyMode": s.anime_only_mode,
+                "installationId": "zenkai-rust-client",
+                "updateServerUrl": "https://update.zenkai.cfd",
+                "tmdbConfigured": has_tmdb_credentials(),
+            }))
+        }
+        "settings:pickDownloadDir" => {
+            let picked = os_hooks::pick_folder_native().await;
+            match picked {
+                Some(path) => Ok(json!({ "canceled": false, "path": path })),
+                None => Ok(json!({ "canceled": true })),
+            }
+        }
+        "downloads:list" => {
+            let st = state.storage.lock().unwrap();
+            let list = st.list_downloads()?;
+            Ok(serde_json::to_value(list)?)
+        }
+        "downloads:storage" => {
+            let dl_dir = {
+                let st = state.storage.lock().unwrap();
+                let s = st.load_settings()?;
+                if s.download_dir.trim().is_empty() {
+                    state.data_dir.join("downloads")
+                } else {
+                    PathBuf::from(s.download_dir)
+                }
+            };
+            let _ = std::fs::create_dir_all(&dl_dir);
+            let mut used = 0u64;
+            if let Ok(rd) = std::fs::read_dir(&dl_dir) {
+                for entry in rd.flatten() {
+                    if let Ok(meta) = entry.metadata() {
+                        if meta.is_file() {
+                            used = used.saturating_add(meta.len());
+                        }
+                    }
+                }
+            }
+            let free_bytes = fs_free_bytes(&dl_dir);
+            Ok(json!({ "usedBytes": used, "freeBytes": free_bytes }))
+        }
+        "downloads:remove" => {
+            let dl_id = p
+                .get("id")
+                .or(p.as_str().map(|_| p))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if let Some(tx) = state.download_cancels.lock().unwrap().remove(&dl_id) {
+                let _ = tx.send(true);
+            }
+            let st = state.storage.lock().unwrap();
+            st.remove_download(&dl_id)?;
+            Ok(Value::Null)
+        }
+        "downloads:pause" | "downloads:resume" | "downloads:retry" => {
+            let dl_id = p
+                .get("id")
+                .or(p.as_str().map(|_| p))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if req.method == "downloads:pause" {
+                if let Some(tx) = state.download_cancels.lock().unwrap().remove(&dl_id) {
+                    let _ = tx.send(true);
+                }
+                let st = state.storage.lock().unwrap();
+                let list = st.list_downloads()?;
+                if let Some(mut item) = list.into_iter().find(|d| d.id == dl_id) {
+                    item.status = "paused".to_string();
+                    st.upsert_download(&item)?;
+                }
+                return Ok(Value::Null);
+            }
+            let (rec_opt, dl_dir) = {
+                let st = state.storage.lock().unwrap();
+                let s = st.load_settings()?;
+                let base_dir = if s.download_dir.trim().is_empty() {
+                    state.data_dir.join("downloads")
+                } else {
+                    PathBuf::from(&s.download_dir)
+                };
+                let list = st.list_downloads()?;
+                (list.into_iter().find(|d| d.id == dl_id), base_dir)
+            };
+            if let Some(mut item) = rec_opt {
+                if state.download_cancels.lock().unwrap().contains_key(&dl_id) {
+                    anyhow::bail!("Download already active");
+                }
+                item.status = "active".to_string();
+                item.error = None;
+                state.storage.lock().unwrap().upsert_download(&item)?;
+                if let Some(aid) = item.anilist_id.filter(|&a| a > 0) {
+                    spawn_download_task(
+                        Arc::clone(&state),
+                        dl_id,
+                        item.name,
+                        aid,
+                        item.episode.unwrap_or(1),
+                        item.audio.unwrap_or_else(|| "sub".into()),
+                        item.server.unwrap_or_else(|| "megaplay".into()),
+                        dl_dir,
+                    );
+                }
+            }
+            Ok(Value::Null)
+        }
+        "downloads:start" => {
+            let dl_id = p
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("dl")
+                .to_string();
+            if state.download_cancels.lock().unwrap().contains_key(&dl_id) {
+                anyhow::bail!("Download already in progress: {dl_id}");
+            }
+            let name = p
+                .get("name")
+                .or_else(|| p.get("title"))
+                .and_then(|v| v.as_str())
+                .unwrap_or(&dl_id)
+                .to_string();
+            let aid = p.get("anilistId").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ep = p.get("episode").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+            let audio = p
+                .get("audio")
+                .and_then(|v| v.as_str())
+                .unwrap_or("sub")
+                .to_string();
+            let server = p
+                .get("server")
+                .and_then(|v| v.as_str())
+                .unwrap_or("megaplay")
+                .to_string();
+
+            let dl_dir = {
+                let st = state.storage.lock().unwrap();
+                let existing = st.list_downloads()?;
+                if existing
+                    .iter()
+                    .any(|d| d.id == dl_id && (d.status == "active" || d.status == "queued"))
+                {
+                    anyhow::bail!("Duplicate download task prevented: {dl_id}");
+                }
+                let s = st.load_settings()?;
+                let base_dir = if s.download_dir.trim().is_empty() {
+                    state.data_dir.join("downloads")
+                } else {
+                    PathBuf::from(&s.download_dir)
+                };
+                let rec = DownloadRecord {
+                    id: dl_id.clone(),
+                    name: name.clone(),
+                    status: "active".to_string(),
+                    bytes: 0,
+                    total: 0,
+                    source_url: None,
+                    anilist_id: Some(aid),
+                    episode: Some(ep),
+                    audio: Some(audio.clone()),
+                    server: Some(server.clone()),
+                    segments_total: 0,
+                    segments_done: 0,
+                    output_path: None,
+                    error: None,
+                };
+                st.upsert_download(&rec)?;
+                base_dir
+            };
+
+            if aid > 0 {
+                spawn_download_task(
+                    Arc::clone(&state),
+                    dl_id,
+                    name,
+                    aid,
+                    ep,
+                    audio,
+                    server,
+                    dl_dir,
+                );
+            }
+            Ok(Value::Null)
+        }
+        "downloads:resolve" => {
+            let aid = p.get("anilistId").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ep = p.get("episode").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+            let audio = p.get("audio").and_then(|v| v.as_str()).unwrap_or("sub");
+            let server = p
+                .get("server")
+                .and_then(|v| v.as_str())
+                .unwrap_or("megaplay");
+            let title = p.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            match resolve_anime_stream(aid, ep, server, audio, title, None).await {
+                Ok(r) => Ok(json!({
+                    "playable": true,
+                    "streamUrl": r.stream_url,
+                    "rawUrl": r.raw_stream_url,
+                    "subtitles": r.subtitles,
+                    "referer": r.referer,
+                })),
+                Err(e) => Ok(json!({
+                    "playable": false,
+                    "reason": e.to_string(),
+                })),
+            }
+        }
+        "rpc:set" => {
+            let title = p
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Zenkai Desktop");
+            let details = p.get("details").and_then(|v| v.as_str());
+            emit_presence(true, title, details);
+            Ok(Value::Null)
+        }
+        "rpc:clear" => {
+            clear_presence(true);
+            Ok(Value::Null)
+        }
+        "app:checkUpdate" => {
+            let channel = {
+                let st = state.storage.lock().unwrap();
+                st.load_settings()
+                    .map(|s| s.channel)
+                    .unwrap_or_else(|_| "stable".into())
+            };
+            let current = env!("CARGO_PKG_VERSION");
+            match check_github_latest_release(current).await {
+                Ok(info) => Ok(json!({
+                    "updateAvailable": info.update_available,
+                    "version": info.available_version,
+                    "channel": channel,
+                    "notes": info.notes,
+                    "releaseUrl": info.release_url,
+                })),
+                Err(e) => Ok(json!({
+                    "updateAvailable": false,
+                    "reason": e.to_string(),
+                })),
+            }
+        }
+        "app:updateDiagnostics" => {
+            let channel = {
+                let st = state.storage.lock().unwrap();
+                st.load_settings()
+                    .map(|s| s.channel)
+                    .unwrap_or_else(|_| "stable".into())
+            };
+            Ok(json!({
+                "currentVersion": env!("CARGO_PKG_VERSION"),
+                "channel": channel,
+                "updateAvailable": false,
+                "downloadState": "idle",
+                "verificationState": "none",
+                "installationState": "ready",
+            }))
+        }
+        "app:openFile" => {
+            let path = p
+                .as_str()
+                .or_else(|| p.get("path").and_then(|v| v.as_str()))
+                .ok_or_else(|| anyhow::anyhow!("missing file path"))?;
+            let pb = PathBuf::from(path);
+            let canonical = std::fs::canonicalize(&pb)?;
+            let allowed_root =
+                std::fs::canonicalize(&state.data_dir).unwrap_or_else(|_| state.data_dir.clone());
+            let dl_root = {
+                let st = state.storage.lock().unwrap();
+                st.load_settings()
+                    .ok()
+                    .map(|s| s.download_dir)
+                    .filter(|d| !d.trim().is_empty())
+                    .and_then(|d| std::fs::canonicalize(d).ok())
+            };
+            let in_allowed = canonical.starts_with(&allowed_root)
+                || dl_root.as_ref().is_some_and(|r| canonical.starts_with(r));
+            if !in_allowed {
+                anyhow::bail!("path outside allowed Zenkai directories");
+            }
+            open_with_os_launcher(canonical.to_string_lossy().as_ref())?;
+            Ok(Value::Null)
+        }
+        "system:openExternal" => {
+            let target = p
+                .as_str()
+                .or_else(|| p.get("url").and_then(|v| v.as_str()))
+                .ok_or_else(|| anyhow::anyhow!("missing external url"))?;
+            validate_external_url(target)?;
+            open_with_os_launcher(target)?;
+            Ok(Value::Null)
+        }
+        "gpu:getDiagnostics" => {
+            let adapters = probe_gpu().await.unwrap_or_default();
+            let (hw, pref) = {
+                let st = state.storage.lock().unwrap();
+                st.load_settings()
+                    .map(|s| (s.hw_decode, s.gpu_preference))
+                    .unwrap_or((true, "auto".into()))
+            };
+            let devices: Vec<Value> = adapters
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let v = match a.vendor {
+                        0x10de => "nvidia",
+                        0x1002 => "amd",
+                        0x8086 => "intel",
+                        0x106b => "apple",
+                        _ => "unknown",
+                    };
+                    let dt = match a.device_type.to_lowercase().as_str() {
+                        s if s.contains("discrete") => "dedicated",
+                        s if s.contains("integrated") => "integrated",
+                        s if s.contains("virtual") || s.contains("cpu") => "virtual",
+                        _ => "unknown",
+                    };
+                    json!({
+                        "id": format!("gpu-{i}"),
+                        "vendor": v,
+                        "model": a.name,
+                        "deviceId": format!("0x{:04x}", a.device),
+                        "type": dt,
+                        "isPrimary": i == 0,
+                    })
+                })
+                .collect();
+            let primary = devices.first().cloned();
+            let backend = adapters
+                .first()
+                .map(|a| match a.backend.to_lowercase().as_str() {
+                    s if s.contains("vulkan") => "vulkan",
+                    s if s.contains("dx12") || s.contains("d3d12") => "d3d12",
+                    s if s.contains("metal") => "metal",
+                    s if s.contains("gl") => "opengl",
+                    _ => "software",
+                })
+                .unwrap_or("software");
+            let webgpu_state = if adapters.iter().any(|a| a.wgsl_compiled) {
+                "ACTIVE"
+            } else if !adapters.is_empty() {
+                "AVAILABLE"
+            } else {
+                "FALLBACK"
+            };
+            let details: Vec<String> = adapters
+                .iter()
+                .map(|a| format!("{} ({}, wgsl={})", a.name, a.backend, a.wgsl_compiled))
+                .collect();
+            Ok(json!({
+                "timestamp": std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0),
+                "platform": match std::env::consts::OS {
+                    "windows" => "win32",
+                    "macos" => "darwin",
+                    _ => "linux",
+                },
+                "gpuPreference": pref,
+                "devices": devices,
+                "primaryDevice": primary,
+                "webGpuStatus": webgpu_state,
+                "videoDecodeStatus": if hw { "AVAILABLE" } else { "FALLBACK" },
+                "activeDecoder": if hw { "vaapi/auto" } else { "software" },
+                "backend": backend,
+                "details": details,
+            }))
+        }
+        "tmdb:status" => Ok(json!({ "configured": has_tmdb_credentials() })),
+        "tmdb:setCredentials" => {
+            let val = p
+                .get("credential")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("empty TMDB credential"))?;
+            let is_bearer = val.contains('.') || val.len() > 40;
+            if is_bearer {
+                let _ = keyring_store::delete_secret("tmdb_api_key");
+                let _ = keyring_store::store_secret("tmdb_bearer_token", val);
+                set_tmdb_credentials(None, Some(val));
+            } else {
+                let _ = keyring_store::delete_secret("tmdb_bearer_token");
+                let _ = keyring_store::store_secret("tmdb_api_key", val);
+                set_tmdb_credentials(Some(val), None);
+            }
+            Ok(json!({ "configured": has_tmdb_credentials() }))
+        }
+        "tmdb:clearCredentials" => {
+            let _ = keyring_store::delete_secret("tmdb_api_key");
+            let _ = keyring_store::delete_secret("tmdb_bearer_token");
+            clear_tmdb_credentials();
+            Ok(json!({ "configured": has_tmdb_credentials() }))
+        }
+        "player:load" => {
+            let url = p
+                .get("url")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("missing stream url"))?;
+            let referer = p.get("referer").and_then(|v| v.as_str());
+            let preserve_pos = p
+                .get("preservePosition")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let explicit_start = p.get("startPosition").and_then(|v| v.as_f64());
+            let hw = {
+                let st = state.storage.lock().unwrap();
+                st.load_settings().map(|s| s.hw_decode).unwrap_or(true)
+            };
+            let mut guard = state.mpv.lock().unwrap();
+            let mpv = ensure_mpv(&mut guard, hw)?;
+            let seek_target = explicit_start.or_else(|| {
+                if preserve_pos {
+                    mpv.time_pos().filter(|&pos| pos > 0.5)
+                } else {
+                    None
+                }
+            });
+            *state.pending_seek_after_load.lock().unwrap() = seek_target;
+            mpv.set_stream_referer(referer)?;
+            mpv.load(url)?;
+            Ok(json!({ "loaded": true, "pendingSeek": seek_target }))
+        }
+        "player:play" => {
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                mpv.play()?;
+            }
+            if let Ok(mut guard) = state.is_playing.lock() {
+                *guard = true;
+            }
+            Ok(Value::Null)
+        }
+        "player:pause" => {
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                mpv.pause()?;
+            }
+            if let Ok(mut guard) = state.is_playing.lock() {
+                *guard = false;
+            }
+            Ok(Value::Null)
+        }
+        "player:close" => {
+            if let Ok(mut guard) = state.mpv.lock() {
+                *guard = None;
+            }
+            if let Ok(mut guard) = state.pending_seek_after_load.lock() {
+                *guard = None;
+            }
+            if let Ok(mut guard) = state.upscaler.lock() {
+                *guard = None;
+            }
+            if let Ok(mut guard) = state.is_playing.lock() {
+                *guard = false;
+            }
+            Ok(Value::Null)
+        }
+        "player:setUpscale" => {
+            let enabled = p.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+            let st = state.storage.lock().unwrap();
+            let mut s = st.load_settings()?;
+            s.ai_upscale = enabled;
+            st.save_settings(&s)?;
+            drop(st);
+            let mut gpu_ready = false;
+            if enabled {
+                let mut u_guard = state.upscaler.lock().unwrap();
+                if u_guard.is_none() {
+                    if let Ok(up) = LiveGpuUpscaler::init_sync() {
+                        *u_guard = Some(up);
+                        gpu_ready = true;
+                    }
+                } else {
+                    gpu_ready = true;
+                }
+            } else {
+                *state.upscaler.lock().unwrap() = None;
+            }
+            Ok(json!({ "aiUpscale": enabled, "gpuInitialized": gpu_ready }))
+        }
+        "player:renderFrame" => {
+            let w = p.get("width").and_then(|v| v.as_u64()).unwrap_or(320) as u32;
+            let h = p.get("height").and_then(|v| v.as_u64()).unwrap_or(180) as u32;
+            let rgba = {
+                let mut guard = state.mpv.lock().unwrap();
+                let mpv = guard
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("player not loaded"))?;
+                mpv.poll_events(0.01);
+                mpv.render_rgba_frame(w, h)?
+            };
+            let ai_upscale_enabled = state
+                .storage
+                .lock()
+                .ok()
+                .and_then(|st| st.load_settings().ok())
+                .map(|s| s.ai_upscale)
+                .unwrap_or(false);
+            let mut up_guard = state.upscaler.lock().unwrap();
+            if up_guard.is_none() && ai_upscale_enabled {
+                if let Ok(up) = LiveGpuUpscaler::init_sync() {
+                    *up_guard = Some(up);
+                }
+            }
+            if let Some(upscaler) = up_guard.as_mut() {
+                // GPU enhancement is best-effort: a shader/device failure must
+                // fall through to the normal frame instead of failing playback.
+                if let Ok((out_rgba, ow, oh, timings)) =
+                    upscaler.process_rgba(UpscaleKind::Anime4k(Anime4kPreset::Fast), &rgba, w, h)
+                {
+                    return Ok(json!({
+                        "width": ow,
+                        "height": oh,
+                        "bytes": out_rgba.len(),
+                        "upscaled": true,
+                        "gpuMs": timings.upload_and_shader_ms,
+                    }));
+                }
+            }
+            Ok(json!({
+                "width": w,
+                "height": h,
+                "bytes": rgba.len(),
+                "upscaled": false,
+            }))
+        }
+        "player:seek" => {
+            let pos = p.get("position").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                mpv.seek_seconds(pos)?;
+            }
+            Ok(Value::Null)
+        }
+        "player:setMuted" => {
+            let muted = p.get("muted").and_then(|v| v.as_bool()).unwrap_or(false);
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                mpv.set_mute(muted)?;
+            }
+            Ok(Value::Null)
+        }
+        "player:setSpeed" => {
+            let speed = p.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0);
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                mpv.set_speed(speed)?;
+            }
+            Ok(Value::Null)
+        }
+        "player:addSubtitle" => {
+            let url = p
+                .get("url")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("missing subtitle url"))?;
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                mpv.add_external_subtitle(url)?;
+            }
+            Ok(Value::Null)
+        }
+        "player:selectTrack" => {
+            let kind = p.get("kind").and_then(|v| v.as_str()).unwrap_or("sub");
+            let pref = p.get("pref").and_then(|v| v.as_str()).unwrap_or("Off");
+            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+                let picked = mpv.select_compatible_track_preference(kind, pref);
+                return Ok(json!({ "selected": picked }));
+            }
+            Ok(json!({ "selected": pref }))
+        }
+        "player:state" => {
+            if let Some(snap) = state.snapshot_player_state() {
+                Ok(snap)
+            } else {
+                Ok(json!({
+                    "loaded": false,
+                    "paused": true,
+                    "ended": false,
+                    "position": 0.0,
+                    "duration": 0.0,
+                    "buffering": false,
+                    "hwdec": null,
+                    "audioTracks": [],
+                    "subtitleTracks": [],
+                    "videoTracks": [],
+                }))
+            }
+        }
+        "api:fetch" => {
+            let path = p
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("missing api path"))?;
+            if !path.starts_with("/api/") || path.contains("..") || path.contains('@') {
+                anyhow::bail!("disallowed api path");
+            }
+            route_api_fetch(path).await
+        }
+        _ => Err(anyhow::anyhow!("unknown bridge method: {}", req.method)),
+    }
+}
+
+async fn route_api_fetch(raw_path: &str) -> anyhow::Result<Value> {
+    let parsed = url::Url::parse(&format!(
+        "https://zenkai.local{}",
+        if raw_path.starts_with('/') {
+            raw_path.to_string()
+        } else {
+            format!("/{raw_path}")
+        }
+    ))?;
+    let path = parsed.path();
+    let query: std::collections::HashMap<String, String> = parsed
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+
+    if matches!(
+        path,
+        "/api/servers-available"
+            | "/api/servers"
+            | "/api/stream"
+            | "/api/subtitles"
+            | "/api/filler"
+            | "/api/tmdb"
+            | "/api/app/release"
+    ) || path.starts_with("/api/embed/")
+        || path.starts_with("/api/manga/")
+        || path.starts_with("/api/novel/")
+        || path.starts_with("/api/tmdb/")
+        || path.starts_with("/api/mapping/")
+    {
+        if let Ok(v) = forward_zenkai_api_json(raw_path).await {
+            return Ok(v);
+        }
+    }
+    if path.starts_with("/api/movies/") {
+        if let Ok(v) = forward_zenkai_api_json(raw_path).await {
+            return Ok(v);
+        }
+    }
+    if path == "/api/movies/home" {
+        return Ok(serde_json::to_value(fetch_movies_home().await?)?);
+    }
+    if path == "/api/movies/browse" {
+        let mt = query.get("type").map(String::as_str).unwrap_or("movie");
+        let genre = query.get("genre").and_then(|s| s.parse::<u32>().ok());
+        let sort = query
+            .get("sort")
+            .map(String::as_str)
+            .unwrap_or("popularity.desc");
+        let page = query
+            .get("page")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(1);
+        return Ok(serde_json::to_value(
+            browse_movies(mt, genre, sort, page).await?,
+        )?);
+    }
+    if path == "/api/movies/search" {
+        let q = query
+            .get("q")
+            .or_else(|| query.get("query"))
+            .map(String::as_str)
+            .unwrap_or("");
+        let mt = query.get("type").map(String::as_str);
+        return Ok(serde_json::to_value(search_movies_tmdb(q, mt).await?)?);
+    }
+    if path == "/api/movies/details" {
+        let mt = query.get("type").map(String::as_str).unwrap_or("movie");
+        let id = query
+            .get("id")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        return Ok(serde_json::to_value(fetch_movie_details(mt, id).await?)?);
+    }
+    if path == "/api/movies/episodes" {
+        let id = query
+            .get("id")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        let season = query
+            .get("season")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(1);
+        return Ok(serde_json::to_value(
+            fetch_tv_season_episodes(id, season).await?,
+        )?);
+    }
+    if path == "/api/movies/subtitles" {
+        let imdb = query.get("imdb").map(String::as_str).unwrap_or("");
+        let mt = query.get("type").map(String::as_str).unwrap_or("movie");
+        let season = query
+            .get("season")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(1);
+        let episode = query
+            .get("episode")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(1);
+        return Ok(serde_json::to_value(
+            fetch_opensubtitles(imdb, mt, season, episode).await?,
+        )?);
+    }
+    if path == "/api/manga/home" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("mangadex");
+        return Ok(serde_json::to_value(fetch_manga_home_source(src).await?)?);
+    }
+    if path == "/api/manga/search" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("mangadex");
+        let q = query.get("q").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(search_manga_source(src, q).await?)?);
+    }
+    if path == "/api/manga/chapters" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("mangadex");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        let title = query.get("title").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_manga_chapters_source(src, id, title).await?,
+        )?);
+    }
+    if path == "/api/manga/pages" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("mangadex");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_manga_pages_source(src, id).await?,
+        )?);
+    }
+    if let Some(rest) = path.strip_prefix("/api/manga/") {
+        let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() == 2 {
+            let (src, action) = (parts[0], parts[1]);
+            match action {
+                "home" => return Ok(serde_json::to_value(fetch_manga_home_source(src).await?)?),
+                "search" => {
+                    let q = query.get("q").map(String::as_str).unwrap_or("");
+                    return Ok(serde_json::to_value(search_manga_source(src, q).await?)?);
+                }
+                _ => {}
+            }
+        }
+    }
+    if path == "/api/novel/home" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("novelfire");
+        return Ok(serde_json::to_value(fetch_novel_home_source(src).await?)?);
+    }
+    if path == "/api/novel/search" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("novelfire");
+        let q = query.get("q").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(search_novels_source(src, q).await?)?);
+    }
+    if path == "/api/novel/detail" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("novelfire");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_novel_detail_source(src, id).await?,
+        )?);
+    }
+    if path == "/api/novel/chapters" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("novelfire");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_novel_chapters_source(src, id).await?,
+        )?);
+    }
+    if path == "/api/novel/chapter" {
+        let src = query
+            .get("source")
+            .map(String::as_str)
+            .unwrap_or("novelfire");
+        let novel_slug = query
+            .get("novel")
+            .or_else(|| query.get("slug"))
+            .map(String::as_str)
+            .unwrap_or("");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_novel_chapter_content_source(src, novel_slug, id).await?,
+        )?);
+    }
+    if let Some(rest) = path.strip_prefix("/api/novel/") {
+        let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() == 2 {
+            let (src, action) = (parts[0], parts[1]);
+            match action {
+                "home" => return Ok(serde_json::to_value(fetch_novel_home_source(src).await?)?),
+                "search" => {
+                    let q = query.get("q").map(String::as_str).unwrap_or("");
+                    return Ok(serde_json::to_value(search_novels_source(src, q).await?)?);
+                }
+                _ => {}
+            }
+        }
+    }
+    if path == "/api/extensions/manifest" {
+        let url = query.get("url").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(fetch_stremio_manifest(url).await?)?);
+    }
+    if path == "/api/extensions/catalog" {
+        let url = query.get("url").map(String::as_str).unwrap_or("");
+        let mt = query.get("type").map(String::as_str).unwrap_or("movie");
+        let cid = query.get("id").map(String::as_str).unwrap_or("top");
+        let search = query.get("search").map(String::as_str);
+        return Ok(serde_json::to_value(
+            browse_stremio_catalog(url, mt, cid, search).await?,
+        )?);
+    }
+    if path == "/api/extensions/meta" {
+        let url = query.get("url").map(String::as_str).unwrap_or("");
+        let mt = query.get("type").map(String::as_str).unwrap_or("movie");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_stremio_meta(url, mt, id).await?,
+        )?);
+    }
+    if path == "/api/extensions/streams" {
+        let url = query.get("url").map(String::as_str).unwrap_or("");
+        let mt = query.get("type").map(String::as_str).unwrap_or("movie");
+        let id = query.get("id").map(String::as_str).unwrap_or("");
+        return Ok(serde_json::to_value(
+            fetch_stremio_streams(url, mt, id).await?,
+        )?);
+    }
+    if path == "/api/community/posts" {
+        let cat = query
+            .get("category")
+            .map(String::as_str)
+            .filter(|c| *c != "all");
+        let page = query
+            .get("page")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(1);
+        return Ok(serde_json::to_value(
+            fetch_community_posts_paged(cat, page, 20).await?,
+        )?);
+    }
+    if path == "/api/ranking" {
+        return Ok(serde_json::to_value(fetch_leaderboard().await?)?);
+    }
+
+    anyhow::bail!("unsupported api route: {path}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(any(feature = "test-fault-injection", feature = "test-local-fixtures"))]
+    use std::sync::Mutex;
+
+    #[cfg(any(feature = "test-fault-injection", feature = "test-local-fixtures"))]
+    static TEST_HOOK_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn bridge_settings_tmdb_and_security_work_without_exposing_secrets() {
+        #[cfg(any(feature = "test-fault-injection", feature = "test-local-fixtures"))]
+        let _hook_guard = TEST_HOOK_LOCK.lock().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let state = BridgeState::new_in_memory().unwrap();
+
+        rt.block_on(async {
+            let ver = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 1,
+                    method: "app:version".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(ver.ok);
+
+            let set_tmdb = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 2,
+                    method: "tmdb:setCredentials".into(),
+                    params: json!({ "credential": "test_secret_tmdb_key" }),
+                },
+            )
+            .await;
+            assert!(set_tmdb.ok);
+            let s_txt = serde_json::to_string(&set_tmdb).unwrap();
+            assert!(!s_txt.contains("test_secret_tmdb_key"));
+            assert_eq!(set_tmdb.result.unwrap()["configured"], json!(true));
+
+            let clear_tmdb = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 3,
+                    method: "tmdb:clearCredentials".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(clear_tmdb.ok);
+
+            let bad_ext = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 4,
+                    method: "system:openExternal".into(),
+                    params: json!("javascript:alert(1)"),
+                },
+            )
+            .await;
+            assert!(!bad_ext.ok);
+
+            let bad_file = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 5,
+                    method: "app:openFile".into(),
+                    params: json!("/etc/passwd"),
+                },
+            )
+            .await;
+            assert!(!bad_file.ok);
+
+            let srv = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 6,
+                    method: "api:fetch".into(),
+                    params: json!({ "path": "/api/servers-available?id=21&ep=1&title=One+Piece" }),
+                },
+            )
+            .await;
+            assert!(srv.ok, "servers-available failed: {:?}", srv.error);
+            let srv_res = srv.result.unwrap();
+            assert_eq!(srv_res["success"], json!(true));
+            assert!(srv_res["servers"]["megaplay"]["sub"].as_bool() == Some(true));
+
+            let novel = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 7,
+                    method: "api:fetch".into(),
+                    params: json!({ "path": "/api/novel/home?source=novelfire" }),
+                },
+            )
+            .await;
+            assert!(novel.ok, "novel home failed: {:?}", novel.error);
+
+            // Path traversal / unsafe api:fetch rejection
+            let bad_api = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 8,
+                    method: "api:fetch".into(),
+                    params: json!({ "path": "/api/../etc/passwd" }),
+                },
+            )
+            .await;
+            assert!(!bad_api.ok);
+
+            // Playback state & upscale & close lifecycle
+            let pb = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 9,
+                    method: "player:play".into(),
+                    params: json!({}),
+                },
+            )
+            .await;
+            assert!(pb.ok);
+            assert!(*state.is_playing.lock().unwrap());
+
+            let up = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 10,
+                    method: "player:setUpscale".into(),
+                    params: json!({ "enabled": true }),
+                },
+            )
+            .await;
+            assert!(up.ok);
+            assert_eq!(up.result.unwrap()["aiUpscale"], json!(true));
+
+            let cl = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 11,
+                    method: "player:close".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(cl.ok);
+            assert!(!*state.is_playing.lock().unwrap());
+
+            // Downloads: duplicate prevention, storage freeBytes > 0, pause, remove
+            let dl1 = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 12,
+                    method: "downloads:start".into(),
+                    params: json!({ "id": "dl_test_1", "name": "Test Ep", "anilistId": 0 }),
+                },
+            )
+            .await;
+            assert!(dl1.ok);
+            let dl_dup = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 13,
+                    method: "downloads:start".into(),
+                    params: json!({ "id": "dl_test_1", "name": "Test Ep", "anilistId": 0 }),
+                },
+            )
+            .await;
+            assert!(!dl_dup.ok, "duplicate active download must be rejected");
+
+            let stg = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 14,
+                    method: "downloads:storage".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(stg.ok);
+            assert!(stg.result.unwrap()["freeBytes"].as_u64().unwrap_or(0) > 0);
+
+            let pause_dl = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 15,
+                    method: "downloads:pause".into(),
+                    params: json!({ "id": "dl_test_1" }),
+                },
+            )
+            .await;
+            assert!(pause_dl.ok);
+
+            let rm_dl = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 16,
+                    method: "downloads:remove".into(),
+                    params: json!({ "id": "dl_test_1" }),
+                },
+            )
+            .await;
+            assert!(rm_dl.ok);
+
+            // Real libmpv + LiveGpuUpscaler + preservePosition + repeated open/close cycle
+            let dir = std::env::temp_dir().join(format!("zenkai_bridge_mpv_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let mp4_1 = dir.join("ep1.mp4");
+            let mp4_2 = dir.join("ep2.mp4");
+            let ff = std::process::Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=size=320x180:rate=24",
+                    "-t",
+                    "3",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    mp4_1.to_str().unwrap(),
+                ])
+                .output();
+            if let Ok(out) = ff {
+                if out.status.success() {
+                    std::fs::copy(&mp4_1, &mp4_2).unwrap();
+
+                    let l1 = dispatch_bridge(
+                        Arc::clone(&state),
+                        BridgeRequest {
+                            id: 20,
+                            method: "player:load".into(),
+                            params: json!({ "url": mp4_1.to_str().unwrap() }),
+                        },
+                    )
+                    .await;
+                    assert!(l1.ok);
+
+                    for _ in 0..30 {
+                        if let Some(s) = state.snapshot_player_state() {
+                            if s["loaded"].as_bool() == Some(true) {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
+                    let _ = dispatch_bridge(
+                        Arc::clone(&state),
+                        BridgeRequest {
+                            id: 21,
+                            method: "player:seek".into(),
+                            params: json!({ "position": 1.5 }),
+                        },
+                    )
+                    .await;
+                    let _ = state.snapshot_player_state();
+
+                    let rf = dispatch_bridge(
+                        Arc::clone(&state),
+                        BridgeRequest {
+                            id: 22,
+                            method: "player:renderFrame".into(),
+                            params: json!({ "width": 320, "height": 180 }),
+                        },
+                    )
+                    .await;
+                    assert!(rf.ok, "renderFrame failed: {:?}", rf.error);
+                    let rf_val = rf.result.unwrap();
+                    assert_eq!(rf_val["upscaled"], json!(true));
+                    assert_eq!(rf_val["width"], json!(640));
+                    assert_eq!(rf_val["height"], json!(360));
+
+                    // Stream switch with preservePosition: true
+                    let l2 = dispatch_bridge(
+                        Arc::clone(&state),
+                        BridgeRequest {
+                            id: 23,
+                            method: "player:load".into(),
+                            params: json!({ "url": mp4_2.to_str().unwrap(), "preservePosition": true }),
+                        },
+                    )
+                    .await;
+                    assert!(l2.ok);
+                    for _ in 0..30 {
+                        if let Some(s) = state.snapshot_player_state() {
+                            if s["loaded"].as_bool() == Some(true)
+                                && s["position"].as_f64().unwrap_or(0.0) >= 1.0
+                            {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
+                    let final_s = state.snapshot_player_state().unwrap();
+                    assert!(
+                        final_s["position"].as_f64().unwrap_or(0.0) >= 1.0,
+                        "expected preserved position >= 1.0, got {:?}",
+                        final_s
+                    );
+
+                    // Close and re-open cycle
+                    assert!(
+                        dispatch_bridge(
+                            Arc::clone(&state),
+                            BridgeRequest {
+                                id: 24,
+                                method: "player:close".into(),
+                                params: Value::Null,
+                            },
+                        )
+                        .await
+                        .ok
+                    );
+                    assert!(state.snapshot_player_state().is_none());
+                    assert!(
+                        dispatch_bridge(
+                            Arc::clone(&state),
+                            BridgeRequest {
+                                id: 25,
+                                method: "player:load".into(),
+                                params: json!({ "url": mp4_1.to_str().unwrap() }),
+                            },
+                        )
+                        .await
+                        .ok
+                    );
+                    assert!(
+                        dispatch_bridge(
+                            Arc::clone(&state),
+                            BridgeRequest {
+                                id: 26,
+                                method: "player:close".into(),
+                                params: Value::Null,
+                            },
+                        )
+                        .await
+                        .ok
+                    );
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    /// Test-only fault injection must prove GPU enhancement is optional: shader
+    /// init and render failures fall back to the normal frame, playback keeps
+    /// advancing, resources are released on disable, and re-enabling recovers.
+    #[cfg(all(test, feature = "test-fault-injection"))]
+    #[test]
+    fn gpu_faults_fall_back_to_normal_playback_and_recover() {
+        #[cfg(any(feature = "test-fault-injection", feature = "test-local-fixtures"))]
+        let _hook_guard = TEST_HOOK_LOCK.lock().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let state = BridgeState::new_in_memory().unwrap();
+        let dir = std::env::temp_dir().join(format!("zenkai_gpu_fault_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mp4 = dir.join("clip.mp4");
+        let ff = std::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x180:rate=24",
+                "-t",
+                "3",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                mp4.to_str().unwrap(),
+            ])
+            .status()
+            .unwrap();
+        assert!(ff.success(), "ffmpeg fixture generation failed");
+        zenkai_gpu::test_hooks::set(false, false);
+
+        rt.block_on(async {
+            let load = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 1,
+                    method: "player:load".into(),
+                    params: json!({ "url": mp4.to_str().unwrap() }),
+                },
+            )
+            .await;
+            assert!(load.ok, "load failed: {:?}", load.error);
+            for _ in 0..40 {
+                if state
+                    .snapshot_player_state()
+                    .and_then(|s| s["loaded"].as_bool())
+                    == Some(true)
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert_eq!(
+                state.snapshot_player_state().unwrap()["loaded"],
+                json!(true)
+            );
+
+            // 1. Shader initialization failure: no GPU resource acquired.
+            zenkai_gpu::test_hooks::set(true, false);
+            let on = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 2,
+                    method: "player:setUpscale".into(),
+                    params: json!({ "enabled": true }),
+                },
+            )
+            .await;
+            assert!(on.ok, "setUpscale failed: {:?}", on.error);
+            assert_eq!(on.result.unwrap()["gpuInitialized"], json!(false));
+            assert!(
+                state.upscaler.lock().unwrap().is_none(),
+                "failed init must not retain a device"
+            );
+
+            // 2. Normal frame path keeps working and playback advances.
+            let rf = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 3,
+                    method: "player:renderFrame".into(),
+                    params: json!({ "width": 320, "height": 180 }),
+                },
+            )
+            .await;
+            assert!(
+                rf.ok,
+                "renderFrame panicked/errored on init failure: {:?}",
+                rf.error
+            );
+            let rfv = rf.result.unwrap();
+            assert_eq!(rfv["upscaled"], json!(false));
+            assert_eq!(rfv["width"], json!(320));
+            assert_eq!(rfv["height"], json!(180));
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            let pos = state.snapshot_player_state().unwrap()["position"]
+                .as_f64()
+                .unwrap_or(0.0);
+            assert!(
+                pos > 0.0,
+                "playback stopped after GPU init failure, pos={pos}"
+            );
+
+            // 3. Shader execution failure after a successful init: still normal frame.
+            zenkai_gpu::test_hooks::set(false, false);
+            let ready = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 4,
+                    method: "player:setUpscale".into(),
+                    params: json!({ "enabled": true }),
+                },
+            )
+            .await;
+            assert_eq!(ready.result.unwrap()["gpuInitialized"], json!(true));
+            zenkai_gpu::test_hooks::set(false, true);
+            let rf2 = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 5,
+                    method: "player:renderFrame".into(),
+                    params: json!({ "width": 320, "height": 180 }),
+                },
+            )
+            .await;
+            assert!(
+                rf2.ok,
+                "renderFrame errored on shader failure: {:?}",
+                rf2.error
+            );
+            let rf2v = rf2.result.unwrap();
+            assert_eq!(rf2v["upscaled"], json!(false));
+            assert_eq!(rf2v["width"], json!(320));
+            assert_eq!(rf2v["height"], json!(180));
+
+            // 4. Disabling releases the GPU resource; re-enabling after faults clear recovers.
+            let off = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 6,
+                    method: "player:setUpscale".into(),
+                    params: json!({ "enabled": false }),
+                },
+            )
+            .await;
+            assert!(off.ok);
+            assert!(
+                state.upscaler.lock().unwrap().is_none(),
+                "upscaler leaked after disable"
+            );
+            zenkai_gpu::test_hooks::set(false, false);
+            let again = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 7,
+                    method: "player:setUpscale".into(),
+                    params: json!({ "enabled": true }),
+                },
+            )
+            .await;
+            assert_eq!(again.result.unwrap()["gpuInitialized"], json!(true));
+            let rf3 = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 8,
+                    method: "player:renderFrame".into(),
+                    params: json!({ "width": 320, "height": 180 }),
+                },
+            )
+            .await;
+            assert!(rf3.ok, "renderFrame failed after recovery: {:?}", rf3.error);
+            let rf3v = rf3.result.unwrap();
+            assert_eq!(rf3v["upscaled"], json!(true));
+            assert_eq!(rf3v["width"], json!(640));
+            assert_eq!(rf3v["height"], json!(360));
+        });
+        zenkai_gpu::test_hooks::set(false, false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(all(test, feature = "test-local-fixtures"))]
+    mod local_fixture {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        fn ffmpeg_ts(dir: &std::path::Path, name: &str) -> Vec<u8> {
+            let path = dir.join(name);
+            let ok = std::process::Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=size=160x90:rate=12",
+                    "-t",
+                    "1",
+                    "-c:v",
+                    "mpeg2video",
+                    "-f",
+                    "mpegts",
+                    path.to_str().unwrap(),
+                ])
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "ffmpeg TS fixture generation failed");
+            std::fs::read(&path).unwrap()
+        }
+
+        async fn serve(
+            listener: TcpListener,
+            hls: Vec<u8>,
+            movie: Vec<u8>,
+            hits: Arc<AtomicUsize>,
+        ) {
+            let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let hls = hls.clone();
+                let movie = movie.clone();
+                let hits = Arc::clone(&hits);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/")
+                        .to_string();
+                    let json = |v: serde_json::Value| {
+                        let body = v.to_string();
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    };
+                    let bytes = |body: &[u8]| {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .into_bytes()
+                        .into_iter()
+                        .chain(body.iter().copied())
+                        .collect::<Vec<u8>>()
+                    };
+                    let resp: Vec<u8> = if path.starts_with("/api/stream") {
+                        let server = path
+                            .split("server=")
+                            .nth(1)
+                            .unwrap_or("hls")
+                            .split('&')
+                            .next()
+                            .unwrap_or("hls");
+                        let target = if server == "file" {
+                            format!("http://127.0.0.1:{port}/movie.mp4")
+                        } else if server == "slow" {
+                            format!("http://127.0.0.1:{port}/slow.m3u8")
+                        } else {
+                            format!("http://127.0.0.1:{port}/index.m3u8")
+                        };
+                        json(json!({ "streamUrl": target, "server": server, "audio": "sub", "format": "hls" })).into_bytes()
+                    } else if path == "/index.m3u8" {
+                        bytes(b"#EXTM3U\n#EXTINF:1.0,\nseg0.ts\n#EXTINF:1.0,\nseg1.ts\n#EXT-X-ENDLIST\n")
+                    } else if path == "/slow.m3u8" {
+                        bytes(b"#EXTM3U\n#EXTINF:1.0,\nseg0.ts\n#EXTINF:9.0,\nslow.ts\n#EXT-X-ENDLIST\n")
+                    } else if path == "/seg0.ts" || path == "/seg1.ts" {
+                        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                        bytes(&hls)
+                    } else if path == "/slow.ts" {
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        bytes(&hls)
+                    } else if path == "/movie.mp4" {
+                        let range = req
+                            .lines()
+                            .find(|l| l.to_ascii_lowercase().starts_with("range:"))
+                            .and_then(|l| l.split('=').nth(1))
+                            .and_then(|s| s.split('-').next().unwrap_or("0").parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if range > 0 {
+                            let part = &movie[range.min(movie.len())..];
+                            format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", part.len()).into_bytes()
+                                .into_iter().chain(part.iter().copied()).collect::<Vec<u8>>()
+                        } else {
+                            hits.fetch_add(1, Ordering::SeqCst);
+                            let half = movie.len() / 2;
+                            // First attempt drops the connection mid-body to simulate interruption.
+                            if hits.load(Ordering::SeqCst) == 1 {
+                                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", movie.len()).into_bytes()
+                                    .into_iter().chain(movie[..half].iter().copied()).collect::<Vec<u8>>()
+                            } else {
+                                bytes(&movie)
+                            }
+                        }
+                    } else {
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
+                    };
+                    let _ = sock.write_all(&resp).await;
+                    let _ = sock.flush().await;
+                });
+            }
+        }
+
+        async fn dispatch(
+            state: &Arc<BridgeState>,
+            id: u64,
+            method: &str,
+            params: serde_json::Value,
+        ) -> BridgeResponse {
+            dispatch_bridge(
+                Arc::clone(state),
+                BridgeRequest {
+                    id,
+                    method: method.into(),
+                    params,
+                },
+            )
+            .await
+        }
+
+        async fn wait_status(state: &Arc<BridgeState>, id: &str, want: &str) -> bool {
+            for _ in 0..300 {
+                let list = state
+                    .storage
+                    .lock()
+                    .unwrap()
+                    .list_downloads()
+                    .unwrap_or_default();
+                if list.iter().any(|d| d.id == id && d.status == want) {
+                    return true;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            false
+        }
+
+        #[test]
+        fn ui_download_flow_hls_progress_cancel_retry_sqlite_and_playback() {
+            let _hook_guard = TEST_HOOK_LOCK.lock().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let state = BridgeState::new_in_memory().unwrap();
+            let dir = std::env::temp_dir().join(format!("zenkai_dl_ui_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let hls = ffmpeg_ts(&dir, "seg.ts");
+            let movie = hls.clone();
+            let hits = Arc::new(AtomicUsize::new(0));
+
+            rt.block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let srv = tokio::spawn(serve(
+                    listener,
+                    hls.clone(),
+                    movie.clone(),
+                    Arc::clone(&hits),
+                ));
+                zenkai_api::test_hooks::set_api_base(Some(format!("http://127.0.0.1:{port}")));
+                zenkai_core::test_hooks::allow_local(true);
+                zenkai_media::test_hooks::allow_local(true);
+                let dl = dir.join("downloads");
+                let set = dispatch(
+                    &state,
+                    1,
+                    "settings:set",
+                    json!({ "downloadDir": dl.to_str().unwrap() }),
+                )
+                .await;
+                assert!(set.ok, "settings:set failed: {:?}", set.error);
+
+                let start = dispatch(
+                    &state,
+                    2,
+                    "downloads:start",
+                    json!({
+                        "id": "hls_flow", "name": "Fixture Episode", "anilistId": 21,
+                        "episode": 1, "audio": "sub", "server": "slow"
+                    }),
+                )
+                .await;
+                assert!(start.ok, "downloads:start failed: {:?}", start.error);
+
+                // Real progress must reach SQLite while bytes are still arriving.
+                let mut saw_progress = false;
+                for _ in 0..100 {
+                    let list = state
+                        .storage
+                        .lock()
+                        .unwrap()
+                        .list_downloads()
+                        .unwrap_or_default();
+                    if let Some(r) = list.iter().find(|d| d.id == "hls_flow") {
+                        if r.bytes > 0 {
+                            saw_progress = true;
+                            break;
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                assert!(saw_progress, "no real download progress recorded in SQLite");
+
+                // Cancellation while the second (slow) segment is in flight.
+                let paused =
+                    dispatch(&state, 3, "downloads:pause", json!({ "id": "hls_flow" })).await;
+                assert!(paused.ok);
+                assert!(
+                    wait_status(&state, "hls_flow", "paused").await,
+                    "cancel did not pause"
+                );
+                let rec = state
+                    .storage
+                    .lock()
+                    .unwrap()
+                    .list_downloads()
+                    .unwrap()
+                    .into_iter()
+                    .find(|d| d.id == "hls_flow")
+                    .unwrap();
+                assert!(
+                    rec.output_path.is_none(),
+                    "cancelled download must not be marked complete"
+                );
+                let part = dl.join("Fixture_Episode_ep1.part");
+                assert!(part.exists(), "partial file should remain for retry");
+
+                // Retry must complete and produce the exact concatenated bytes.
+                let retry =
+                    dispatch(&state, 4, "downloads:retry", json!({ "id": "hls_flow" })).await;
+                assert!(retry.ok, "retry failed: {:?}", retry.error);
+                assert!(
+                    wait_status(&state, "hls_flow", "done").await,
+                    "retry did not finish"
+                );
+                let rec = state
+                    .storage
+                    .lock()
+                    .unwrap()
+                    .list_downloads()
+                    .unwrap()
+                    .into_iter()
+                    .find(|d| d.id == "hls_flow")
+                    .unwrap();
+                let out = std::path::PathBuf::from(rec.output_path.clone().unwrap());
+                assert!(out.is_file());
+                assert_eq!(
+                    std::fs::read(&out).unwrap(),
+                    [hls.as_slice(), hls.as_slice()].concat()
+                );
+                assert_eq!(rec.bytes, (hls.len() * 2) as u64);
+
+                // Playback of the completed local file through the real player bridge.
+                let load = dispatch(
+                    &state,
+                    5,
+                    "player:load",
+                    json!({ "url": out.to_str().unwrap() }),
+                )
+                .await;
+                assert!(
+                    load.ok,
+                    "completed download failed to load: {:?}",
+                    load.error
+                );
+                for _ in 0..60 {
+                    if state
+                        .snapshot_player_state()
+                        .and_then(|s| s["loaded"].as_bool())
+                        == Some(true)
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                assert_eq!(
+                    state.snapshot_player_state().unwrap()["loaded"],
+                    json!(true)
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                assert!(
+                    state.snapshot_player_state().unwrap()["position"]
+                        .as_f64()
+                        .unwrap_or(0.0)
+                        > 0.0,
+                    "completed download did not play"
+                );
+                srv.abort();
+                zenkai_media::test_hooks::allow_local(false);
+                zenkai_core::test_hooks::allow_local(false);
+                zenkai_api::test_hooks::set_api_base(None);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn ui_download_resume_after_interrupted_local_file_download() {
+            let _hook_guard = TEST_HOOK_LOCK.lock().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let state = BridgeState::new_in_memory().unwrap();
+            let dir = std::env::temp_dir().join(format!("zenkai_dl_resume_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let movie = ffmpeg_ts(&dir, "movie.ts");
+
+            rt.block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let srv = tokio::spawn(serve(
+                    listener,
+                    movie.clone(),
+                    movie.clone(),
+                    Arc::new(AtomicUsize::new(0)),
+                ));
+                zenkai_api::test_hooks::set_api_base(Some(format!("http://127.0.0.1:{port}")));
+                zenkai_core::test_hooks::allow_local(true);
+                zenkai_media::test_hooks::allow_local(true);
+                let dl = dir.join("downloads");
+                assert!(
+                    dispatch(
+                        &state,
+                        1,
+                        "settings:set",
+                        json!({ "downloadDir": dl.to_str().unwrap() })
+                    )
+                    .await
+                    .ok
+                );
+                let start = dispatch(
+                    &state,
+                    2,
+                    "downloads:start",
+                    json!({
+                        "id": "resume_flow", "name": "Resume Fixture", "anilistId": 21,
+                        "episode": 1, "audio": "sub", "server": "file"
+                    }),
+                )
+                .await;
+                assert!(start.ok);
+                assert!(
+                    wait_status(&state, "resume_flow", "error").await,
+                    "mid-body interruption should surface as an error, not silent corruption"
+                );
+                let part = dl.join("Resume_Fixture_ep1.part");
+                let partial = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+                assert!(
+                    partial > 0 && partial < movie.len() as u64,
+                    "partial bytes lost: {partial}"
+                );
+
+                let retry =
+                    dispatch(&state, 3, "downloads:retry", json!({ "id": "resume_flow" })).await;
+                assert!(retry.ok);
+                assert!(
+                    wait_status(&state, "resume_flow", "done").await,
+                    "resume did not finish"
+                );
+                let rec = state
+                    .storage
+                    .lock()
+                    .unwrap()
+                    .list_downloads()
+                    .unwrap()
+                    .into_iter()
+                    .find(|d| d.id == "resume_flow")
+                    .unwrap();
+                let out = std::path::PathBuf::from(rec.output_path.clone().unwrap());
+                assert_eq!(
+                    std::fs::read(&out).unwrap(),
+                    movie,
+                    "resumed file corrupted"
+                );
+                srv.abort();
+                zenkai_media::test_hooks::allow_local(false);
+                zenkai_core::test_hooks::allow_local(false);
+                zenkai_api::test_hooks::set_api_base(None);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}

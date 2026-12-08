@@ -3,6 +3,10 @@ name = "zenkai-media"
 version.workspace = true
 edition.workspace = true
 
+# Default-off, test-only local fixture hooks. Never enabled by release builds.
+[features]
+test-local-fixtures = []
+
 [dependencies]
 anyhow.workspace = true
 libloading.workspace = true

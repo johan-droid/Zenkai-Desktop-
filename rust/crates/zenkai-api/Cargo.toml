@@ -8,7 +8,12 @@ anyhow.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 zenkai-core = { path = "../zenkai-core" }
+
+# Default-off, test-only local fixture hooks. Never enabled by release builds.
+[features]
+test-local-fixtures = []
 
 [dev-dependencies]
 tokio.workspace = true

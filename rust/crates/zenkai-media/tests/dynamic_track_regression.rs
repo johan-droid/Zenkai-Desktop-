@@ -622,3 +622,97 @@ fn live_libmpv_preference_restoration_only_when_compatible_track_exists() {
     drop(mpv);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_libmpv_stremio_stream_referer_subtitles_and_variant_switch() {
+    let dir = fixture_dir("stremio_e2e");
+    let mp4_path = dir.join("v1.mp4");
+    let v2_path = dir.join("v2.mp4");
+    let srt_path = dir.join("sub.srt");
+
+    run_ffmpeg(&[
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x180:rate=24",
+        "-t",
+        "3",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        mp4_path.to_str().unwrap(),
+    ]);
+    std::fs::copy(&mp4_path, &v2_path).expect("copy v1.mp4 to v2.mp4");
+    write_srt(&srt_path, "Stremio Test Subtitle");
+
+    let mut mpv = MpvEngine::open(false).expect("MpvEngine::open(false)");
+
+    // Unsafe URLs (plain HTTP / loopback) must be rejected by MpvEngine security checks.
+    assert!(
+        mpv.load("http://127.0.0.1:8080/v1.mp4").is_err(),
+        "plain http:// stream URL must be rejected"
+    );
+    assert!(
+        mpv.set_stream_referer(Some("http://127.0.0.1/")).is_err(),
+        "plain http:// referer must be rejected"
+    );
+
+    mpv.set_stream_referer(Some("https://addon.example.com/"))
+        .expect("set_stream_referer");
+    assert_eq!(
+        mpv.get_prop("referrer").as_deref(),
+        Some("https://addon.example.com/")
+    );
+
+    mpv.load(mp4_path.to_str().unwrap()).expect("load v1.mp4");
+    assert!(wait_until_file_loaded(&mut mpv), "v1.mp4 must load");
+
+    mpv.add_external_subtitle(srt_path.to_str().unwrap())
+        .expect("add_external_subtitle sub.srt");
+    mpv.poll_events(0.15);
+
+    let subs = mpv.subtitle_tracks();
+    assert!(
+        !subs.is_empty(),
+        "external .srt subtitle must be registered in subtitle_tracks()"
+    );
+
+    mpv.seek_seconds(1.5).expect("seek v1.mp4 to 1.5s");
+    mpv.poll_events(0.15);
+
+    let rgba = mpv
+        .render_rgba_frame(320, 180)
+        .expect("render_rgba_frame(320, 180)");
+    assert_eq!(rgba.len(), 320 * 180 * 4);
+    assert!(
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
+            .any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0),
+        "rendered RGBA frame must contain non-black video pixels"
+    );
+
+    // Switch stream variant to v2.mp4 and restore playback position.
+    mpv.load(v2_path.to_str().unwrap()).expect("load v2.mp4");
+    assert!(wait_until_file_loaded(&mut mpv), "v2.mp4 must load");
+    mpv.seek_seconds(1.5).expect("seek v2.mp4 to 1.5s");
+    mpv.poll_events(0.15);
+
+    let pos = mpv.time_pos().expect("time_pos after variant switch");
+    assert!(
+        pos >= 1.0,
+        "playback position must be preserved >= 1.0s after variant switch, got {pos}"
+    );
+    assert_eq!(
+        mpv.get_prop("referrer").as_deref(),
+        Some("https://addon.example.com/"),
+        "stream referrer must persist across variant switch"
+    );
+
+    drop(mpv);
+    let _ = std::fs::remove_dir_all(&dir);
+}

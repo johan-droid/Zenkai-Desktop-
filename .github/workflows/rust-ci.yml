@@ -542,7 +542,11 @@ jobs:
           - label: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
-            required: true
+            expected_arch: arm64
+          - label: macos-intel
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            expected_arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -575,6 +579,9 @@ jobs:
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
         run: |
           set -euo pipefail
+          ACTUAL_ARCH="$(uname -m)"
+          echo "macOS runner architecture: $ACTUAL_ARCH (expected ${{ matrix.expected_arch }})"
+          test "$ACTUAL_ARCH" = "${{ matrix.expected_arch }}"
           mkdir -p "ci-logs/${{ matrix.label }}" "dist/Zenkai Desktop.app/Contents/MacOS"
           cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-test.log"
           cargo build --manifest-path rust/Cargo.toml --release --target "${{ matrix.target }}" -p zenkai-ui 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-build.log"
@@ -665,13 +672,12 @@ jobs:
               "Job G — Linux GUI (Xvfb):$RES_G" \
               "Job H — Linux Packaging:$RES_H" \
               "Job I — Windows Acceptance:$RES_I" \
-              "Job J — macOS arm64 Acceptance:$RES_J"
+              "Job J — macOS (arm64 + intel) Acceptance:$RES_J"
             do
               name="${pair%%:*}"
               raw="${pair##*:}"
               echo "| $name | \`$raw\` | **$(map_status "$raw")** |"
             done
-            echo "| Job J — macOS Intel (macos-13) | \`unavailable\` | **BLOCKED (GitHub macos-13 pool retired)** |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
           for raw in "$RES_A" "$RES_B" "$RES_C" "$RES_D" "$RES_E" "$RES_F" "$RES_G" "$RES_H" "$RES_I" "$RES_J"; do

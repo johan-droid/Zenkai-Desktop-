@@ -572,6 +572,7 @@ describe("6. ascensionStore.ts — user_quests, add_watchlist & watch_party hook
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -623,101 +624,112 @@ describe("6. ascensionStore.ts — user_quests, add_watchlist & watch_party hook
     expect(getAscensionState().quests["weekly_party_3"]?.claimed).toBe(true);
   });
 
-  it("syncAscensionWithCloud merges user_quests monotonically without losing local progress", async () => {
-    const d = new Date();
-    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  it.each([
+    { isoDate: "2026-12-03T12:00:00Z", periodKey: "2026-W49" },
+    { isoDate: "2026-12-08T12:00:00Z", periodKey: "2026-W50" },
+    { isoDate: "2026-12-31T12:00:00Z", periodKey: "2026-W53" },
+    { isoDate: "2027-01-01T12:00:00Z", periodKey: "2027-W1" },
+    { isoDate: "2027-01-04T12:00:00Z", periodKey: "2027-W2" },
+  ])(
+    "syncAscensionWithCloud merges user_quests monotonically without losing local progress ($periodKey)",
+    async ({ isoDate, periodKey }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(isoDate));
+      const d = new Date();
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-    // Pre-seed local state for the same user with higher local progress on weekly_watch_10
-    ascensionCell.set({
-      ...getAscensionState(),
-      userId: "user-abc",
-      quests: {
-        ...getAscensionState().quests,
-        weekly_watch_10: {
-          questId: "weekly_watch_10",
-          progress: 6,
-          target: 10,
-          completed: false,
-          claimed: false,
-          periodKey: "2026-W49",
+      // Pre-seed local state for the same user with higher local progress on weekly_watch_10
+      ascensionCell.set({
+        ...getAscensionState(),
+        userId: "user-abc",
+        quests: {
+          ...getAscensionState().quests,
+          weekly_watch_10: {
+            questId: "weekly_watch_10",
+            progress: 6,
+            target: 10,
+            completed: false,
+            claimed: false,
+            periodKey,
+          },
         },
-      },
-    });
+      });
 
-    const fromSpy = vi.spyOn(supabase, "from").mockImplementation(((table: string) => {
-      if (table === "profiles") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: {
-                  id: "user-abc",
-                  total_xp: 250,
-                  login_streak: 3,
-                  last_login_date: today,
-                  equipped_title: "Otaku",
-                  equipped_text_effect: "none",
-                  name_color: "default",
-                  equipped_frame: null,
-                },
-                error: null,
+      const fromSpy = vi.spyOn(supabase, "from").mockImplementation(((table: string) => {
+        if (table === "profiles") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: "user-abc",
+                    total_xp: 250,
+                    login_streak: 3,
+                    last_login_date: today,
+                    equipped_title: "Otaku",
+                    equipped_text_effect: "none",
+                    name_color: "default",
+                    equipped_frame: null,
+                  },
+                  error: null,
+                }),
               }),
             }),
-          }),
-          update: () => ({
-            eq: async () => ({ data: null, error: null }),
-          }),
-        };
-      }
-      if (table === "user_quests") {
-        return {
-          select: () => ({
-            eq: () => ({
-              or: async () => ({
-                data: [
-                  {
-                    quest_id: "daily_watchlist",
-                    progress: 1,
-                    target: 1,
-                    completed: true,
-                    claimed: true,
-                    period_key: today,
-                  },
-                  {
-                    quest_id: "weekly_watch_10",
-                    progress: 3,
-                    target: 10,
-                    completed: false,
-                    claimed: false,
-                    period_key: "2026-W49",
-                  },
-                ],
-                error: null,
+            update: () => ({
+              eq: async () => ({ data: null, error: null }),
+            }),
+          };
+        }
+        if (table === "user_quests") {
+          return {
+            select: () => ({
+              eq: () => ({
+                or: async () => ({
+                  data: [
+                    {
+                      quest_id: "daily_watchlist",
+                      progress: 1,
+                      target: 1,
+                      completed: true,
+                      claimed: true,
+                      period_key: today,
+                    },
+                    {
+                      quest_id: "weekly_watch_10",
+                      progress: 3,
+                      target: 10,
+                      completed: false,
+                      claimed: false,
+                      period_key: periodKey,
+                    },
+                  ],
+                  error: null,
+                }),
               }),
             }),
-          }),
+          };
+        }
+        return {
+          upsert: async () => ({ data: null, error: null }),
         };
-      }
-      return {
-        upsert: async () => ({ data: null, error: null }),
-      };
-    }) as unknown as typeof supabase.from);
+      }) as unknown as typeof supabase.from);
 
-    vi.spyOn(supabase.auth, "getSession").mockResolvedValue({
-      data: { session: null },
-      error: null,
-    } as never);
+      vi.spyOn(supabase.auth, "getSession").mockResolvedValue({
+        data: { session: null },
+        error: null,
+      } as never);
 
-    await syncAscensionWithCloud("user-abc", true);
+      await syncAscensionWithCloud("user-abc", true);
 
-    expect(fromSpy).toHaveBeenCalledWith("user_quests");
-    const synced = getAscensionState();
-    expect(synced.totalXp).toBe(250);
-    expect(synced.quests["daily_watchlist"]?.completed).toBe(true);
-    expect(synced.quests["daily_watchlist"]?.claimed).toBe(true);
-    // Local progress 6 > cloud 3 is preserved
-    expect(synced.quests["weekly_watch_10"]?.progress).toBe(6);
-  });
+      expect(fromSpy).toHaveBeenCalledWith("user_quests");
+      const synced = getAscensionState();
+      expect(synced.totalXp).toBe(250);
+      expect(synced.quests["daily_watchlist"]?.completed).toBe(true);
+      expect(synced.quests["daily_watchlist"]?.claimed).toBe(true);
+      // Local progress 6 > cloud 3 is preserved
+      expect(synced.quests["weekly_watch_10"]?.progress).toBe(6);
+    },
+  );
 
   it("claimQuestReward pushes claim_user_quest RPC when authenticated", async () => {
     const state = getAscensionState();

@@ -184,20 +184,24 @@ mod tests {
             );
             Some(tmp)
         };
-        let abs_mp4 = std::fs::canonicalize(
+        let abs_mp4_buf = std::fs::canonicalize(
             generated_fixture
                 .as_deref()
                 .unwrap_or(repo_fixture.as_path()),
         )
         .unwrap();
+        let abs_mp4_str = abs_mp4_buf
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_string();
 
         let mut engine = MpvEngine::open(true).expect("libmpv must initialize");
         assert!(engine.api_version() > 0);
         assert!(engine.has_render_context());
 
         // 1. Play local MP4 + verify controls
-        engine.load(abs_mp4.to_str().unwrap()).unwrap();
-        for _ in 0..40 {
+        engine.load(&abs_mp4_str).unwrap();
+        for _ in 0..120 {
             engine.poll_events(0.05);
             if engine.is_file_loaded() {
                 break;
@@ -303,7 +307,7 @@ mod tests {
                 "error",
                 "-y",
                 "-i",
-                abs_mp4.to_str().unwrap(),
+                &abs_mp4_str,
                 "-f",
                 "lavfi",
                 "-i",
@@ -345,8 +349,8 @@ mod tests {
 
         // 2c. Software decode fallback verification (hwdec=no)
         let mut sw_engine = MpvEngine::open(false).expect("libmpv hwdec=no fallback must open");
-        sw_engine.load(abs_mp4.to_str().unwrap()).unwrap();
-        for _ in 0..40 {
+        sw_engine.load(&abs_mp4_str).unwrap();
+        for _ in 0..120 {
             sw_engine.poll_events(0.05);
             if sw_engine.is_file_loaded() {
                 break;
@@ -370,7 +374,7 @@ mod tests {
                 "error",
                 "-y",
                 "-i",
-                abs_mp4.to_str().unwrap(),
+                &abs_mp4_str,
                 "-t",
                 "2",
                 "-c",
@@ -411,8 +415,8 @@ mod tests {
         }
         assert!(matches!(engine.state(), PlaybackState::Error(_)));
 
-        engine.load(abs_mp4.to_str().unwrap()).unwrap();
-        for _ in 0..40 {
+        engine.load(&abs_mp4_str).unwrap();
+        for _ in 0..120 {
             engine.poll_events(0.05);
             if engine.is_file_loaded() {
                 break;

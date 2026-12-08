@@ -5481,7 +5481,7 @@ httpd.serve_forever()
             .expect("python3 https server");
 
         let mut port = None;
-        for _ in 0..40 {
+        for _ in 0..200 {
             if let Ok(p) = std::fs::read_to_string(&port_file) {
                 if let Ok(n) = p.trim().parse::<u16>() {
                     port = Some(n);

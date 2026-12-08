@@ -319,9 +319,21 @@ jobs:
           retention-days: 14
 
   macos-acceptance:
-    name: Stage 3 — macOS ARM64 Native Acceptance
+    name: Stage 3 — macOS Native Acceptance (${{ matrix.label }})
     needs: [repo-validation]
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            expected_arch: arm64
+          - label: macos-intel
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            expected_arch: x86_64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: "4"
@@ -331,19 +343,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - name: Restore Rust cache (bypassable)
         if: ${{ inputs.bypass_cache != true }}
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-          shared-key: macos-arm64-${{ runner.os }}-${{ runner.arch }}
+          shared-key: ${{ matrix.label }}-${{ runner.os }}-${{ runner.arch }}
           cache-on-failure: false
 
       - name: Install macOS pkg-config, FFmpeg & libmpv
         run: |
-          test "$(uname -m)" = "arm64"
+          ACTUAL_ARCH="$(uname -m)"
+          echo "macOS runner architecture: $ACTUAL_ARCH (expected ${{ matrix.expected_arch }})"
+          test "$ACTUAL_ARCH" = "${{ matrix.expected_arch }}"
           brew install pkg-config ffmpeg mpv
           echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
 
@@ -354,12 +368,12 @@ jobs:
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
         run: |
           set -euo pipefail
-          mkdir -p ci-logs/macos-arm64 "dist/Zenkai Desktop.app/Contents/MacOS"
-          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee ci-logs/macos-arm64/cargo-test.log
-          cargo build --manifest-path rust/Cargo.toml --release --target aarch64-apple-darwin -p zenkai-ui 2>&1 | tee ci-logs/macos-arm64/cargo-build.log
-          BIN="rust/target/aarch64-apple-darwin/release/zenkai-ui"
-          "$BIN" --version | tee ci-logs/macos-arm64/probe.log
-          "$BIN" --probe 2>&1 | tee -a ci-logs/macos-arm64/probe.log
+          mkdir -p "ci-logs/${{ matrix.label }}" "dist/Zenkai Desktop.app/Contents/MacOS"
+          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-test.log"
+          cargo build --manifest-path rust/Cargo.toml --release --target "${{ matrix.target }}" -p zenkai-ui 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-build.log"
+          BIN="rust/target/${{ matrix.target }}/release/zenkai-ui"
+          "$BIN" --version | tee "ci-logs/${{ matrix.label }}/probe.log"
+          "$BIN" --probe 2>&1 | tee -a "ci-logs/${{ matrix.label }}/probe.log"
           cp "$BIN" "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
           cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -372,18 +386,18 @@ jobs:
           </dict></plist>
           EOF
           command -v codesign && xcrun notarytool --version || echo "Signing/notarization tools checked."
-          tar -C dist -czf "dist/zenkai-desktop-${{ env.PKG_VERSION }}-macos-arm64-ci.tar.gz" "Zenkai Desktop.app"
-          (cd dist && shasum -a 256 "zenkai-desktop-${{ env.PKG_VERSION }}-macos-arm64-ci.tar.gz" > SHA256SUMS-macos-arm64.txt)
+          tar -C dist -czf "dist/zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}-ci.tar.gz" "Zenkai Desktop.app"
+          (cd dist && shasum -a 256 "zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}-ci.tar.gz" > "SHA256SUMS-${{ matrix.label }}.txt")
 
       - name: Upload macOS logs & CI artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-acceptance-macos-arm64-${{ github.run_id }}
+          name: macos-acceptance-${{ matrix.label }}-${{ github.run_id }}
           path: |
-            ci-logs/macos-arm64/
+            ci-logs/${{ matrix.label }}/
             dist/*.tar.gz
-            dist/SHA256SUMS-macos-arm64.txt
+            dist/SHA256SUMS-*.txt
           if-no-files-found: warn
           retention-days: 14
 
@@ -429,13 +443,12 @@ jobs:
               "Stage 2 — Rust Validation, Security & Updater E2E:$RES_STAGE2" \
               "Stage 3 — Linux Native Acceptance & Packaging:$RES_LINUX_PKG" \
               "Stage 3 — Windows Native Acceptance:$RES_WINDOWS" \
-              "Stage 3 — macOS ARM64 Native Acceptance:$RES_MACOS"
+              "Stage 3 — macOS (arm64 + intel) Acceptance:$RES_MACOS"
             do
               name="${pair%%:*}"
               raw="${pair##*:}"
               echo "| $name | \`$raw\` | **$(map_status "$raw")** |"
             done
-            echo "| Stage 3 — macOS Intel (x86_64) | \`out-of-scope\` | **BLOCKED (macOS Intel runner omitted due to >30m Homebrew source-build bottleneck)** |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
           for raw in "$RES_STAGE1" "$RES_STAGE2" "$RES_LINUX_PKG" "$RES_WINDOWS" "$RES_MACOS"; do

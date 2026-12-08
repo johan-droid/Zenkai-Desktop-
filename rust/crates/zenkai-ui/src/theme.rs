@@ -1,5 +1,5 @@
 use iced::theme::Palette;
-use iced::widget::container;
+use iced::widget::{button, container};
 use iced::{Background, Border, Color, Theme};
 
 pub fn accent_color(accent: &str, dark: bool) -> Color {
@@ -93,6 +93,147 @@ pub fn novel_surface_style(novel_theme: &str) -> container::Style {
             color: border_c,
             width: 1.0,
             radius: 10.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub fn sidebar_style(accent: &str, dark: bool) -> container::Style {
+    let ac = accent_color(accent, dark);
+    let bg = if dark {
+        Color::from_rgb8(11, 14, 22)
+    } else {
+        Color::from_rgb8(241, 245, 249)
+    };
+    container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: Color { a: 0.14, ..ac },
+            width: 1.0,
+            radius: 0.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub fn hero_banner_style(accent: &str, dark: bool) -> container::Style {
+    let ac = accent_color(accent, dark);
+    let bg = if dark {
+        Color::from_rgba8(15, 20, 32, 0.96)
+    } else {
+        Color::from_rgba8(236, 242, 250, 0.98)
+    };
+    container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: Color { a: 0.35, ..ac },
+            width: 1.5,
+            radius: 14.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub fn poster_placeholder_style(accent: &str, dark: bool) -> container::Style {
+    let ac = accent_color(accent, dark);
+    let bg = if dark {
+        Color::from_rgb8(22, 28, 42)
+    } else {
+        Color::from_rgb8(226, 232, 240)
+    };
+    container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: Color { a: 0.18, ..ac },
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub fn nav_button_style(
+    _theme: &Theme,
+    status: button::Status,
+    accent: &str,
+    dark: bool,
+    active: bool,
+) -> button::Style {
+    let ac = accent_color(accent, dark);
+    let text_color = if active {
+        ac
+    } else if dark {
+        Color::from_rgb8(203, 213, 225)
+    } else {
+        Color::from_rgb8(30, 41, 59)
+    };
+    let bg = if active {
+        Some(Background::Color(Color { a: 0.16, ..ac }))
+    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+        Some(Background::Color(if dark {
+            Color::from_rgba8(255, 255, 255, 0.06)
+        } else {
+            Color::from_rgba8(15, 23, 42, 0.06)
+        }))
+    } else {
+        None
+    };
+    button::Style {
+        background: bg,
+        text_color,
+        border: Border {
+            color: if active {
+                Color { a: 0.45, ..ac }
+            } else {
+                Color::TRANSPARENT
+            },
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub fn pill_button_style(
+    _theme: &Theme,
+    status: button::Status,
+    accent: &str,
+    dark: bool,
+    active: bool,
+) -> button::Style {
+    let ac = accent_color(accent, dark);
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let bg = if active {
+        Color { a: 0.22, ..ac }
+    } else if hovered {
+        if dark {
+            Color::from_rgba8(255, 255, 255, 0.10)
+        } else {
+            Color::from_rgba8(15, 23, 42, 0.10)
+        }
+    } else if dark {
+        Color::from_rgba8(30, 37, 54, 0.90)
+    } else {
+        Color::from_rgba8(226, 232, 240, 0.92)
+    };
+    let text_color = if active {
+        ac
+    } else if dark {
+        Color::from_rgb8(226, 232, 240)
+    } else {
+        Color::from_rgb8(15, 23, 42)
+    };
+    button::Style {
+        background: Some(Background::Color(bg)),
+        text_color,
+        border: Border {
+            color: if active {
+                Color { a: 0.65, ..ac }
+            } else {
+                Color::from_rgba8(148, 163, 184, 0.22)
+            },
+            width: 1.0,
+            radius: 8.0.into(),
         },
         ..Default::default()
     }

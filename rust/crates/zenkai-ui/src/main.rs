@@ -10,7 +10,7 @@ use iced::widget::{
 };
 use iced::{window, Element, Length, Size, Subscription, Task, Theme};
 use novel::{load_local_novel, LoadedNovel};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -394,6 +394,7 @@ enum Message {
     RemoveDownload(String),
     LoadDiscover,
     DiscoverLoaded(u64, Result<Vec<AnimeSummary>, String>),
+    CoverImageLoaded(String, Option<Vec<u8>>),
     DetailsLoaded(u64, Result<MediaDetails, String>),
     OpenMangaChapter(MangaChapter),
     PrevMangaChapter,
@@ -565,6 +566,8 @@ struct ZenkaiApp {
     novel_bookmarked: bool,
     novel_error: Option<String>,
     storage_notice: Option<String>,
+    cover_images: HashMap<String, image::Handle>,
+    cover_fetching: HashSet<String>,
 }
 
 impl ZenkaiApp {
@@ -693,6 +696,8 @@ impl ZenkaiApp {
             novel_bookmarked: false,
             novel_error: None,
             storage_notice: None,
+            cover_images: HashMap::new(),
+            cover_fetching: HashSet::new(),
         };
 
         if !spawn_tasks {
@@ -901,6 +906,36 @@ impl ZenkaiApp {
             },
             move |r| Message::DiscoverLoaded(seq, r),
         )
+    }
+
+    fn fetch_missing_covers(&mut self) -> Task<Message> {
+        let mut urls: Vec<String> = Vec::new();
+        for item in self.items.iter().take(24) {
+            if let Some(u) = &item.cover_image {
+                if !self.cover_images.contains_key(u) && self.cover_fetching.insert(u.clone()) {
+                    urls.push(u.clone());
+                }
+            }
+        }
+        if let Some(hero) = self.items.first() {
+            if let Some(b) = &hero.banner_image {
+                if !self.cover_images.contains_key(b) && self.cover_fetching.insert(b.clone()) {
+                    urls.push(b.clone());
+                }
+            }
+        }
+        if urls.is_empty() {
+            return Task::none();
+        }
+        Task::batch(urls.into_iter().map(|url| {
+            Task::perform(
+                async move {
+                    let bytes = fetch_image_bytes(&url).await.ok();
+                    (url, bytes)
+                },
+                |(u, bytes)| Message::CoverImageLoaded(u, bytes),
+            )
+        }))
     }
 
     fn trigger_community_fetch(&mut self) -> Task<Message> {
@@ -1850,8 +1885,16 @@ impl ZenkaiApp {
                             self.selected_anime = items.first().cloned();
                         }
                         self.items = items;
+                        return self.fetch_missing_covers();
                     }
                     Err(e) => self.error = Some(e),
+                }
+                Task::none()
+            }
+            Message::CoverImageLoaded(url, bytes) => {
+                self.cover_fetching.remove(&url);
+                if let Some(b) = bytes {
+                    self.cover_images.insert(url, image::Handle::from_bytes(b));
                 }
                 Task::none()
             }
@@ -2472,6 +2515,9 @@ impl ZenkaiApp {
                         average_score: None,
                         format: None,
                         media_type: Some("ANIME".into()),
+                        cover_image: None,
+                        banner_image: None,
+                        genres: Vec::new(),
                     });
                 self.selected_anime = Some(summary);
                 self.update(Message::SelectEpisode(episode))
@@ -2499,6 +2545,9 @@ impl ZenkaiApp {
                     average_score: None,
                     format: rel.format,
                     media_type: Some(rel.media_type),
+                    cover_image: None,
+                    banner_image: None,
+                    genres: Vec::new(),
                 };
                 self.update(Message::SelectAnime(summary))
             }
@@ -2656,31 +2705,33 @@ impl ZenkaiApp {
     }
 
     fn view(&self) -> Element<'_, Message> {
+        let is_dark = self.settings.theme != "light";
+        let accent = self.settings.accent_preset.clone();
+
         let nav_btn = |label: &'static str, r: Route| {
             let active = self.route == r;
-            let prefix = if active { "• " } else { "" };
-            button(text(format!("{prefix}{label}")))
-                .style(if active {
-                    button::primary
-                } else {
-                    button::secondary
-                })
+            let ac = accent.clone();
+            let prefix = if active { "▸ " } else { "  " };
+            button(text(format!("{prefix}{label}")).size(14))
+                .style(move |t, st| theme::nav_button_style(t, st, &ac, is_dark, active))
+                .padding([8, 12])
                 .width(Length::Fill)
                 .on_press(Message::Navigate(r))
         };
 
-        let is_dark = self.settings.theme != "light";
-        let accent = self.settings.accent_preset.clone();
-
         let mut side_col = column![
-            text("Zenkai Native").size(20),
-            text(format!("v{APP_VERSION} · {}", self.settings.accent_preset)).size(12),
+            column![
+                text("ZENKAI").size(22),
+                text(format!("v{APP_VERSION} · {}", self.settings.accent_preset)).size(11),
+            ]
+            .spacing(2)
+            .padding([0, 4]),
             nav_btn("Discover", Route::Discover),
             nav_btn("Schedule", Route::Schedule),
             nav_btn("My List", Route::Watchlist),
             nav_btn("Details", Route::Details),
         ]
-        .spacing(8);
+        .spacing(6);
         if !self.settings.anime_only_mode {
             side_col = side_col
                 .push(nav_btn("Reader", Route::MangaReader))
@@ -2695,30 +2746,53 @@ impl ZenkaiApp {
             .push(nav_btn("Updates", Route::Updates))
             .push(nav_btn("Settings", Route::Settings));
 
-        let sidebar = container(side_col).width(Length::Fixed(190.0)).padding(16);
+        let ac_side = accent.clone();
+        let sidebar = container(side_col)
+            .style(move |_| theme::sidebar_style(&ac_side, is_dark))
+            .width(Length::Fixed(196.0))
+            .height(Length::Fill)
+            .padding(14);
+
+        let kind_btn = |label: &'static str, kind: &'static str| {
+            let active = self.catalog_kind == kind;
+            let ac = accent.clone();
+            button(text(label).size(13))
+                .style(move |t, st| theme::pill_button_style(t, st, &ac, is_dark, active))
+                .padding([7, 14])
+                .on_press(Message::SwitchCatalogKind(kind))
+        };
 
         let mut header_row = row![
             text_input("Search anime & manga (Enter for AniList)...", &self.search)
                 .on_input(Message::SearchChanged)
                 .on_submit(Message::SubmitSearch)
+                .padding([8, 12])
                 .width(Length::Fill),
-            button("Anime").on_press(Message::SwitchCatalogKind("ANIME")),
+            kind_btn("Anime", "ANIME"),
         ]
-        .spacing(8);
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
         if !self.settings.anime_only_mode {
             header_row = header_row
-                .push(button("Movies").on_press(Message::SwitchCatalogKind("MOVIE")))
-                .push(button("Manga").on_press(Message::SwitchCatalogKind("MANGA")));
+                .push(kind_btn("Movies", "MOVIE"))
+                .push(kind_btn("Manga", "MANGA"));
         }
+        let ac_theme = accent.clone();
         let header = header_row.push(
-            button(if self.settings.theme == "light" {
-                "Dark"
-            } else {
-                "Light"
-            })
+            button(
+                text(if self.settings.theme == "light" {
+                    "Dark"
+                } else {
+                    "Light"
+                })
+                .size(13),
+            )
+            .style(move |t, st| theme::pill_button_style(t, st, &ac_theme, is_dark, false))
+            .padding([7, 14])
             .on_press(Message::ToggleTheme),
         );
 
+        let ac_welcome = accent.clone();
         let welcome_banner: Option<Element<'_, Message>> = if !self.settings.first_launch_seen {
             Some(
                 container(
@@ -2733,7 +2807,7 @@ impl ZenkaiApp {
                     ]
                     .spacing(12),
                 )
-                .style(move |t| theme::card_style(t, &accent, is_dark))
+                .style(move |t| theme::card_style(t, &ac_welcome, is_dark))
                 .padding(12)
                 .into(),
             )
@@ -2859,45 +2933,207 @@ impl ZenkaiApp {
                     .into()
                 } else {
                     let q = self.search.to_lowercase();
-                    let list = self
+                    let filtered: Vec<&AnimeSummary> = self
                         .items
                         .iter()
                         .filter(|i| q.is_empty() || i.title.to_lowercase().contains(&q))
-                        .fold(column![].spacing(6), |col, item| {
+                        .collect();
+
+                    let mut discover_content = column![].spacing(14);
+
+                    if q.is_empty() {
+                        if let Some(hero) = filtered.first().copied() {
+                            let hero_mtype =
+                                hero.media_type.as_deref().unwrap_or(self.catalog_kind);
+                            let hero_in_list = self.is_in_watchlist(hero.id, hero_mtype);
+                            let ac_hero = accent.clone();
+                            let ac_open = accent.clone();
+                            let ac_list = accent.clone();
+
+                            let hero_poster: Element<'_, Message> = if let Some(handle) = hero
+                                .cover_image
+                                .as_ref()
+                                .and_then(|u| self.cover_images.get(u))
+                            {
+                                container(
+                                    image(handle.clone())
+                                        .width(Length::Fixed(130.0))
+                                        .height(Length::Fixed(185.0))
+                                        .content_fit(iced::ContentFit::Cover),
+                                )
+                                .into()
+                            } else {
+                                container(text("FEATURED").size(12))
+                                    .style(move |_| {
+                                        theme::poster_placeholder_style(&ac_hero, is_dark)
+                                    })
+                                    .width(Length::Fixed(130.0))
+                                    .height(Length::Fixed(185.0))
+                                    .center_x(Length::Fixed(130.0))
+                                    .center_y(Length::Fixed(185.0))
+                                    .into()
+                            };
+
+                            let hero_meta = format!(
+                                "{} · {} · ★ {}",
+                                hero.format.as_deref().unwrap_or(hero_mtype),
+                                hero.episodes
+                                    .map_or("Ongoing".into(), |e| format!("{e} eps")),
+                                hero.average_score
+                                    .map_or("N/A".into(), |s| format!("{s}%")),
+                            );
+                            let genres_line = if hero.genres.is_empty() {
+                                "Trending Now on AniList".to_string()
+                            } else {
+                                hero.genres.join(" · ")
+                            };
+
+                            let ac_box = accent.clone();
+                            let hero_card = container(
+                                row![
+                                    hero_poster,
+                                    column![
+                                        text("FEATURED SPOTLIGHT").size(11),
+                                        text(hero.title.clone()).size(24),
+                                        text(hero_meta).size(13),
+                                        text(genres_line).size(12),
+                                        row![
+                                            button(text("▶  Open & Watch").size(14))
+                                                .style(move |t, st| theme::pill_button_style(
+                                                    t, st, &ac_open, is_dark, true
+                                                ))
+                                                .padding([9, 18])
+                                                .on_press(Message::SelectAnime(hero.clone())),
+                                            button(
+                                                text(if hero_in_list {
+                                                    "✓ In My List"
+                                                } else {
+                                                    "+ My List"
+                                                })
+                                                .size(14),
+                                            )
+                                            .style(move |t, st| theme::pill_button_style(
+                                                t,
+                                                st,
+                                                &ac_list,
+                                                is_dark,
+                                                hero_in_list
+                                            ))
+                                            .padding([9, 16])
+                                            .on_press(Message::ToggleWatchlist(hero.clone())),
+                                        ]
+                                        .spacing(10),
+                                    ]
+                                    .spacing(8)
+                                    .width(Length::Fill),
+                                ]
+                                .spacing(18)
+                                .align_y(iced::Alignment::Center),
+                            )
+                            .style(move |_| theme::hero_banner_style(&ac_box, is_dark))
+                            .padding(16)
+                            .width(Length::Fill);
+
+                            discover_content = discover_content.push(hero_card);
+                        }
+                    }
+
+                    let mut grid = column![].spacing(12);
+                    for chunk in filtered.chunks(4) {
+                        let mut grid_row = row![].spacing(12);
+                        for item in chunk {
                             let mtype = item.media_type.as_deref().unwrap_or(self.catalog_kind);
                             let in_list = self.is_in_watchlist(item.id, mtype);
-                            col.push(
-                                row![
-                                    text(format!(
-                                        "{} · {} units · score {}",
-                                        item.title,
-                                        item.episodes.map_or("?".into(), |e| e.to_string()),
-                                        item.average_score.map_or("?".into(), |s| s.to_string())
-                                    ))
-                                    .width(Length::Fill),
-                                    button(if in_list { "Saved" } else { "+ List" })
-                                        .style(if in_list {
-                                            button::primary
-                                        } else {
-                                            button::secondary
-                                        })
-                                        .on_press(Message::ToggleWatchlist(item.clone())),
-                                    button("Open").on_press(Message::SelectAnime(item.clone())),
+                            let ac_card = accent.clone();
+                            let ac_ph = accent.clone();
+                            let ac_b1 = accent.clone();
+                            let ac_b2 = accent.clone();
+
+                            let poster: Element<'_, Message> = if let Some(handle) = item
+                                .cover_image
+                                .as_ref()
+                                .and_then(|u| self.cover_images.get(u))
+                            {
+                                image(handle.clone())
+                                    .width(Length::Fill)
+                                    .height(Length::Fixed(210.0))
+                                    .content_fit(iced::ContentFit::Cover)
+                                    .into()
+                            } else {
+                                container(text(item.title.clone()).size(13))
+                                    .style(move |_| {
+                                        theme::poster_placeholder_style(&ac_ph, is_dark)
+                                    })
+                                    .width(Length::Fill)
+                                    .height(Length::Fixed(210.0))
+                                    .padding(10)
+                                    .center_y(Length::Fixed(210.0))
+                                    .into()
+                            };
+
+                            let meta = format!(
+                                "{} · {} · ★ {}",
+                                item.format.as_deref().unwrap_or(mtype),
+                                item.episodes.map_or("?".into(), |e| format!("{e} ep")),
+                                item.average_score
+                                    .map_or("?".into(), |s| format!("{s}%")),
+                            );
+
+                            let card = container(
+                                column![
+                                    poster,
+                                    text(item.title.clone()).size(14),
+                                    text(meta).size(11),
+                                    row![
+                                        button(text("Open").size(12))
+                                            .style(move |t, st| theme::pill_button_style(
+                                                t, st, &ac_b1, is_dark, true
+                                            ))
+                                            .padding([6, 12])
+                                            .width(Length::Fill)
+                                            .on_press(Message::SelectAnime((*item).clone())),
+                                        button(text(if in_list { "✓" } else { "+" }).size(12))
+                                            .style(move |t, st| theme::pill_button_style(
+                                                t, st, &ac_b2, is_dark, in_list
+                                            ))
+                                            .padding([6, 10])
+                                            .on_press(Message::ToggleWatchlist((*item).clone())),
+                                    ]
+                                    .spacing(6),
                                 ]
-                                .spacing(8)
-                                .padding(iced::Padding {
-                                    right: 16.0,
-                                    ..iced::Padding::ZERO
-                                }),
+                                .spacing(6),
                             )
-                        });
+                            .style(move |t| theme::card_style(t, &ac_card, is_dark))
+                            .padding(10)
+                            .width(Length::FillPortion(1));
+
+                            grid_row = grid_row.push(card);
+                        }
+                        for _ in chunk.len()..4 {
+                            grid_row = grid_row.push(
+                                container(text(""))
+                                    .width(Length::FillPortion(1))
+                                    .padding(10),
+                            );
+                        }
+                        grid = grid.push(grid_row);
+                    }
+                    discover_content = discover_content.push(grid);
+
                     let mut col = column![toolbar];
                     if has_continue {
                         col = col
                             .push(text("Continue Watching & Reading").size(15))
                             .push(continue_items);
                     }
-                    col.push(scrollable(list)).spacing(8).into()
+                    col.push(scrollable(
+                        discover_content.padding(iced::Padding {
+                            right: 12.0,
+                            ..iced::Padding::ZERO
+                        }),
+                    ))
+                    .spacing(10)
+                    .into()
                 }
             }
             Route::Schedule => {
@@ -2940,6 +3176,9 @@ impl ZenkaiApp {
                             average_score: None,
                             format: None,
                             media_type: Some(w.media_type.clone()),
+                            cover_image: None,
+                            banner_image: None,
+                            genres: Vec::new(),
                         };
                         c.push(
                             row![
@@ -4618,6 +4857,9 @@ mod tests {
             average_score: Some(88),
             format: Some("TV".into()),
             media_type: Some("ANIME".into()),
+            cover_image: None,
+            banner_image: None,
+            genres: Vec::new(),
         };
 
         let _ = app.update(Message::ToggleTheme);
@@ -4671,6 +4913,9 @@ mod tests {
                 average_score: Some(91),
                 format: Some("TV".into()),
                 media_type: Some("ANIME".into()),
+                cover_image: None,
+                banner_image: None,
+                genres: Vec::new(),
             }));
             let _ = app.update(Message::SelectAnime(AnimeSummary {
                 id: 99,
@@ -4679,6 +4924,9 @@ mod tests {
                 average_score: Some(91),
                 format: Some("TV".into()),
                 media_type: Some("ANIME".into()),
+                cover_image: None,
+                banner_image: None,
+                genres: Vec::new(),
             }));
             let _ = app.update(Message::SelectEpisode(4));
             let _ = app.update(Message::SeekChanged(515.0));
@@ -5052,6 +5300,9 @@ mod tests {
                 average_score: Some(85),
                 format: Some("TV".into()),
                 media_type: Some("ANIME".into()),
+                cover_image: None,
+                banner_image: None,
+                genres: Vec::new(),
             }));
             let _ = app.update(Message::SelectEpisode(2));
             app.duration_sec = 600.0;

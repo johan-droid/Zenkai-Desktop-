@@ -12,6 +12,44 @@ pub struct AnimeSummary {
     pub average_score: Option<u32>,
     pub format: Option<String>,
     pub media_type: Option<String>,
+    #[serde(default)]
+    pub cover_image: Option<String>,
+    #[serde(default)]
+    pub banner_image: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+}
+
+fn summary_from_anilist_json(m: &serde_json::Value, media_type: &str) -> AnimeSummary {
+    AnimeSummary {
+        id: m["id"].as_u64().unwrap_or(0),
+        title: m["title"]["english"]
+            .as_str()
+            .or_else(|| m["title"]["romaji"].as_str())
+            .unwrap_or("Unknown")
+            .to_string(),
+        episodes: m["episodes"]
+            .as_u64()
+            .or_else(|| m["chapters"].as_u64())
+            .map(|v| v as u32),
+        average_score: m["averageScore"].as_u64().map(|v| v as u32),
+        format: m["format"].as_str().map(ToString::to_string),
+        media_type: Some(media_type.to_string()),
+        cover_image: m["coverImage"]["extraLarge"]
+            .as_str()
+            .or_else(|| m["coverImage"]["large"].as_str())
+            .map(ToString::to_string),
+        banner_image: m["bannerImage"].as_str().map(ToString::to_string),
+        genres: m["genres"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|g| g.as_str().map(ToString::to_string))
+                    .take(4)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
 }
 
 /// Builds a reqwest client with bounded timeout and per-hop SSRF redirect validation.
@@ -47,18 +85,7 @@ pub fn load_bundled_home_snapshot(path: &Path) -> Result<Vec<AnimeSummary>> {
     Ok(arr
         .into_iter()
         .take(30)
-        .map(|m| AnimeSummary {
-            id: m["id"].as_u64().unwrap_or(0),
-            title: m["title"]["english"]
-                .as_str()
-                .or_else(|| m["title"]["romaji"].as_str())
-                .unwrap_or("Unknown")
-                .to_string(),
-            episodes: m["episodes"].as_u64().map(|x| x as u32),
-            average_score: m["averageScore"].as_u64().map(|x| x as u32),
-            format: m["format"].as_str().map(ToString::to_string),
-            media_type: Some("ANIME".to_string()),
-        })
+        .map(|m| summary_from_anilist_json(&m, "ANIME"))
         .collect())
 }
 
@@ -89,6 +116,9 @@ pub async fn fetch_anilist_catalog_paged(
             chapters
             averageScore
             format
+            genres
+            coverImage { extraLarge large }
+            bannerImage
           }
         }
       }
@@ -117,21 +147,7 @@ pub async fn fetch_anilist_catalog_paged(
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .map(|m| AnimeSummary {
-            id: m["id"].as_u64().unwrap_or(0),
-            title: m["title"]["english"]
-                .as_str()
-                .or_else(|| m["title"]["romaji"].as_str())
-                .unwrap_or("Unknown")
-                .to_string(),
-            episodes: m["episodes"]
-                .as_u64()
-                .or_else(|| m["chapters"].as_u64())
-                .map(|v| v as u32),
-            average_score: m["averageScore"].as_u64().map(|v| v as u32),
-            format: m["format"].as_str().map(ToString::to_string),
-            media_type: Some(media_type.to_string()),
-        })
+        .map(|m| summary_from_anilist_json(&m, media_type))
         .collect();
     Ok(items)
 }
@@ -153,6 +169,9 @@ pub async fn fetch_anilist_movies(limit: usize) -> Result<Vec<AnimeSummary>> {
             episodes
             averageScore
             format
+            genres
+            coverImage { extraLarge large }
+            bannerImage
           }
         }
       }
@@ -176,18 +195,7 @@ pub async fn fetch_anilist_movies(limit: usize) -> Result<Vec<AnimeSummary>> {
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .map(|m| AnimeSummary {
-            id: m["id"].as_u64().unwrap_or(0),
-            title: m["title"]["english"]
-                .as_str()
-                .or_else(|| m["title"]["romaji"].as_str())
-                .unwrap_or("Unknown")
-                .to_string(),
-            episodes: m["episodes"].as_u64().map(|v| v as u32),
-            average_score: m["averageScore"].as_u64().map(|v| v as u32),
-            format: m["format"].as_str().map(ToString::to_string),
-            media_type: Some("MOVIE".to_string()),
-        })
+        .map(|m| summary_from_anilist_json(&m, "MOVIE"))
         .collect();
     Ok(items)
 }
@@ -765,6 +773,9 @@ pub async fn search_anilist(
             chapters
             averageScore
             format
+            genres
+            coverImage { extraLarge large }
+            bannerImage
           }
         }
       }
@@ -792,21 +803,7 @@ pub async fn search_anilist(
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .map(|m| AnimeSummary {
-            id: m["id"].as_u64().unwrap_or(0),
-            title: m["title"]["english"]
-                .as_str()
-                .or_else(|| m["title"]["romaji"].as_str())
-                .unwrap_or("Unknown")
-                .to_string(),
-            episodes: m["episodes"]
-                .as_u64()
-                .or_else(|| m["chapters"].as_u64())
-                .map(|v| v as u32),
-            average_score: m["averageScore"].as_u64().map(|v| v as u32),
-            format: m["format"].as_str().map(ToString::to_string),
-            media_type: Some(media_type.to_string()),
-        })
+        .map(|m| summary_from_anilist_json(&m, media_type))
         .collect();
     Ok(items)
 }

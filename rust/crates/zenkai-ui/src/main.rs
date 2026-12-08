@@ -5393,6 +5393,12 @@ mod tests {
         // 1. Generate TLS cert + key for local HTTPS server
         let cert_pem = tmp.join("cert.pem");
         let key_pem = tmp.join("key.pem");
+        let openssl_cnf = tmp.join("openssl.cnf");
+        std::fs::write(
+            &openssl_cnf,
+            "[req]\ndistinguished_name = dn\nx509_extensions = v3_ext\nprompt = no\n[dn]\nCN = 127.0.0.1\n[v3_ext]\nbasicConstraints = critical,CA:FALSE\nkeyUsage = critical,digitalSignature,keyEncipherment\nextendedKeyUsage = serverAuth\nsubjectAltName = IP:127.0.0.1\n",
+        )
+        .unwrap();
         let ssl_ok = std::process::Command::new("openssl")
             .args([
                 "req",
@@ -5402,16 +5408,8 @@ mod tests {
                 "-nodes",
                 "-days",
                 "1",
-                "-subj",
-                "/CN=127.0.0.1",
-                "-addext",
-                "basicConstraints=critical,CA:FALSE",
-                "-addext",
-                "keyUsage=critical,digitalSignature,keyEncipherment",
-                "-addext",
-                "extendedKeyUsage=serverAuth",
-                "-addext",
-                "subjectAltName=IP:127.0.0.1",
+                "-config",
+                openssl_cnf.to_str().unwrap(),
                 "-keyout",
                 key_pem.to_str().unwrap(),
                 "-out",

@@ -5403,6 +5403,7 @@ mod tests {
             .args([
                 "req",
                 "-x509",
+                "-sha256",
                 "-newkey",
                 "rsa:2048",
                 "-nodes",
@@ -5455,7 +5456,7 @@ mod tests {
 
         // 4. Start local HTTPS server via python3 stdlib ssl + http.server
         let port_file = tmp.join("port.txt");
-        let mut srv_child = std::process::Command::new("python3")
+        let srv_child = std::process::Command::new("python3")
             .args([
                 "-c",
                 r#"
@@ -5477,6 +5478,15 @@ httpd.serve_forever()
             ])
             .spawn()
             .expect("python3 https server");
+
+        struct KillOnDrop(std::process::Child);
+        impl Drop for KillOnDrop {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let _srv_guard = KillOnDrop(srv_child);
 
         let mut port = None;
         for _ in 0..200 {
@@ -5639,8 +5649,7 @@ httpd.serve_forever()
             assert_eq!(st_check.list_watchlist().unwrap().len(), 1);
         }));
 
-        let _ = srv_child.kill();
-        let _ = srv_child.wait();
+        drop(_srv_guard);
         let _ = std::fs::remove_dir_all(&tmp);
         run_res.unwrap();
     }

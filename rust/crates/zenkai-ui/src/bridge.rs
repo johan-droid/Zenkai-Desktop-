@@ -474,9 +474,7 @@ pub async fn dispatch_bridge(state: Arc<BridgeState>, req: BridgeRequest) -> Bri
 async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::Result<Value> {
     let p = &req.params;
     match req.method.as_str() {
-        "app:version" => Ok(json!(option_env!("ZENKAI_BUILD_VERSION")
-            .filter(|v| !v.is_empty())
-            .unwrap_or("1.1.1"))),
+        "app:version" => Ok(json!(crate::APP_VERSION)),
         "debug:log" => {
             if let Some(msg) = p.get("msg").and_then(|v| v.as_str()) {
                 tracing::warn!("[webview] {msg}");

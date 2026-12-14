@@ -5,6 +5,8 @@ import { useMedia } from '../hooks/useMedia'
 import { WatchInfoRail } from '../components/WatchRails'
 import { Footer } from '../components/Footer'
 import { useBackToDetails } from '../lib/backToDetails'
+import { useSpoilerFree } from '../lib/spoilerFree'
+import { buildWatchOrder, getNextSeasonCandidate, type WatchOrderMode } from '../lib/watchOrder'
 import {
   ChevronLeft,
   ChevronRight,
@@ -24,6 +26,7 @@ import {
   Check,
   Film,
   Smile,
+  Eye,
   EyeOff,
   LogOut,
   MessageSquare,
@@ -810,7 +813,12 @@ export default function WatchPage() {
   const prev = step(-1)
   const hasNext = next !== undefined
   const hasPrev = prev !== undefined
+  const [spoilerFree, setSpoilerFree] = useSpoilerFree()
+  const [watchOrderMode, setWatchOrderMode] = useState<WatchOrderMode>('recommended')
+  const watchOrder = useMemo(() => buildWatchOrder(a, watchOrderMode), [a, watchOrderMode])
+  const nextSeason = useMemo(() => getNextSeasonCandidate(a, watchOrderMode), [a, watchOrderMode])
   const sequel = a?.relations.edges.find((e) => e.relationType === 'SEQUEL' && e.node.type === 'ANIME')
+  const nextSeasonId = nextSeason?.id ?? sequel?.node.id
 
   if (anime.error) {
     return (
@@ -991,11 +999,21 @@ export default function WatchPage() {
                     <Link to={`/anime/${id}`} onClick={backTo(`/anime/${id}`)} className={flat}>
                       <Info className="size-3.5" /> Details
                     </Link>
-                    {sequel && (
-                      <Link to={`/watch/${sequel.node.id}`} className={flat}>
+                    {nextSeasonId && (
+                      <Link to={`/watch/${nextSeasonId}`} className={flat}>
                         Next season →
                       </Link>
                     )}
+                    <button
+                      type="button"
+                      aria-pressed={spoilerFree}
+                      title="Partial Spoiler-Free Mode: masks unwatched episode titles, summaries, and thumbnails"
+                      onClick={() => setSpoilerFree(!spoilerFree)}
+                      className={cn(flat, spoilerFree && 'border-accent/50 bg-accent/15 text-accent')}
+                    >
+                      {spoilerFree ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                      {spoilerFree ? 'Spoiler-Free: On' : 'Spoiler-Free'}
+                    </button>
                     <button type="button" onClick={() => setReportOpen(true)} className={flat}>
                       <Flag className="size-3.5" /> Report
                     </button>
@@ -1829,7 +1847,53 @@ export default function WatchPage() {
               {/* Episodes */}
               {!wide && a && available > 0 && (
                 <section data-tour="w-eps" className="mt-8" aria-label={isMovie ? 'More like this' : 'Episodes'}>
-                  {isMovie ? <MoreLikeThis items={similar.data ?? []} loading={similar.loading} /> : <EpisodeList total={total} available={available} current={ep} hrefFor={hrefFor} onPick={() => setLoadKind('episode')} info={eps} kinds={kinds} fallbackImg={a.bannerImage ?? a.coverImage.extraLarge} defaultRuntime={a.duration} />}
+                  {isMovie ? <MoreLikeThis items={similar.data ?? []} loading={similar.loading} /> : <EpisodeList total={total} available={available} current={ep} watchedUpTo={ep} hrefFor={hrefFor} onPick={() => setLoadKind('episode')} info={eps} kinds={kinds} fallbackImg={a.bannerImage ?? a.coverImage.extraLarge} defaultRuntime={a.duration} />}
+                </section>
+              )}
+
+              {watchOrder.length > 1 && (
+                <section className="mt-8 rounded-2xl border border-border/70 bg-card/60 p-4" aria-label="Watch Order">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <List className="size-4 text-accent" />
+                      <h2 className="font-display text-sm font-bold uppercase tracking-wider">Watch Order</h2>
+                    </div>
+                    <div role="group" aria-label="Watch order mode" className="flex flex-wrap gap-1.5">
+                      {(['recommended', 'release', 'chronological'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          aria-pressed={watchOrderMode === m}
+                          onClick={() => setWatchOrderMode(m)}
+                          className={cn(
+                            'rounded-full border px-3 py-1 text-xs font-semibold capitalize transition',
+                            watchOrderMode === m ? 'border-foreground bg-foreground text-background' : 'border-border text-muted hover:text-foreground',
+                          )}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="mb-3 text-[11px] text-muted">Based on direct 1-hop AniList relations; multi-hop franchise chronology may be partial.</p>
+                  <ol className="flex flex-wrap gap-2">
+                    {watchOrder.map((node, idx) => (
+                      <li key={node.id}>
+                        <Link
+                          to={`/watch/${node.id}`}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition',
+                            node.isCurrent ? 'border-accent bg-accent/15 text-foreground' : 'border-border/70 bg-card hover:bg-card-2 text-muted hover:text-foreground',
+                          )}
+                        >
+                          <span className="font-mono text-[10px] opacity-70">{idx + 1}.</span>
+                          <span className="max-w-[200px] truncate">{node.title}</span>
+                          {node.seasonYear ? <span className="text-[10px] opacity-60">({node.seasonYear})</span> : null}
+                          {node.optional && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-[9px] uppercase">Optional</span>}
+                        </Link>
+                      </li>
+                    ))}
+                  </ol>
                 </section>
               )}
             </>
@@ -1860,11 +1924,25 @@ export default function WatchPage() {
                 <Link to={`/anime/${id}`} onClick={backTo(`/anime/${id}`)} className={cn(pill, 'inline-flex items-center gap-1.5 border-border hover:bg-foreground hover:text-background')}>
                   <Info className="size-4" /> Details
                 </Link>
-                {sequel && (
-                  <Link to={`/watch/${sequel.node.id}`} className={cn(pill, 'border-transparent bg-accent text-accent-fg')}>
+                {nextSeasonId && (
+                  <Link to={`/watch/${nextSeasonId}`} className={cn(pill, 'border-transparent bg-accent text-accent-fg')}>
                     Next season →
                   </Link>
                 )}
+                <button
+                  type="button"
+                  aria-pressed={spoilerFree}
+                  title="Partial Spoiler-Free Mode: masks unwatched episode titles, summaries, and thumbnails"
+                  onClick={() => setSpoilerFree(!spoilerFree)}
+                  className={cn(
+                    pill,
+                    'inline-flex items-center gap-1.5',
+                    spoilerFree ? 'border-accent bg-accent/15 text-accent' : 'border-border bg-card hover:text-foreground',
+                  )}
+                >
+                  {spoilerFree ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  {spoilerFree ? 'Spoiler-Free: On' : 'Spoiler-Free'}
+                </button>
                 <button
                   type="button"
                   onClick={() => setReportOpen(true)}
@@ -1939,7 +2017,7 @@ export default function WatchPage() {
                 <motion.div key="recs" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="">
                   {a && available > 0 && (
                     <div data-tour="w-eps" className="h-[calc(100svh-2rem)] overflow-y-auto overscroll-contain pr-1 scrollbar-none">
-                      {isMovie ? <MoreLikeThis compact items={similar.data ?? []} loading={similar.loading} /> : <EpisodeList compact total={total} available={available} current={ep} hrefFor={hrefFor} onPick={() => setLoadKind('episode')} info={eps} kinds={kinds} fallbackImg={a.bannerImage ?? a.coverImage.extraLarge} defaultRuntime={a.duration} />}
+                      {isMovie ? <MoreLikeThis compact items={similar.data ?? []} loading={similar.loading} /> : <EpisodeList compact total={total} available={available} current={ep} watchedUpTo={ep} hrefFor={hrefFor} onPick={() => setLoadKind('episode')} info={eps} kinds={kinds} fallbackImg={a.bannerImage ?? a.coverImage.extraLarge} defaultRuntime={a.duration} />}
                     </div>
                   )}
                 </motion.div>

@@ -608,7 +608,9 @@ describe("auto-updater decisions (T14)", () => {
 
       await mod.applyUpdateAndRestart();
       expect(fs.readFileSync(installedAppImage)).toEqual(newPayload);
-      expect(fs.statSync(installedAppImage).mode & 0o111).toBe(0o111);
+      if (ORIG_PLATFORM !== "win32") {
+        expect(fs.statSync(installedAppImage).mode & 0o111).toBe(0o111);
+      }
       expect(fs.existsSync(`${installedAppImage}.old`)).toBe(false);
       expect(h.app.relaunch).toHaveBeenCalledWith({ execPath: installedAppImage });
     } finally {

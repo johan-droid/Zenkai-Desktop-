@@ -49,6 +49,7 @@ jobs:
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
       use_dev_trust: ${{ steps.meta.outputs.use_dev_trust }}
       trust_suffix: ${{ steps.meta.outputs.trust_suffix }}
+      signing_available: ${{ steps.meta.outputs.signing_available }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,6 +64,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_ALLOW_DEV_TRUST: ${{ inputs.allow_dev_trust }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          HAS_SIGNING_KEY: ${{ secrets.ZENKAI_UPDATE_SIGNING_KEY_B64 != '' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -90,10 +92,21 @@ jobs:
 
           USE_DEV_TRUST="false"
           TRUST_SUFFIX=""
+          SIGNING_AVAILABLE="false"
           if [ -n "${ZENKAI_UPDATE_PUBLIC_KEY_B64:-}" ]; then
             if [ "$ZENKAI_UPDATE_PUBLIC_KEY_B64" = "$ZENKAI_DEV_FALLBACK_KEY_B64" ]; then
               echo "::error::Ceremony public key must never equal the development fallback key."
               exit 1
+            fi
+            if [ "$HAS_SIGNING_KEY" != "true" ]; then
+              if [ "$IS_PRERELEASE" = "true" ]; then
+                echo "::warning::ZENKAI_UPDATE_SIGNING_KEY_B64 is not set; skipping signed Rust manifest generation for pre-release."
+              else
+                echo "::error::secrets.ZENKAI_UPDATE_SIGNING_KEY_B64 is required for production releases."
+                exit 1
+              fi
+            else
+              SIGNING_AVAILABLE="true"
             fi
           elif [ "$IS_PRERELEASE" = "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$INPUT_ALLOW_DEV_TRUST" = "true" ]; }; then
             USE_DEV_TRUST="true"
@@ -109,6 +122,7 @@ jobs:
           echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "use_dev_trust=$USE_DEV_TRUST" >> "$GITHUB_OUTPUT"
           echo "trust_suffix=$TRUST_SUFFIX" >> "$GITHUB_OUTPUT"
+          echo "signing_available=$SIGNING_AVAILABLE" >> "$GITHUB_OUTPUT"
 
   build-linux:
     name: 2a. Build & Verify Linux Release
@@ -163,6 +177,7 @@ jobs:
         env:
           ZENKAI_BUILD_VERSION: ${{ needs.validate-release.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64 }}
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
           TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
           USE_DEV_TRUST: ${{ needs.validate-release.outputs.use_dev_trust }}
@@ -283,6 +298,7 @@ jobs:
         env:
           ZENKAI_BUILD_VERSION: ${{ needs.validate-release.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64 }}
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
           TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
         run: |
@@ -359,6 +375,7 @@ jobs:
         env:
           ZENKAI_BUILD_VERSION: ${{ needs.validate-release.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64 }}
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
           TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
         run: |
@@ -395,20 +412,76 @@ jobs:
     name: 3. Stage Checksums, Manifest & Optional Publish
     needs: [validate-release, build-linux, build-windows, build-macos]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate-release.outputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@master
+        if: ${{ needs.validate-release.outputs.signing_available == 'true' }}
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ needs.validate-release.outputs.signing_available == 'true' }}
+        with:
+          workspaces: rust
+          shared-key: rust-release-stage-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
       - uses: actions/download-artifact@v8
         with:
           path: staged-release
 
-      - name: Consolidate SHA256SUMS & verify artifact integrity
+      - name: Generate manifests, sign (when ceremony key configured) & verify checksums
         shell: bash
+        env:
+          BUILD_VER: ${{ needs.validate-release.outputs.version }}
+          TAG: ${{ needs.validate-release.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          SIGNING_AVAILABLE: ${{ needs.validate-release.outputs.signing_available }}
+          ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
+          ZENKAI_UPDATE_SIGNING_KEY_B64: ${{ secrets.ZENKAI_UPDATE_SIGNING_KEY_B64 }}
         run: |
           set -euo pipefail
           mkdir -p release-bundle
           find staged-release -type f \( -name "*.deb" -o -name "*.tar.gz" -o -name "*.zip" \) -exec cp {} release-bundle/ \;
+
+          if [ "$SIGNING_AVAILABLE" = "true" ]; then
+            KEY_FILE="$(mktemp)"
+            trap 'shred -u "$KEY_FILE" 2>/dev/null || rm -f "$KEY_FILE"' EXIT
+            chmod 600 "$KEY_FILE"
+            printf '%s' "$ZENKAI_UPDATE_SIGNING_KEY_B64" | base64 -d > "$KEY_FILE"
+            KEY_BYTES="$(wc -c < "$KEY_FILE")"
+            if [ "$KEY_BYTES" -ne 32 ]; then
+              echo "::error::Decoded ZENKAI_UPDATE_SIGNING_KEY_B64 must be exactly 32 bytes (got $KEY_BYTES)"
+              exit 1
+            fi
+
+            SEQ="$(date +%s)"
+            node scripts/generate-rust-manifests.mjs \
+              --version "$BUILD_VER" \
+              --tag "$TAG" \
+              --dir release-bundle \
+              --repo "$GH_REPO" \
+              --seq "$SEQ"
+
+            for manifest in release-bundle/zenkai-rust-manifest-*.json; do
+              base="$(basename "$manifest")"
+              target="${base#zenkai-rust-manifest-}"
+              target="${target%.json}"
+              os="${target%%-*}"
+              arch="${target#*-}"
+              cargo run --manifest-path rust/Cargo.toml -q -p zenkai-core \
+                --example update_sign "$KEY_FILE" "$manifest" > "${manifest}.sig"
+              cargo run --manifest-path rust/Cargo.toml -q -p zenkai-core \
+                --example update_verify "$ZENKAI_UPDATE_PUBLIC_KEY_B64" "$manifest" "${manifest}.sig" "0.0.1" "$os" "$arch" 0
+            done
+          fi
+
           (cd release-bundle && sha256sum * > SHA256SUMS-rust.txt && sha256sum -c SHA256SUMS-rust.txt)
           ls -lh release-bundle/
 

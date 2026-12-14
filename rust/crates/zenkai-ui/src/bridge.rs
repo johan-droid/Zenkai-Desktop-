@@ -4,21 +4,21 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zenkai_api::{
-    browse_movies, browse_stremio_catalog, check_github_latest_release, clear_tmdb_credentials,
-    fetch_community_posts_paged, fetch_leaderboard, fetch_manga_chapters_source,
-    fetch_manga_home_source, fetch_manga_pages_source, fetch_movie_details, fetch_movies_home,
-    fetch_novel_chapter_content_source, fetch_novel_chapters_source, fetch_novel_detail_source,
-    fetch_novel_home_source, fetch_opensubtitles, fetch_stremio_manifest, fetch_stremio_meta,
-    fetch_stremio_streams, fetch_tv_season_episodes, forward_zenkai_api_json, has_tmdb_credentials,
-    resolve_anime_stream, safe_http_client, search_manga_source, search_movies_tmdb,
-    search_novels_source, set_tmdb_credentials,
+    browse_movies, browse_stremio_catalog, check_github_release_for_channel,
+    clear_tmdb_credentials, fetch_community_posts_paged, fetch_leaderboard,
+    fetch_manga_chapters_source, fetch_manga_home_source, fetch_manga_pages_source,
+    fetch_movie_details, fetch_movies_home, fetch_novel_chapter_content_source,
+    fetch_novel_chapters_source, fetch_novel_detail_source, fetch_novel_home_source,
+    fetch_opensubtitles, fetch_stremio_manifest, fetch_stremio_meta, fetch_stremio_streams,
+    fetch_tv_season_episodes, forward_zenkai_api_json, has_tmdb_credentials, resolve_anime_stream,
+    search_manga_source, search_movies_tmdb, search_novels_source, set_tmdb_credentials,
 };
 use zenkai_core::{
     discord_rpc::{clear_presence, emit_presence},
     keyring_store, os_hooks,
     updater::{
-        can_install_update_now, verify_signed_manifest_with_keys, verify_staged_binary_sha256,
-        SignedReleaseManifest,
+        can_install_update_now, download_and_verify_update, fetch_url_bounded,
+        verify_signed_manifest_with_keys, SignedReleaseManifest,
     },
     validate_external_url, DownloadRecord, Storage,
 };
@@ -128,21 +128,10 @@ async fn fetch_and_verify_manifest(
     signature_url: &str,
     data_dir: &std::path::Path,
 ) -> anyhow::Result<SignedReleaseManifest> {
-    let client = safe_http_client(15)?;
-    let manifest_bytes = client
-        .get(manifest_url)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-    let sig_text = client
-        .get(signature_url)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
-        .await?;
+    let manifest_bytes = fetch_url_bounded(manifest_url, 256 * 1024).await?;
+    let sig_bytes = fetch_url_bounded(signature_url, 8 * 1024).await?;
+    let sig_text = String::from_utf8(sig_bytes)
+        .map_err(|_| anyhow::anyhow!("update signature is not valid UTF-8"))?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -984,13 +973,84 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 }
             }
 
-            match check_github_latest_release(current).await {
+            match check_github_release_for_channel(
+                current,
+                &channel,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+            )
+            .await
+            {
                 Ok(info) => {
+                    if info.update_available {
+                        if let (Some(m_url), Some(s_url)) =
+                            (info.manifest_url.clone(), info.signature_url.clone())
+                        {
+                            match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir).await {
+                                Ok(manifest) => {
+                                    let mut up = lock_or_err(&state.updater, "updater")?;
+                                    up.last_check_time = Some(now_iso_unix());
+                                    up.manifest_url = Some(m_url);
+                                    up.signature_url = Some(s_url);
+                                    up.update_available = true;
+                                    up.available_version = Some(manifest.version.clone());
+                                    up.expected_hash = Some(manifest.sha256.clone());
+                                    up.verification_state = "verified".into();
+                                    up.last_failure_reason = None;
+                                    up.verified_manifest = Some(manifest.clone());
+                                    drop(up);
+                                    state.emit_ui_event(
+                                        "updater:status",
+                                        json!({
+                                            "status": "available",
+                                            "version": manifest.version,
+                                            "notes": info.notes,
+                                        }),
+                                    );
+                                    return Ok(json!({
+                                        "updateAvailable": true,
+                                        "version": manifest.version,
+                                        "channel": channel,
+                                        "notes": info.notes,
+                                        "releaseUrl": info.release_url,
+                                        "assetUrl": manifest.asset_url,
+                                    }));
+                                }
+                                Err(e) => {
+                                    let mut up = lock_or_err(&state.updater, "updater")?;
+                                    up.last_check_time = Some(now_iso_unix());
+                                    up.update_available = false;
+                                    up.verification_state = "failed".into();
+                                    up.verified_manifest = None;
+                                    up.last_failure_reason = Some(e.to_string());
+                                    drop(up);
+                                    state.emit_ui_event(
+                                        "updater:status",
+                                        json!({ "status": "error", "error": e.to_string() }),
+                                    );
+                                    return Ok(json!({
+                                        "updateAvailable": false,
+                                        "channel": channel,
+                                        "reason": e.to_string(),
+                                    }));
+                                }
+                            }
+                        }
+                    }
+
                     let mut up = lock_or_err(&state.updater, "updater")?;
                     up.last_check_time = Some(now_iso_unix());
                     up.update_available = info.update_available;
                     up.available_version = info.available_version.clone();
-                    up.last_failure_reason = None;
+                    up.manifest_url = None;
+                    up.signature_url = None;
+                    up.verified_manifest = None;
+                    up.verification_state = "none".into();
+                    up.last_failure_reason = if info.update_available {
+                        Some("No signed Rust release manifest attached to release".into())
+                    } else {
+                        None
+                    };
                     if info.update_available {
                         state.emit_ui_event(
                             "updater:status",
@@ -1018,6 +1078,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     }
                     Ok(json!({
                         "updateAvailable": false,
+                        "channel": channel,
                         "reason": e.to_string(),
                     }))
                 }
@@ -1111,21 +1172,12 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             );
 
             let staged_path = updates_dir.join(&safe_asset_name);
-            let part_path = updates_dir.join(format!("{safe_asset_name}.part"));
-            let download_res: anyhow::Result<()> = async {
-                let client = safe_http_client(60)?;
-                let bytes = client
-                    .get(&manifest.asset_url)
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .bytes()
-                    .await?;
-                std::fs::write(&part_path, &bytes)?;
-                verify_staged_binary_sha256(&part_path, &manifest.sha256)?;
-                std::fs::rename(&part_path, &staged_path)?;
-                Ok(())
-            }
+            let download_res = download_and_verify_update(
+                &manifest.asset_url,
+                &staged_path,
+                Some(&manifest.sha256),
+                None,
+            )
             .await;
 
             match download_res {
@@ -1148,7 +1200,6 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     Ok(json!({ "success": true }))
                 }
                 Err(e) => {
-                    let _ = std::fs::remove_file(&part_path);
                     let msg = e.to_string();
                     if let Ok(mut up) = state.updater.lock() {
                         up.download_state = "failed".into();

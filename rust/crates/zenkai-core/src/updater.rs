@@ -1,6 +1,6 @@
 use crate::security::{
     build_ssrf_safe_client, read_response_bytes_bounded, send_ssrf_safe_get, validate_external_url,
-    verify_file_sha256_hex, verify_sha256_hex, verify_sha512_base64, MAX_UPDATE_BYTES,
+    verify_file_sha256_hex, verify_sha512_base64, MAX_UPDATE_BYTES,
 };
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -266,21 +266,120 @@ pub struct UpdateInfo {
     pub expected_sha256: Option<String>,
     pub expected_sha512: Option<String>,
     pub deferred_reason: Option<String>,
+    #[serde(default)]
+    pub manifest_url: Option<String>,
+    #[serde(default)]
+    pub signature_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PrereleaseId {
+    Numeric(u64),
+    AlphaNum(String),
+}
+
+impl Ord for PrereleaseId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (Self::Numeric(a), Self::Numeric(b)) => a.cmp(b),
+            // SemVer 2.0.0: numeric identifiers always have lower precedence than non-numeric.
+            (Self::Numeric(_), Self::AlphaNum(_)) => std::cmp::Ordering::Less,
+            (Self::AlphaNum(_), Self::Numeric(_)) => std::cmp::Ordering::Greater,
+            (Self::AlphaNum(a), Self::AlphaNum(b)) => a.cmp(b),
+        }
+    }
+}
+
+impl PartialOrd for PrereleaseId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemVer {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    prerelease: Vec<PrereleaseId>,
+}
+
+impl Ord for SemVer {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(
+                || match (self.prerelease.is_empty(), other.prerelease.is_empty()) {
+                    (true, true) => std::cmp::Ordering::Equal,
+                    (true, false) => std::cmp::Ordering::Greater,
+                    (false, true) => std::cmp::Ordering::Less,
+                    (false, false) => self.prerelease.cmp(&other.prerelease),
+                },
+            )
+    }
+}
+
+impl PartialOrd for SemVer {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+pub fn parse_semver_full(v: &str) -> Option<SemVer> {
+    let clean = v.trim().trim_start_matches('v');
+    let without_build = clean.split('+').next()?;
+    let (core, pre_str) = match without_build.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (without_build, None),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let prerelease = match pre_str {
+        Some(p) if !p.is_empty() => p
+            .split('.')
+            .map(|id| match id.parse::<u64>() {
+                Ok(n) if id.chars().all(|c| c.is_ascii_digit()) => PrereleaseId::Numeric(n),
+                _ => PrereleaseId::AlphaNum(id.to_string()),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    Some(SemVer {
+        major,
+        minor,
+        patch,
+        prerelease,
+    })
 }
 
 pub fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
-    let clean = v.trim().trim_start_matches('v');
-    let core = clean.split('-').next()?;
-    let mut parts = core.split('.');
-    let maj = parts.next()?.parse().ok()?;
-    let min = parts.next()?.parse().ok()?;
-    let pat = parts.next()?.parse().ok()?;
-    Some((maj, min, pat))
+    let s = parse_semver_full(v)?;
+    Some((s.major, s.minor, s.patch))
+}
+
+pub fn compare_semver(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    Some(parse_semver_full(a)?.cmp(&parse_semver_full(b)?))
+}
+
+pub fn is_prerelease_tag(v: &str) -> bool {
+    let lower = v.to_ascii_lowercase();
+    lower.contains("-beta")
+        || lower.contains("-alpha")
+        || lower.contains("-rc")
+        || lower.contains("-internal")
+        || parse_semver_full(v)
+            .map(|s| !s.prerelease.is_empty())
+            .unwrap_or(false)
 }
 
 pub fn is_newer_version(candidate: &str, current: &str) -> bool {
     matches!(
-        (parse_semver(candidate), parse_semver(current)),
+        (parse_semver_full(candidate), parse_semver_full(current)),
         (Some(c), Some(cur)) if c > cur
     )
 }
@@ -332,26 +431,47 @@ pub async fn download_and_verify_update(
         );
     }
 
-    let client = build_ssrf_safe_client(60)?;
-    let resp = send_ssrf_safe_get(&client, asset_url, None)
-        .await?
-        .error_for_status()?;
-    let bytes = read_response_bytes_bounded(resp, MAX_UPDATE_BYTES).await?;
-
     let part = dest_file.with_extension("part");
     if let Some(parent) = part.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&part, &bytes)?;
+
+    let existing_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let client = build_ssrf_safe_client(60)?;
+    let range_hdr = (existing_len > 0).then(|| format!("bytes={existing_len}-"));
+    let mut resp = send_ssrf_safe_get(&client, asset_url, range_hdr.as_deref()).await?;
+    if resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && existing_len > 0 {
+        let _ = std::fs::remove_file(&part);
+        resp = send_ssrf_safe_get(&client, asset_url, None).await?;
+    }
+    let resp = resp.error_for_status()?;
+    let is_partial = existing_len > 0
+        && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT
+        && resp
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|cr| cr.starts_with(&format!("bytes {existing_len}-")));
+    let bytes = read_response_bytes_bounded(resp, MAX_UPDATE_BYTES).await?;
+
+    if is_partial {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new().append(true).open(&part)?;
+        f.write_all(&bytes)?;
+        f.flush()?;
+    } else {
+        std::fs::write(&part, &bytes)?;
+    }
 
     if let Some(h) = expected_sha256 {
-        if let Err(e) = verify_sha256_hex(&bytes, h) {
+        if let Err(e) = verify_file_sha256_hex(&part, h) {
             let _ = std::fs::remove_file(&part);
             return Err(e.into());
         }
     }
     if let Some(h) = expected_sha512_b64 {
-        if let Err(e) = verify_sha512_base64(&bytes, h) {
+        let full = std::fs::read(&part)?;
+        if let Err(e) = verify_sha512_base64(&full, h) {
             let _ = std::fs::remove_file(&part);
             return Err(e.into());
         }
@@ -835,5 +955,20 @@ mod embedded_key_tests {
         assert!(verify_file_sha256_hex(&file, &expected).is_ok());
         assert!(verify_file_sha256_hex(&file, &"0".repeat(64)).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn semver_prerelease_precedence_and_promotions_work_correctly() {
+        assert!(is_newer_version("v1.2.0-beta.4", "1.1.1"));
+        assert!(is_newer_version("1.2.0-beta.4", "1.2.0-beta.3"));
+        assert!(is_newer_version("1.2.0-beta.10", "1.2.0-beta.4"));
+        assert!(is_newer_version("1.2.0-rc.1", "1.2.0-beta.4"));
+        assert!(is_newer_version("1.2.0", "1.2.0-beta.4"));
+        assert!(!is_newer_version("1.2.0-beta.4", "1.2.0"));
+        assert!(!is_newer_version("1.1.1", "1.2.0-beta.4"));
+        assert!(!is_newer_version("1.2.0-beta.4", "1.2.0-beta.4"));
+        assert!(is_prerelease_tag("v1.2.0-beta.4"));
+        assert!(is_prerelease_tag("1.2.0-rc.1"));
+        assert!(!is_prerelease_tag("v1.2.0"));
     }
 }

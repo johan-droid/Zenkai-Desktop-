@@ -1064,33 +1064,187 @@ pub async fn search_anilist(
     Ok(items)
 }
 
-pub async fn check_github_latest_release(
+pub fn select_github_release_from_json(
+    releases: &[serde_json::Value],
     current_version: &str,
+    channel: &str,
+    target_os: &str,
+    target_arch: &str,
+) -> zenkai_core::updater::UpdateInfo {
+    let allow_prerelease = matches!(channel, "beta" | "internal");
+    let mut best: Option<&serde_json::Value> = None;
+    let mut best_tag = String::new();
+
+    for rel in releases {
+        if rel["draft"].as_bool() == Some(true) {
+            continue;
+        }
+        let tag = rel["tag_name"].as_str().unwrap_or("").trim();
+        if tag.is_empty() {
+            continue;
+        }
+        let is_pre = rel["prerelease"].as_bool() == Some(true)
+            || zenkai_core::updater::is_prerelease_tag(tag);
+        if !allow_prerelease && is_pre {
+            continue;
+        }
+        let is_better = best.is_none_or(|_| {
+            zenkai_core::updater::compare_semver(tag, &best_tag)
+                == Some(std::cmp::Ordering::Greater)
+        });
+        if is_better {
+            best = Some(rel);
+            best_tag = tag.to_string();
+        }
+    }
+
+    let Some(newest) = best else {
+        return zenkai_core::updater::UpdateInfo {
+            current_version: current_version.to_string(),
+            available_version: None,
+            update_available: false,
+            release_url: None,
+            notes: None,
+            asset_name: None,
+            asset_url: None,
+            expected_sha256: None,
+            expected_sha512: None,
+            deferred_reason: None,
+            manifest_url: None,
+            signature_url: None,
+        };
+    };
+
+    let available = zenkai_core::updater::is_newer_version(&best_tag, current_version);
+    if !available {
+        return zenkai_core::updater::UpdateInfo {
+            current_version: current_version.to_string(),
+            available_version: Some(best_tag),
+            update_available: false,
+            release_url: newest["html_url"].as_str().map(ToString::to_string),
+            notes: newest["body"].as_str().map(ToString::to_string),
+            asset_name: None,
+            asset_url: None,
+            expected_sha256: None,
+            expected_sha512: None,
+            deferred_reason: None,
+            manifest_url: None,
+            signature_url: None,
+        };
+    }
+
+    let expected_manifest = format!("zenkai-rust-manifest-{target_os}-{target_arch}.json");
+    let expected_sig = format!("{expected_manifest}.sig");
+    let mut manifest_url = None;
+    let mut signature_url = None;
+    let mut asset_name = None;
+    let mut asset_url = None;
+
+    if let Some(assets) = newest["assets"].as_array() {
+        for asset in assets {
+            let name = asset["name"].as_str().unwrap_or("");
+            let dl = asset["browser_download_url"].as_str();
+            if name == expected_manifest {
+                manifest_url = dl.map(ToString::to_string);
+            } else if name == expected_sig {
+                signature_url = dl.map(ToString::to_string);
+            } else if name.starts_with("zenkai-desktop-rust") {
+                let lower = name.to_ascii_lowercase();
+                let os_match = match target_os {
+                    "linux" => lower.contains("linux") && lower.ends_with(".tar.gz"),
+                    "windows" => lower.contains("windows") && lower.ends_with(".zip"),
+                    "macos" => lower.contains("macos") && lower.ends_with(".tar.gz"),
+                    _ => false,
+                };
+                if os_match {
+                    asset_name = Some(name.to_string());
+                    asset_url = dl.map(ToString::to_string);
+                }
+            }
+        }
+    }
+
+    zenkai_core::updater::UpdateInfo {
+        current_version: current_version.to_string(),
+        available_version: Some(best_tag),
+        update_available: true,
+        release_url: newest["html_url"].as_str().map(ToString::to_string),
+        notes: newest["body"].as_str().map(ToString::to_string),
+        asset_name,
+        asset_url,
+        expected_sha256: None,
+        expected_sha512: None,
+        deferred_reason: None,
+        manifest_url,
+        signature_url,
+    }
+}
+
+pub async fn check_github_release_for_channel(
+    current_version: &str,
+    channel: &str,
+    target_os: &str,
+    target_arch: &str,
 ) -> Result<zenkai_core::updater::UpdateInfo> {
-    let url = "https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases/latest";
-    assert_safe_url(url).await?;
     let client = safe_http_client(10)?;
+    let list_url = "https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases?per_page=30";
+    assert_safe_url(list_url).await?;
+    if let Ok(resp) = client
+        .get(list_url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(list) = resp.json::<Vec<serde_json::Value>>().await {
+                if !list.is_empty() {
+                    return Ok(select_github_release_from_json(
+                        &list,
+                        current_version,
+                        channel,
+                        target_os,
+                        target_arch,
+                    ));
+                }
+            }
+        }
+    }
+
+    // Fallback to /releases/latest ONLY for the stable channel; never let a beta channel
+    // silently resolve a stale non-prerelease tag as up-to-date.
+    if matches!(channel, "beta" | "internal") {
+        anyhow::bail!("Unable to query GitHub releases list for channel '{channel}'");
+    }
+
+    let latest_url = "https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases/latest";
+    assert_safe_url(latest_url).await?;
     let resp: serde_json::Value = client
-        .get(url)
+        .get(latest_url)
+        .header("Accept", "application/vnd.github+json")
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
-    let tag = resp["tag_name"].as_str().unwrap_or("").to_string();
-    let available = zenkai_core::updater::is_newer_version(&tag, current_version);
-    Ok(zenkai_core::updater::UpdateInfo {
-        current_version: current_version.to_string(),
-        available_version: if tag.is_empty() { None } else { Some(tag) },
-        update_available: available,
-        release_url: resp["html_url"].as_str().map(ToString::to_string),
-        notes: resp["body"].as_str().map(ToString::to_string),
-        asset_name: None,
-        asset_url: None,
-        expected_sha256: None,
-        expected_sha512: None,
-        deferred_reason: None,
-    })
+    Ok(select_github_release_from_json(
+        &[resp],
+        current_version,
+        channel,
+        target_os,
+        target_arch,
+    ))
+}
+
+pub async fn check_github_latest_release(
+    current_version: &str,
+) -> Result<zenkai_core::updater::UpdateInfo> {
+    check_github_release_for_channel(
+        current_version,
+        "stable",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -1168,5 +1322,103 @@ mod tests {
         assert_eq!(parsed.relations.len(), 1);
         assert_eq!(parsed.relations[0].media_type, "MANGA");
         assert_eq!(parsed.relations[0].id, 30013);
+    }
+
+    #[test]
+    fn release_selector_enforces_stable_beta_isolation_and_finds_signed_manifests() {
+        let releases = vec![
+            serde_json::json!({
+                "tag_name": "v1.2.0-beta.4",
+                "prerelease": true,
+                "draft": false,
+                "body": "Beta 4 notes",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.4",
+                "assets": [
+                    {
+                        "name": "zenkai-rust-manifest-linux-x86_64.json",
+                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0-beta.4/zenkai-rust-manifest-linux-x86_64.json"
+                    },
+                    {
+                        "name": "zenkai-rust-manifest-linux-x86_64.json.sig",
+                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0-beta.4/zenkai-rust-manifest-linux-x86_64.json.sig"
+                    },
+                    {
+                        "name": "zenkai-desktop-rust-1.2.0-beta.4-linux-x86_64.tar.gz",
+                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0-beta.4/zenkai-desktop-rust-1.2.0-beta.4-linux-x86_64.tar.gz"
+                    }
+                ]
+            }),
+            serde_json::json!({
+                "tag_name": "v1.2.0-beta.3",
+                "prerelease": true,
+                "draft": false,
+                "body": "Beta 3 notes",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.3",
+                "assets": []
+            }),
+            serde_json::json!({
+                "tag_name": "v1.1.1",
+                "prerelease": false,
+                "draft": false,
+                "body": "Stable 1.1.1",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.1.1",
+                "assets": []
+            }),
+            serde_json::json!({
+                "tag_name": "v9.9.9",
+                "prerelease": false,
+                "draft": true,
+                "body": "Draft ignored",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v9.9.9",
+                "assets": []
+            }),
+        ];
+
+        // Stable channel from 1.1.1 never selects prereleases or drafts.
+        let stable =
+            select_github_release_from_json(&releases, "1.1.1", "stable", "linux", "x86_64");
+        assert!(!stable.update_available);
+        assert_eq!(stable.available_version.as_deref(), Some("v1.1.1"));
+
+        // Beta channel from 1.1.1 discovers v1.2.0-beta.4 and its signed manifest + sig URLs.
+        let beta = select_github_release_from_json(&releases, "1.1.1", "beta", "linux", "x86_64");
+        assert!(beta.update_available);
+        assert_eq!(beta.available_version.as_deref(), Some("v1.2.0-beta.4"));
+        assert!(beta
+            .manifest_url
+            .as_deref()
+            .unwrap()
+            .ends_with("linux-x86_64.json"));
+        assert!(beta
+            .signature_url
+            .as_deref()
+            .unwrap()
+            .ends_with("linux-x86_64.json.sig"));
+
+        // Beta channel upgrades from v1.2.0-beta.3 to v1.2.0-beta.4 cleanly.
+        let beta_inc =
+            select_github_release_from_json(&releases, "1.2.0-beta.3", "beta", "linux", "x86_64");
+        assert!(beta_inc.update_available);
+        assert_eq!(beta_inc.available_version.as_deref(), Some("v1.2.0-beta.4"));
+
+        // Stable channel upgrades from v1.2.0-beta.4 when stable v1.2.0 is released.
+        let mut with_stable = releases.clone();
+        with_stable.push(serde_json::json!({
+            "tag_name": "v1.2.0",
+            "prerelease": false,
+            "draft": false,
+            "body": "Stable 1.2.0",
+            "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0",
+            "assets": []
+        }));
+        let promote = select_github_release_from_json(
+            &with_stable,
+            "1.2.0-beta.4",
+            "stable",
+            "linux",
+            "x86_64",
+        );
+        assert!(promote.update_available);
+        assert_eq!(promote.available_version.as_deref(), Some("v1.2.0"));
     }
 }

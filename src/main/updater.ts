@@ -100,23 +100,52 @@ function broadcastToWindows(channel: string, payload: unknown): void {
 
 export function parseSemver(v: string): [number, number, number, string | null] {
   const clean = v.replace(/^v/, "").trim();
-  const [core, prerelease] = clean.split("-");
+  const dashIdx = clean.indexOf("-");
+  const core = dashIdx === -1 ? clean : clean.slice(0, dashIdx);
+  const prerelease = dashIdx === -1 ? "" : clean.slice(dashIdx + 1).split("+", 1)[0];
   const [major, minor, patch] = core.split(".").map((n) => parseInt(n, 10) || 0);
   return [major, minor, patch, prerelease || null];
 }
 
+function comparePrerelease(a: string, b: string): number {
+  const aParts = a.split(".");
+  const bParts = b.split(".");
+  const len = Math.max(aParts.length, bParts.length);
+  for (let i = 0; i < len; i++) {
+    if (i >= aParts.length) return -1;
+    if (i >= bParts.length) return 1;
+    const ap = aParts[i];
+    const bp = bParts[i];
+    if (ap === bp) continue;
+    const aNum = /^\d+$/.test(ap);
+    const bNum = /^\d+$/.test(bp);
+    if (aNum && bNum) {
+      const diff = Number(ap) - Number(bp);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+    } else if (aNum !== bNum) {
+      // SemVer 2.0.0: numeric identifiers always have lower precedence than non-numeric
+      return aNum ? -1 : 1;
+    } else {
+      return ap < bp ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+export function compareSemver(a: string, b: string): number {
+  const [aMaj, aMin, aPat, aPre] = parseSemver(a);
+  const [bMaj, bMin, bPat, bPre] = parseSemver(b);
+  if (aMaj !== bMaj) return aMaj > bMaj ? 1 : -1;
+  if (aMin !== bMin) return aMin > bMin ? 1 : -1;
+  if (aPat !== bPat) return aPat > bPat ? 1 : -1;
+  if (!aPre && bPre) return 1;
+  if (aPre && !bPre) return -1;
+  if (!aPre && !bPre) return 0;
+  return comparePrerelease(aPre!, bPre!);
+}
+
 export function isStrictlyNewer(candidate: string, current: string): boolean {
-  const [cMaj, cMin, cPat, cPre] = parseSemver(candidate);
-  const [currMaj, currMin, currPat, currPre] = parseSemver(current);
-
-  if (cMaj !== currMaj) return cMaj > currMaj;
-  if (cMin !== currMin) return cMin > currMin;
-  if (cPat !== currPat) return cPat > currPat;
-
-  // Prerelease comparison: candidate without prerelease is newer than current with prerelease
-  if (currPre && !cPre) return true;
-  if (!currPre && cPre) return false;
-  return false;
+  return compareSemver(candidate, current) > 0;
 }
 
 export interface GitHubRelease {
@@ -159,7 +188,51 @@ export function pickNewestRelease(
 }
 
 /**
+ * Parses SHA256SUMS.txt matching exact filename (ignoring optional leading `*` or `./`).
+ */
+export function parseChecksumForAsset(csText: string, assetName: string): string | undefined {
+  for (const line of csText.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/\s+/);
+    if (parts.length < 2) continue;
+    const hash = parts[0].toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(hash)) continue;
+    const filename = parts
+      .slice(1)
+      .join(" ")
+      .replace(/^\*/, "")
+      .replace(/^\.\//, "");
+    if (filename === assetName) {
+      return hash;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Extracts SHA-512 digest matching `assetName` from electron-builder's latest*.yml.
+ */
+export function parseYmlSha512ForAsset(ymlText: string, assetName: string): string | undefined {
+  const blocks = ymlText.split(/\n(?=\s*-\s+url:|path:)/);
+  for (const block of blocks) {
+    const urlMatch = block.match(/(?:url|path):\s*([^\r\n]+)/);
+    const candidateName = urlMatch?.[1]?.trim().replace(/^['"]|['"]$/g, "");
+    if (candidateName === assetName) {
+      const shaMatch = block.match(/sha512:\s*([A-Za-z0-9+/=]+)/);
+      if (shaMatch?.[1]) return shaMatch[1];
+    }
+  }
+  const topPath = ymlText.match(/^path:\s*([^\r\n]+)/m)?.[1]?.trim().replace(/^['"]|['"]$/g, "");
+  if (!topPath || topPath === assetName) {
+    return ymlText.match(/^sha512:\s*([A-Za-z0-9+/=]+)/m)?.[1];
+  }
+  return undefined;
+}
+
+/**
  * Downloads a file while streaming into a destination and simultaneously calculating its SHA-256 and SHA-512.
+ * Supports HTTP Range resume if a partial `.part` file already exists on disk.
  */
 async function downloadFileWithHash(
   url: string,
@@ -167,24 +240,63 @@ async function downloadFileWithHash(
   onProgress: (percent: number) => void,
 ): Promise<{ computedHash: string; computedSha512: string }> {
   const partPath = `${targetPath}.part`;
-  const res = await fetch(url, {
+  fs.mkdirSync(join(targetPath, ".."), { recursive: true });
+
+  const existingBytes = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0;
+  const reqHeaders: Record<string, string> = {
+    "User-Agent": `Zenkai-Desktop/${app.getVersion()}`,
+  };
+  if (existingBytes > 0) {
+    reqHeaders.Range = `bytes=${existingBytes}-`;
+  }
+
+  let res = await fetch(url, {
     redirect: "follow",
-    headers: { "User-Agent": `Zenkai-Desktop/${app.getVersion()}` },
+    headers: reqHeaders,
   });
+  if (res.status === 416 && existingBytes > 0) {
+    try {
+      fs.unlinkSync(partPath);
+    } catch {
+      // ignore
+    }
+    res = await fetch(url, {
+      redirect: "follow",
+      headers: { "User-Agent": `Zenkai-Desktop/${app.getVersion()}` },
+    });
+  }
   if (!res.ok || !res.body) {
     throw new Error(`Failed to download ${url}: HTTP ${res.status}`);
   }
 
+  const contentRange = res.headers.get("content-range") ?? "";
+  const isResumed =
+    res.status === 206 &&
+    existingBytes > 0 &&
+    contentRange.startsWith(`bytes ${existingBytes}-`);
+
   const contentLength = res.headers.get("content-length");
-  const total = contentLength ? parseInt(contentLength, 10) : 0;
-  let received = 0;
+  const chunkLen = contentLength ? parseInt(contentLength, 10) : 0;
+  const total = isResumed && chunkLen > 0 ? existingBytes + chunkLen : chunkLen;
+  let received = isResumed ? existingBytes : 0;
   let lastReported = 0;
 
-  fs.mkdirSync(join(targetPath, ".."), { recursive: true });
-  const fileStream = fs.createWriteStream(partPath);
   const hasher256 = crypto.createHash("sha256");
   const hasher512 = crypto.createHash("sha512");
+  if (isResumed) {
+    await new Promise<void>((resolve, reject) => {
+      const existingStream = fs.createReadStream(partPath);
+      existingStream.on("data", (chunk: string | Buffer) => {
+        const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+        hasher256.update(buf);
+        hasher512.update(buf);
+      });
+      existingStream.on("end", resolve);
+      existingStream.on("error", reject);
+    });
+  }
 
+  const fileStream = fs.createWriteStream(partPath, { flags: isResumed ? "a" : "w" });
   const nodeReadable = Readable.fromWeb(res.body as import("stream/web").ReadableStream);
 
   nodeReadable.on("data", (chunk: Buffer) => {
@@ -243,10 +355,24 @@ export function findMatchingPlatformAsset(
     return null;
   }
 
+  // Electron updater must only match Electron installers, never Rust native preview bundles.
+  const electronAssets = release.assets.filter((a) => {
+    const lower = a.name.toLowerCase();
+    return (
+      !lower.includes("zenkai-desktop-rust") &&
+      !lower.includes("-devtrust") &&
+      !lower.endsWith(".blockmap") &&
+      !lower.endsWith(".sig") &&
+      !lower.endsWith(".yml") &&
+      !lower.endsWith(".txt") &&
+      !lower.endsWith(".json")
+    );
+  });
+
   if (platform === "win32") {
     const winAsset =
-      release.assets.find((a) => a.name.toLowerCase().endsWith(".exe") && a.name.toLowerCase().includes("setup")) ||
-      release.assets.find((a) => a.name.toLowerCase().endsWith(".exe"));
+      electronAssets.find((a) => a.name.toLowerCase().endsWith(".exe") && a.name.toLowerCase().includes("setup")) ||
+      electronAssets.find((a) => a.name.toLowerCase().endsWith(".exe"));
     if (winAsset) {
       return {
         assetUrl: winAsset.browser_download_url,
@@ -256,7 +382,7 @@ export function findMatchingPlatformAsset(
     }
   } else if (platform === "linux") {
     if (process.env.APPIMAGE || (!fs.existsSync("/etc/debian_version") && !fs.existsSync("/etc/redhat-release"))) {
-      const appImageAsset = release.assets.find((a) => a.name.toLowerCase().endsWith(".appimage"));
+      const appImageAsset = electronAssets.find((a) => a.name.toLowerCase().endsWith(".appimage"));
       if (appImageAsset) {
         return {
           assetUrl: appImageAsset.browser_download_url,
@@ -270,16 +396,16 @@ export function findMatchingPlatformAsset(
     const preferredExt = `.${pref}`;
     const targetSuffixes = suffixes[pref];
 
-    let asset = release.assets.find((a) => {
+    let asset = electronAssets.find((a) => {
       const lower = a.name.toLowerCase();
       return lower.endsWith(preferredExt) && targetSuffixes.some((s) => lower.includes(s));
     });
 
     if (!asset) {
-      asset = release.assets.find((a) => a.name.toLowerCase().endsWith(preferredExt));
+      asset = electronAssets.find((a) => a.name.toLowerCase().endsWith(preferredExt));
     }
     if (!asset) {
-      asset = release.assets.find(
+      asset = electronAssets.find(
         (a) => a.name.toLowerCase().endsWith(".deb") || a.name.toLowerCase().endsWith(".rpm") || a.name.toLowerCase().endsWith(".appimage"),
       );
     }
@@ -292,7 +418,7 @@ export function findMatchingPlatformAsset(
       };
     }
   } else if (platform === "darwin") {
-    const macAsset = release.assets.find((a) => a.name.toLowerCase().endsWith(".dmg"));
+    const macAsset = electronAssets.find((a) => a.name.toLowerCase().endsWith(".dmg"));
     if (macAsset) {
       return {
         assetUrl: macAsset.browser_download_url,
@@ -303,6 +429,23 @@ export function findMatchingPlatformAsset(
   }
 
   return null;
+}
+
+function syncAutoUpdaterChannel(channel: string, currentVersion: string): boolean {
+  const isBeta =
+    channel === "beta" ||
+    channel === "internal" ||
+    currentVersion.includes("-beta") ||
+    currentVersion.includes("-alpha") ||
+    currentVersion.includes("-rc");
+  if (isBeta) {
+    autoUpdater.channel = "beta";
+    autoUpdater.allowPrerelease = true;
+  } else {
+    autoUpdater.channel = "latest";
+    autoUpdater.allowPrerelease = false;
+  }
+  return isBeta;
 }
 
 export function setupAutoUpdater(): void {
@@ -334,29 +477,22 @@ export function setupAutoUpdater(): void {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
 
+  // Determine channel (latest default; beta if user opted in or running a prerelease build)
+  const settings = readSettings(getSettingsPath());
+  const currentVersion = app.getVersion();
+  const isBetaChannel = syncAutoUpdaterChannel(settings.channel || "stable", currentVersion);
+
   try {
     if (typeof (autoUpdater as any).setFeedURL === "function") {
       (autoUpdater as any).setFeedURL({
         provider: "github",
         owner: "johan-droid",
         repo: "Zenkai-Desktop-",
-        releaseType: "release",
+        releaseType: isBetaChannel ? "prerelease" : "release",
       });
     }
   } catch {
     // ignore in tests where autoUpdater may be a stub
-  }
-
-  // Determine channel (latest default; beta if version has -beta or user opted in)
-  const settings = readSettings(getSettingsPath());
-  const currentVersion = app.getVersion();
-
-  if (settings.channel === "beta" || currentVersion.includes("-beta")) {
-    autoUpdater.channel = "beta";
-    autoUpdater.allowPrerelease = true;
-  } else {
-    autoUpdater.channel = "latest";
-    autoUpdater.allowPrerelease = false;
   }
 
   autoUpdater.on("checking-for-update", () => {
@@ -549,6 +685,7 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
   const currentVersion = app.getVersion();
   const settings = readSettings(getSettingsPath());
   const channel = (settings.channel as "stable" | "beta" | "internal") || "stable";
+  syncAutoUpdaterChannel(channel, currentVersion);
 
   currentDiagnostics.currentVersion = currentVersion;
   currentDiagnostics.channel = channel;
@@ -591,24 +728,14 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
               const csRes = await fetch(checksumAsset.browser_download_url, { signal: AbortSignal.timeout(5000) });
               if (csRes.ok) {
                 const csText = await csRes.text();
-                for (const line of csText.split("\n")) {
-                  const parts = line.trim().split(/\s+/);
-                  if (parts.length >= 2) {
-                    const hash = parts[0];
-                    const filename = parts.slice(1).join(" ");
-                    if (filename.includes(matchingAssetName) || matchingAssetName.includes(filename)) {
-                      expectedSha256 = hash.toLowerCase();
-                      break;
-                    }
-                  }
-                }
+                expectedSha256 = parseChecksumForAsset(csText, matchingAssetName);
               }
             } catch {
               // checksum file fetch non-fatal
             }
           }
 
-          // If SHA-256 was not found or additionally, check latest.yml / latest-linux.yml for SHA-512
+          // Extract exact SHA-512 entry for matchingAssetName from latest.yml / latest-linux.yml
           const ymlName = process.platform === "win32" ? "latest.yml" : "latest-linux.yml";
           const ymlAsset = newest.assets.find((a) => a.name === ymlName);
           if (ymlAsset) {
@@ -616,10 +743,7 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
               const ymlRes = await fetch(ymlAsset.browser_download_url, { signal: AbortSignal.timeout(5000) });
               if (ymlRes.ok) {
                 const ymlText = await ymlRes.text();
-                const match = ymlText.match(/sha512:\s*([A-Za-z0-9+/=]+)/);
-                if (match?.[1]) {
-                  expectedSha512 = match[1];
-                }
+                expectedSha512 = parseYmlSha512ForAsset(ymlText, matchingAssetName);
               }
             } catch {
               // yml fetch non-fatal
@@ -705,11 +829,18 @@ export async function startUpdateDownload(): Promise<{ success: boolean; message
     isAutoUpdaterStaged = false;
 
     // 1. AppImage or Windows NSIS with electron-updater
+    const currentSettings = readSettings(getSettingsPath());
+    syncAutoUpdaterChannel(currentSettings.channel || "stable", app.getVersion());
     if (app.isPackaged && (process.platform === "win32" || process.env.APPIMAGE)) {
       if (!isAutoUpdaterReady) {
         try {
           const checkRes = await autoUpdater.checkForUpdates();
-          if (checkRes && checkRes.updateInfo) {
+          const infoVer = checkRes?.updateInfo?.version;
+          const matchesTarget =
+            !latestUpdateResult?.version ||
+            !infoVer ||
+            compareSemver(infoVer, latestUpdateResult.version) === 0;
+          if (checkRes && checkRes.updateInfo && matchesTarget) {
             isAutoUpdaterReady = true;
           }
         } catch (checkErr: any) {
@@ -745,6 +876,22 @@ export async function startUpdateDownload(): Promise<{ success: boolean; message
         currentDiagnostics.verificationState = "pending";
         currentDiagnostics.computedHash = computedHash;
         broadcastToWindows("updater:status", { status: "verifying", version: latestUpdateResult.version });
+
+        // Fail closed if neither SHA-256 nor SHA-512 expected digest is present
+        if (!latestUpdateResult.sha256 && !latestUpdateResult.sha512) {
+          try {
+            if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+          } catch {}
+          currentDiagnostics.verificationState = "failed";
+          currentDiagnostics.downloadState = "failed";
+          currentDiagnostics.lastFailureReason = "Refusing unverified update: no SHA-256 or SHA-512 checksum in release metadata";
+          persistDiagnostics();
+          broadcastToWindows("updater:status", {
+            status: "error",
+            error: "Missing cryptographic release checksum. Update aborted.",
+          });
+          return { success: false, message: "Missing cryptographic checksum" };
+        }
 
         // Enforce cryptographic checksum match (SHA-256 or SHA-512)
         if (latestUpdateResult.sha256) {

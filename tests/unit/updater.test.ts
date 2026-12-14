@@ -284,4 +284,137 @@ describe("auto-updater decisions (T14)", () => {
     await firstCall;
     delete process.env.APPIMAGE;
   });
+
+  it("Phase 2+4: beta discovery finds v1.2.0-beta.4 from v1.1.1, compares betas, excludes rust assets, and parses exact checksums", async () => {
+    const crypto = await import("node:crypto");
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const os = await import("node:os");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "zenkai-upd-beta-"));
+    try {
+      h.app.getPath.mockImplementation((k?: string) => (k === "downloads" ? path.join(dataDir, "dl") : dataDir));
+      fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ channel: "beta" }));
+      h.app.getVersion.mockReturnValue("1.1.1");
+
+      const payload = Buffer.from("Zenkai-Desktop-1.2.0-beta.4-Electron-AppImage");
+      const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
+      const sha512 = crypto.createHash("sha512").update(payload).digest("base64");
+
+      const releases = [
+        {
+          tag_name: "v1.2.0-beta.3",
+          prerelease: true,
+          draft: false,
+          body: "Beta 3",
+          published_at: "2026-12-14T12:00:00Z",
+          html_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.3",
+          assets: [],
+        },
+        {
+          tag_name: "v1.2.0-beta.4",
+          prerelease: true,
+          draft: false,
+          body: "Beta 4",
+          published_at: "2026-12-14T13:00:00Z",
+          html_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.4",
+          assets: [
+            {
+              name: "zenkai-desktop-rust_1.2.0-beta.4_amd64-devtrust.deb",
+              browser_download_url: "https://example.invalid/rust.deb",
+              size: 100,
+            },
+            {
+              name: "Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage",
+              browser_download_url: "https://example.invalid/Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage",
+              size: payload.length,
+            },
+            {
+              name: "SHA256SUMS.txt",
+              browser_download_url: "https://example.invalid/SHA256SUMS.txt",
+              size: 120,
+            },
+            {
+              name: "latest-linux.yml",
+              browser_download_url: "https://example.invalid/latest-linux.yml",
+              size: 200,
+            },
+          ],
+        },
+      ];
+
+      h.fetchMock.mockImplementation(async (url: string) => {
+        if (String(url).includes("/releases?per_page=30")) {
+          return { ok: true, status: 200, json: async () => releases, headers: { get: () => null } };
+        }
+        if (String(url).endsWith("SHA256SUMS.txt")) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              `${"f".repeat(64)}  Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage.blockmap\n${sha256}  Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage\n`,
+          };
+        }
+        if (String(url).endsWith("latest-linux.yml")) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              `version: 1.2.0-beta.4\nfiles:\n  - url: Zenkai-Desktop-v1.2.0-beta.4-Linux-x64.deb\n    sha512: wrongdebhash==\n  - url: Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage\n    sha512: ${sha512}\npath: Zenkai-Desktop-v1.2.0-beta.4-Linux-x64.deb\nsha512: wrongdebhash==\n`,
+          };
+        }
+        return { ok: false, status: 404, headers: { get: () => null } };
+      });
+
+      process.env.APPIMAGE = "/tmp/Zenkai-Desktop-1.1.1-x86_64.AppImage";
+      const mod = await freshSetup();
+      expect(mod.isStrictlyNewer("1.2.0-beta.4", "1.2.0-beta.3")).toBe(true);
+      expect(mod.isStrictlyNewer("1.2.0-beta.10", "1.2.0-beta.4")).toBe(true);
+      expect(mod.isStrictlyNewer("1.2.0-beta.3", "1.2.0-beta.4")).toBe(false);
+
+      const check = await mod.checkForUpdatesClient();
+      expect(check.updateAvailable).toBe(true);
+      expect(check.version).toBe("1.2.0-beta.4");
+      expect(check.assetName).toBe("Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage");
+      expect(check.sha256).toBe(sha256);
+      expect(check.sha512).toBe(sha512);
+      expect(h.autoUpdater.channel).toBe("beta");
+
+      // Resumed download test from pre-existing partial .part
+      const dlDir = path.join(dataDir, "dl");
+      fs.mkdirSync(dlDir, { recursive: true });
+      const partPath = path.join(dlDir, "Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage.part");
+      const split = Math.floor(payload.length / 2);
+      fs.writeFileSync(partPath, payload.subarray(0, split));
+
+      h.autoUpdater.checkForUpdates.mockRejectedValueOnce(new Error("404 beta-linux.yml"));
+      h.fetchMock.mockImplementationOnce(async (_url: string, init?: { headers?: Record<string, string> }) => {
+        expect(init?.headers?.Range).toBe(`bytes=${split}-`);
+        const tail = payload.subarray(split);
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (k: string) =>
+              k.toLowerCase() === "content-range"
+                ? `bytes ${split}-${payload.length - 1}/${payload.length}`
+                : String(tail.length),
+          },
+          body: new ReadableStream({
+            start(c) {
+              c.enqueue(tail);
+              c.close();
+            },
+          }),
+        };
+      });
+
+      const dlRes = await mod.startUpdateDownload();
+      expect(dlRes.success).toBe(true);
+      const finalFile = path.join(dlDir, "Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage");
+      expect(fs.readFileSync(finalFile)).toEqual(payload);
+    } finally {
+      delete process.env.APPIMAGE;
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

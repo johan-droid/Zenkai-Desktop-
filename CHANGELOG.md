@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.3] - 2026-12-14
+
+### Fixed & Hardened
+- **Branch Consolidation:** Consolidated `post-v1.1.1-integration` into `main` (PR #13), preserving `v1.2.0-beta.1` and `v1.2.0-beta.2` history and cleaning obsolete local integration branches/worktrees.
+- **Background Download Task Safety:** Replaced remaining mutex `.lock().unwrap()` calls in `spawn_download_task` (`bridge.rs`) with poison-safe guards.
+- **GUI Updater SSRF & Diagnostics Verification:** Added regression assertions verifying SSRF manifest URLs fail closed and update `app:updateDiagnostics` accurately.
+- **Hardware & Runtime Benchmarks:** Executed fresh real-time 720p/1080p/4K AMD Radeon RADV RENOIR decode/Anime4K benchmarks, live Rust GUI media playback validation, and full Linux `.deb`/`.tar.gz`/`.AppImage` verification on `1.2.0-beta.3`.
+
 ## [1.2.0-beta.2] - 2026-12-14
 
 ### Added

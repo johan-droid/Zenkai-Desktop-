@@ -17,7 +17,7 @@ use zenkai_media::MediaEngine;
 
 pub(crate) const APP_VERSION: &str = match option_env!("ZENKAI_BUILD_VERSION") {
     Some(v) if !v.is_empty() => v,
-    _ => "1.2.0-beta.2",
+    _ => "1.2.0-beta.3",
 };
 
 /// Primary update-trust anchor for THIS binary (Phase 8.4 strict policy).

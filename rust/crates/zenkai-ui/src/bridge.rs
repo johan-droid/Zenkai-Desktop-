@@ -313,11 +313,9 @@ fn spawn_download_task(
     dl_dir: PathBuf,
 ) {
     let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
-    state
-        .download_cancels
-        .lock()
-        .unwrap()
-        .insert(dl_id.clone(), cancel_tx);
+    if let Ok(mut guard) = state.download_cancels.lock() {
+        guard.insert(dl_id.clone(), cancel_tx);
+    }
 
     tokio::spawn(async move {
         let dir_res = std::fs::create_dir_all(&dl_dir);
@@ -392,8 +390,12 @@ fn spawn_download_task(
             }
         };
 
-        state.download_cancels.lock().unwrap().remove(&dl_id);
-        let st = state.storage.lock().unwrap();
+        if let Ok(mut cancels) = state.download_cancels.lock() {
+            cancels.remove(&dl_id);
+        }
+        let Ok(st) = state.storage.lock() else {
+            return;
+        };
         let list = st.list_downloads().unwrap_or_default();
         if let Some(mut rec) = list.into_iter().find(|d| d.id == dl_id) {
             match res {
@@ -2227,7 +2229,7 @@ mod tests {
             .await;
             assert!(!bad_theme.ok);
 
-            // 3. Updater fails closed without verified manifest
+            // 3. Updater fails closed without verified manifest & blocks SSRF manifest URLs
             let dl_fail = dispatch_bridge(
                 Arc::clone(&state),
                 BridgeRequest {
@@ -2239,6 +2241,36 @@ mod tests {
             .await;
             assert!(dl_fail.ok);
             assert_eq!(dl_fail.result.unwrap()["success"], false);
+
+            let ssrf_dl = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 51,
+                    method: "app:startUpdateDownload".into(),
+                    params: json!({
+                        "manifestUrl": "http://127.0.0.1:9/manifest.json",
+                        "signatureUrl": "http://127.0.0.1:9/manifest.sig"
+                    }),
+                },
+            )
+            .await;
+            assert!(ssrf_dl.ok);
+            assert_eq!(ssrf_dl.result.unwrap()["success"], false);
+
+            let diag = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 52,
+                    method: "app:updateDiagnostics".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(diag.ok);
+            let diag_res = diag.result.unwrap();
+            assert_eq!(diag_res["currentVersion"], crate::APP_VERSION);
+            assert_eq!(diag_res["downloadState"], "failed");
+            assert_eq!(diag_res["verificationState"], "failed");
 
             let inst_fail = dispatch_bridge(
                 Arc::clone(&state),

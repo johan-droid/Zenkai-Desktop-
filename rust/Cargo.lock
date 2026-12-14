@@ -4932,7 +4932,7 @@ dependencies = [
 
 [[package]]
 name = "zenkai-api"
-version = "1.2.0-beta.4"
+version = "1.2.0-beta.5"
 dependencies = [
  "anyhow",
  "reqwest",
@@ -4944,7 +4944,7 @@ dependencies = [
 
 [[package]]
 name = "zenkai-core"
-version = "1.2.0-beta.4"
+version = "1.2.0-beta.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4966,7 +4966,7 @@ dependencies = [
 
 [[package]]
 name = "zenkai-gpu"
-version = "1.2.0-beta.4"
+version = "1.2.0-beta.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -4977,7 +4977,7 @@ dependencies = [
 
 [[package]]
 name = "zenkai-media"
-version = "1.2.0-beta.4"
+version = "1.2.0-beta.5"
 dependencies = [
  "anyhow",
  "libloading",
@@ -4991,7 +4991,7 @@ dependencies = [
 
 [[package]]
 name = "zenkai-ui"
-version = "1.2.0-beta.4"
+version = "1.2.0-beta.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

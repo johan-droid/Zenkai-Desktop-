@@ -1,5 +1,7 @@
 export type Settings = import("./settings.schema").Settings;
 
+export type DownloadMediaType = "anime" | "movie" | "tv";
+
 export type DownloadItem = {
   id: string;
   name: string;
@@ -13,6 +15,14 @@ export type DownloadItem = {
   segmentsTotal?: number;
   segmentsDone?: number;
   path?: string;
+  title?: string;
+  format?: string;
+  thumbnail?: string;
+  mediaType?: DownloadMediaType;
+  season?: number;
+  overview?: string;
+  provider?: string;
+  mediaId?: string;
   error?: string;
 };
 
@@ -47,6 +57,12 @@ export type IpcContract = {
     name?: string;
     title?: string;
     format?: string;
+    thumbnail?: string;
+    mediaType?: DownloadMediaType;
+    season?: number;
+    overview?: string;
+    provider?: string;
+    mediaId?: string;
   }) => Promise<void>;
   "downloads:resolve": (p: {
     anilistId: number;

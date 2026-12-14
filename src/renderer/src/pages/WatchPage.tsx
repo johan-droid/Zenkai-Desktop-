@@ -717,6 +717,9 @@ export default function WatchPage() {
     }
     const dlId = `dl-${id}-${ep}-${audio}`
     const dlName = `${title || 'Anime'} - Episode ${ep} [${audio.toUpperCase()}]`
+    const epMeta = eps.get(ep)
+    const rawThumb = epMeta?.image ?? a?.coverImage.extraLarge ?? a?.coverImage.large ?? a?.bannerImage ?? undefined
+    const safeThumb = rawThumb && /^https?:\/\//i.test(rawThumb) ? rawThumb : undefined
     window.zenkai.downloads.start({
       id: dlId,
       anilistId: id,
@@ -725,12 +728,20 @@ export default function WatchPage() {
       server: server.id,
       withSubtitles: true,
       name: dlName,
+      title: title || undefined,
+      format: a?.format || undefined,
+      thumbnail: safeThumb,
+      mediaType: a?.format === 'MOVIE' ? 'movie' : 'anime',
+      season: bundle?.tmdb?.season ?? undefined,
+      overview: epMeta?.overview || undefined,
+      provider: server.id,
+      mediaId: String(id),
     }).then(() => {
       toast(`Started download: Episode ${ep}`)
     }).catch((err) => {
       toast(`Download failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
     })
-  }, [id, ep, audio, server.id, title])
+  }, [id, ep, audio, server.id, title, a, eps, bundle])
 
   // Offline downloaded file check for automatic fallback
   const [offlineFile, setOfflineFile] = useState<string | null>(null)

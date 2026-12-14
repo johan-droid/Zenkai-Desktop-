@@ -17,6 +17,19 @@ const HttpUrl = z.string().url().refine((u) => {
   return proto === "http:" || proto === "https:";
 }, "only http/https URLs are allowed");
 
+const SafeThumbnailUrl = HttpUrl.max(2048);
+
+const OptionalDownloadMetadata = {
+  title: z.string().max(512).optional(),
+  format: z.string().max(64).optional(),
+  thumbnail: SafeThumbnailUrl.optional(),
+  mediaType: z.enum(["anime", "movie", "tv"]).optional(),
+  season: z.number().int().min(0).max(1000).optional(),
+  overview: z.string().max(2000).optional(),
+  provider: z.string().max(64).optional(),
+  mediaId: z.string().max(128).optional(),
+};
+
 const StartV3Input = z.object({
   id: z.string().min(1).max(128),
   anilistId: z.number().int().gt(0),
@@ -25,14 +38,14 @@ const StartV3Input = z.object({
   server: z.string().max(32).regex(/^[a-z0-9_-]+$/i),
   withSubtitles: z.boolean().default(true),
   name: z.string().max(1024).optional(),
-  title: z.string().max(512).optional(),
-  format: z.string().max(64).optional(),
+  ...OptionalDownloadMetadata,
 });
 
 const StartLegacyInput = z.object({
   id: z.string().min(1).max(128),
   url: HttpUrl,
   name: z.string().min(1).max(1024),
+  ...OptionalDownloadMetadata,
 });
 
 const StartInput = z.union([StartV3Input, StartLegacyInput]);

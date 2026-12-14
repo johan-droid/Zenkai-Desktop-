@@ -463,7 +463,40 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         "downloads:list" => {
             let st = state.storage.lock().unwrap();
             let list = st.list_downloads()?;
-            Ok(serde_json::to_value(list)?)
+            let mut out = Vec::with_capacity(list.len());
+            for rec in list {
+                let mut val = serde_json::to_value(&rec)?;
+                if let (Some(obj), Some(meta)) =
+                    (val.as_object_mut(), st.load_download_metadata(&rec.id))
+                {
+                    if let Some(t) = meta.title {
+                        obj.insert("title".into(), json!(t));
+                    }
+                    if let Some(f) = meta.format {
+                        obj.insert("format".into(), json!(f));
+                    }
+                    if let Some(th) = meta.thumbnail {
+                        obj.insert("thumbnail".into(), json!(th));
+                    }
+                    if let Some(mt) = meta.media_type {
+                        obj.insert("mediaType".into(), json!(mt));
+                    }
+                    if let Some(s) = meta.season {
+                        obj.insert("season".into(), json!(s));
+                    }
+                    if let Some(ov) = meta.overview {
+                        obj.insert("overview".into(), json!(ov));
+                    }
+                    if let Some(pr) = meta.provider {
+                        obj.insert("provider".into(), json!(pr));
+                    }
+                    if let Some(mid) = meta.media_id {
+                        obj.insert("mediaId".into(), json!(mid));
+                    }
+                }
+                out.push(val);
+            }
+            Ok(Value::Array(out))
         }
         "downloads:storage" => {
             let dl_dir = {
@@ -615,6 +648,17 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     error: None,
                 };
                 st.upsert_download(&rec)?;
+                let meta = zenkai_core::storage::DownloadMetadata {
+                    title: p.get("title").and_then(|v| v.as_str()).map(ToString::to_string),
+                    format: p.get("format").and_then(|v| v.as_str()).map(ToString::to_string),
+                    thumbnail: p.get("thumbnail").and_then(|v| v.as_str()).map(ToString::to_string),
+                    media_type: p.get("mediaType").and_then(|v| v.as_str()).map(ToString::to_string),
+                    season: p.get("season").and_then(|v| v.as_u64()).map(|n| n as u32),
+                    overview: p.get("overview").and_then(|v| v.as_str()).map(ToString::to_string),
+                    provider: p.get("provider").and_then(|v| v.as_str()).map(ToString::to_string),
+                    media_id: p.get("mediaId").and_then(|v| v.as_str()).map(ToString::to_string),
+                };
+                st.save_download_metadata(&dl_id, &meta)?;
                 base_dir
             };
 

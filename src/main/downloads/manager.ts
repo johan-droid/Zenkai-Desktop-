@@ -16,6 +16,8 @@ import {
 import { sanitizeFilename } from "./sanitize";
 import { downloadSubtitles } from "./subtitles";
 
+export type DownloadMediaType = "anime" | "movie" | "tv";
+
 export interface DownloadEntry {
   id: string;
   name: string;
@@ -33,7 +35,45 @@ export interface DownloadEntry {
   path?: string;
   title?: string;
   format?: string;
+  thumbnail?: string;
+  mediaType?: DownloadMediaType;
+  season?: number;
+  overview?: string;
+  provider?: string;
+  mediaId?: string;
   error?: string;
+}
+
+function sanitizeText(raw: unknown, maxLen: number): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+function sanitizeThumbnailUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeMediaType(raw: unknown): DownloadMediaType | undefined {
+  return raw === "anime" || raw === "movie" || raw === "tv" ? raw : undefined;
+}
+
+function sanitizeSeason(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 1000
+    ? raw
+    : undefined;
 }
 
 export type PublicDownload = Omit<DownloadEntry, "url">;
@@ -153,10 +193,16 @@ function loadIndex(): void {
       withSubtitles: e.withSubtitles,
       segmentsTotal: e.segmentsTotal,
       segmentsDone: e.segmentsDone,
-      path: e.path,
-      title: e.title,
-      format: e.format,
-      error: e.error,
+      path: typeof e.path === "string" ? e.path : undefined,
+      title: sanitizeText(e.title, 512),
+      format: sanitizeText(e.format, 64),
+      thumbnail: sanitizeThumbnailUrl(e.thumbnail),
+      mediaType: sanitizeMediaType(e.mediaType),
+      season: sanitizeSeason(e.season),
+      overview: sanitizeText(e.overview, 2000),
+      provider: sanitizeText(e.provider, 64),
+      mediaId: sanitizeText(e.mediaId, 128),
+      error: typeof e.error === "string" ? e.error : undefined,
     };
     if (entry.status === "queued" || entry.status === "paused") {
       if (!entry.url && !entry.anilistId) {
@@ -430,13 +476,62 @@ export function startDownload(p: {
   withSubtitles?: boolean;
   title?: string;
   format?: string;
+  thumbnail?: string;
+  mediaType?: DownloadMediaType;
+  season?: number;
+  overview?: string;
+  provider?: string;
+  mediaId?: string;
 }): void {
   loadIndex();
+  const nextTitle = sanitizeText(p.title, 512);
+  const nextFormat = sanitizeText(p.format, 64);
+  const nextThumb = sanitizeThumbnailUrl(p.thumbnail);
+  const nextMediaType = sanitizeMediaType(p.mediaType);
+  const nextSeason = sanitizeSeason(p.season);
+  const nextOverview = sanitizeText(p.overview, 2000);
+  const nextProvider = sanitizeText(p.provider, 64);
+  const nextMediaId = sanitizeText(p.mediaId, 128);
+
   const existing = items.get(p.id);
   if (
     existing &&
     (existing.status === "active" || existing.status === "queued")
   ) {
+    let changed = false;
+    if (nextTitle !== undefined && existing.title !== nextTitle) {
+      existing.title = nextTitle;
+      changed = true;
+    }
+    if (nextFormat !== undefined && existing.format !== nextFormat) {
+      existing.format = nextFormat;
+      changed = true;
+    }
+    if (nextThumb !== undefined && existing.thumbnail !== nextThumb) {
+      existing.thumbnail = nextThumb;
+      changed = true;
+    }
+    if (nextMediaType !== undefined && existing.mediaType !== nextMediaType) {
+      existing.mediaType = nextMediaType;
+      changed = true;
+    }
+    if (nextSeason !== undefined && existing.season !== nextSeason) {
+      existing.season = nextSeason;
+      changed = true;
+    }
+    if (nextOverview !== undefined && existing.overview !== nextOverview) {
+      existing.overview = nextOverview;
+      changed = true;
+    }
+    if (nextProvider !== undefined && existing.provider !== nextProvider) {
+      existing.provider = nextProvider;
+      changed = true;
+    }
+    if (nextMediaId !== undefined && existing.mediaId !== nextMediaId) {
+      existing.mediaId = nextMediaId;
+      changed = true;
+    }
+    if (changed) persist();
     return;
   }
 
@@ -444,7 +539,7 @@ export function startDownload(p: {
     ? sanitizeFilename(p.name)
     : p.anilistId && p.episode
       ? sanitizeFilename(
-          `${p.title ? `${p.title}_` : ""}${p.anilistId}_E${p.episode}_${p.audio || "sub"}_${p.server || "megaplay"}.ts`,
+          `${nextTitle ? `${nextTitle}_` : ""}${p.anilistId}_E${p.episode}_${p.audio || "sub"}_${p.server || "megaplay"}.ts`,
         )
       : sanitizeFilename(`download_${p.id}.ts`);
 
@@ -462,8 +557,14 @@ export function startDownload(p: {
     withSubtitles: p.withSubtitles,
     segmentsTotal: 0,
     segmentsDone: 0,
-    title: p.title,
-    format: p.format,
+    title: nextTitle,
+    format: nextFormat,
+    thumbnail: nextThumb,
+    mediaType: nextMediaType,
+    season: nextSeason,
+    overview: nextOverview,
+    provider: nextProvider,
+    mediaId: nextMediaId,
   });
   persist();
   pump();
@@ -543,15 +644,21 @@ export function listDownloads(): PublicDownload[] {
       bytes: e.bytes,
       total: e.total,
     };
-    if (e.anilistId !== undefined) {
-      item.anilistId = e.anilistId;
-      item.episode = e.episode;
-      item.audio = e.audio;
-      item.server = e.server;
-      item.segmentsTotal = e.segmentsTotal;
-      item.segmentsDone = e.segmentsDone;
-    }
+    if (e.anilistId !== undefined) item.anilistId = e.anilistId;
+    if (e.episode !== undefined) item.episode = e.episode;
+    if (e.audio !== undefined) item.audio = e.audio;
+    if (e.server !== undefined) item.server = e.server;
+    if (e.segmentsTotal !== undefined) item.segmentsTotal = e.segmentsTotal;
+    if (e.segmentsDone !== undefined) item.segmentsDone = e.segmentsDone;
     if (e.path !== undefined) item.path = e.path;
+    if (e.title !== undefined) item.title = e.title;
+    if (e.format !== undefined) item.format = e.format;
+    if (e.thumbnail !== undefined) item.thumbnail = e.thumbnail;
+    if (e.mediaType !== undefined) item.mediaType = e.mediaType;
+    if (e.season !== undefined) item.season = e.season;
+    if (e.overview !== undefined) item.overview = e.overview;
+    if (e.provider !== undefined) item.provider = e.provider;
+    if (e.mediaId !== undefined) item.mediaId = e.mediaId;
     if (e.error !== undefined) item.error = e.error;
     return item;
   });

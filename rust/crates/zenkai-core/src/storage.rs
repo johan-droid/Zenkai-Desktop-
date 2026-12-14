@@ -184,6 +184,74 @@ impl Default for WindowState {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DownloadMetadata {
+    pub title: Option<String>,
+    pub format: Option<String>,
+    pub thumbnail: Option<String>,
+    pub media_type: Option<String>,
+    pub season: Option<u32>,
+    pub overview: Option<String>,
+    pub provider: Option<String>,
+    pub media_id: Option<String>,
+}
+
+fn sanitize_meta_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
+    let s: String = raw?
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(max_chars)
+        .collect();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+fn sanitize_meta_thumbnail(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+impl DownloadMetadata {
+    pub fn sanitized(&self) -> Self {
+        let media_type = self.media_type.as_deref().and_then(|mt| match mt {
+            "anime" | "movie" | "tv" => Some(mt.to_string()),
+            _ => None,
+        });
+        let season = self.season.filter(|&s| s <= 1000);
+        Self {
+            title: sanitize_meta_text(self.title.as_deref(), 512),
+            format: sanitize_meta_text(self.format.as_deref(), 64),
+            thumbnail: sanitize_meta_thumbnail(self.thumbnail.as_deref()),
+            media_type,
+            season,
+            overview: sanitize_meta_text(self.overview.as_deref(), 2000),
+            provider: sanitize_meta_text(self.provider.as_deref(), 64),
+            media_id: sanitize_meta_text(self.media_id.as_deref(), 128),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none()
+            && self.format.is_none()
+            && self.thumbnail.is_none()
+            && self.media_type.is_none()
+            && self.season.is_none()
+            && self.overview.is_none()
+            && self.provider.is_none()
+            && self.media_id.is_none()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadRecord {
@@ -716,6 +784,33 @@ impl Storage {
     pub fn remove_download(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM downloads WHERE id = ?1", params![id])?;
+        let _ = self.delete_download_metadata(id);
+        Ok(())
+    }
+
+    pub fn save_download_metadata(&self, id: &str, meta: &DownloadMetadata) -> Result<()> {
+        let clean = meta.sanitized();
+        if clean.is_empty() {
+            return Ok(());
+        }
+        let key = format!("download_meta:{id}");
+        let json = serde_json::to_string(&clean)?;
+        self.save_kv_raw(&key, &json)?;
+        Ok(())
+    }
+
+    pub fn load_download_metadata(&self, id: &str) -> Option<DownloadMetadata> {
+        let key = format!("download_meta:{id}");
+        let raw = self.load_kv_raw(&key).ok()??;
+        let parsed: DownloadMetadata = serde_json::from_str(&raw).ok()?;
+        let clean = parsed.sanitized();
+        if clean.is_empty() { None } else { Some(clean) }
+    }
+
+    pub fn delete_download_metadata(&self, id: &str) -> Result<()> {
+        let key = format!("download_meta:{id}");
+        self.conn
+            .execute("DELETE FROM kv_settings WHERE key = ?1", params![key])?;
         Ok(())
     }
 
@@ -1326,4 +1421,65 @@ pub struct InstalledExtensionRecord {
     pub catalogs_json: String,
     pub enabled: bool,
     pub installed_at: i64,
+}
+
+#[cfg(test)]
+mod download_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn download_metadata_persists_in_kv_without_schema_bump() {
+        let storage = Storage::open_in_memory().expect("open in-memory db");
+        assert_eq!(storage.schema_version().unwrap(), 7);
+
+        let rec = DownloadRecord {
+            id: "dl-100".into(),
+            name: "Frieren_E01.mp4".into(),
+            status: "done".into(),
+            bytes: 1024,
+            total: 1024,
+            source_url: Some("https://secret.example.com/stream.m3u8".into()),
+            anilist_id: Some(154587),
+            episode: Some(1),
+            audio: Some("sub".into()),
+            server: Some("megaplay".into()),
+            segments_total: 10,
+            segments_done: 10,
+            output_path: Some("/tmp/Frieren_E01.mp4".into()),
+            error: None,
+        };
+        storage.upsert_download(&rec).unwrap();
+
+        let meta = DownloadMetadata {
+            title: Some("Frieren".into()),
+            format: Some("TV".into()),
+            thumbnail: Some("https://cdn.example.com/frieren.jpg".into()),
+            media_type: Some("anime".into()),
+            season: Some(1),
+            overview: Some("Journey begins".into()),
+            provider: Some("megaplay".into()),
+            media_id: Some("154587".into()),
+        };
+        storage.save_download_metadata("dl-100", &meta).unwrap();
+
+        let loaded = storage.load_download_metadata("dl-100").expect("meta loaded");
+        assert_eq!(loaded.title.as_deref(), Some("Frieren"));
+        assert_eq!(loaded.thumbnail.as_deref(), Some("https://cdn.example.com/frieren.jpg"));
+        assert_eq!(loaded.media_type.as_deref(), Some("anime"));
+        assert_eq!(loaded.season, Some(1));
+
+        let unsafe_meta = DownloadMetadata {
+            thumbnail: Some("javascript:alert(1)".into()),
+            media_type: Some("bad".into()),
+            season: Some(9999),
+            ..Default::default()
+        };
+        assert_eq!(unsafe_meta.sanitized(), DownloadMetadata::default());
+
+        storage.save_kv_raw("download_meta:corrupt", "{not-json").unwrap();
+        assert!(storage.load_download_metadata("corrupt").is_none());
+
+        storage.remove_download("dl-100").unwrap();
+        assert!(storage.load_download_metadata("dl-100").is_none());
+    }
 }

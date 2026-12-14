@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.5] - 2026-12-14
+
+### Fixed & Hardened
+- **Updater & Channel Isolation (`src/main/updater.ts`, `zenkai-core`, `zenkai-api`, `zenkai-ui`):** Implemented full SemVer 2.0 prerelease precedence, runtime channel synchronization (`stable` vs `beta`), exact asset checksum/SHA-512 matching excluding Rust `-devtrust` artifacts from Electron, and HTTP `Range` `.part` download resumption.
+- **Rust Signing Ceremony & Verification (`rust-release.yml`, `RUST_SIGNING_CEREMONY.md`):** Added `scripts/generate-rust-manifests.mjs`, `update_verify` example, and fail-closed Ed25519 manifest signing/verification gates for production releases.
+
 ## [1.2.0-beta.4] - 2026-12-14
 
 ### Fixed

@@ -28,6 +28,7 @@ export default function DownloadsPage() {
   const [downloadDir, setDownloadDir] = useState<string>('')
   const [freeBytes, setFreeBytes] = useState<number>(0)
   const [filter, setFilter] = useState<'all' | 'active' | 'done'>('all')
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({})
 
   const fetchList = useCallback(async () => {
     if (typeof window === 'undefined' || !window.zenkai?.downloads) {
@@ -262,6 +263,14 @@ export default function DownloadsPage() {
             const isError = item.status === 'error'
             const isPaused = item.status === 'paused'
             const canPause = item.status === 'active' || item.status === 'queued'
+            const displayTitle = item.title || item.name || item.id
+            const showThumb = Boolean(item.thumbnail) && !failedThumbs[item.id]
+            const epLabel =
+              typeof item.season === 'number' && typeof item.episode === 'number'
+                ? `S${item.season} · E${item.episode}`
+                : typeof item.episode === 'number'
+                  ? `Ep ${item.episode}`
+                  : null
             const pct = item.total > 0
               ? Math.min(100, Math.round((item.bytes / item.total) * 100))
               : item.segmentsTotal && item.segmentsDone
@@ -273,69 +282,104 @@ export default function DownloadsPage() {
                 key={item.id}
                 className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card/50 p-4 transition hover:border-foreground/30 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Film className="size-4 shrink-0 text-accent" />
-                    <h3 className="truncate font-semibold text-sm text-foreground">
-                      {item.name || item.id}
-                    </h3>
-                    <span
-                      className={cn(
-                        'rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase',
-                        isDone && 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
-                        item.status === 'active' && 'bg-sky-500/15 text-sky-400 border border-sky-500/30 animate-pulse',
-                        item.status === 'queued' && 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
-                        isPaused && 'bg-foreground/10 text-foreground/80 border border-border',
-                        isError && 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                      )}
-                    >
-                      {item.status}
-                    </span>
-                    {item.audio && (
-                      <span className="rounded-full bg-foreground/10 px-2 py-0.5 font-mono text-[10px] uppercase text-muted">
-                        {item.audio}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Progress & metrics */}
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-muted">
-                    {item.total > 0 ? (
-                      <span>
-                        {formatBytes(item.bytes)} / {formatBytes(item.total)} ({pct}%)
-                      </span>
-                    ) : (
-                      <span>{formatBytes(item.bytes)}</span>
-                    )}
-                    {!isDone && item.segmentsTotal ? (
-                      <span>
-                        Seg {item.segmentsDone ?? 0} / {item.segmentsTotal}
-                      </span>
-                    ) : null}
-                    {item.server && <span>Server: {item.server}</span>}
-                    {item.path && <span className="truncate max-w-xs">{item.path}</span>}
-                  </div>
-
-                  {!isDone && (
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-border/40 mt-1">
-                      <div
-                        className={cn(
-                          'h-full transition-all duration-300',
-                          isError ? 'bg-rose-500' : isPaused ? 'bg-muted' : 'bg-accent'
-                        )}
-                        style={{
-                          width: `${item.status === 'active' ? Math.max(4, pct) : pct}%`,
-                        }}
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <div className="relative grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/60 bg-foreground/5">
+                    {showThumb ? (
+                      <img
+                        src={item.thumbnail}
+                        alt={displayTitle}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                        onError={() =>
+                          setFailedThumbs((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }))
+                        }
                       />
-                    </div>
-                  )}
+                    ) : (
+                      <Film className="size-5 text-accent" data-testid={`dl-fallback-icon-${item.id}`} />
+                    )}
+                  </div>
 
-                  {isError && (
-                    <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                      <AlertCircle className="size-3.5 shrink-0 mt-0.5 text-rose-400" />
-                      <span className="break-words">{item.error || 'Download failed'}</span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="min-w-0 max-w-full truncate font-semibold text-sm text-foreground">
+                        {displayTitle}
+                      </h3>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase',
+                          isDone && 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
+                          item.status === 'active' && 'bg-sky-500/15 text-sky-400 border border-sky-500/30 animate-pulse',
+                          item.status === 'queued' && 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
+                          isPaused && 'bg-foreground/10 text-foreground/80 border border-border',
+                          isError && 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                        )}
+                      >
+                        {item.status}
+                      </span>
+                      {item.mediaType && (
+                        <span className="rounded-full bg-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase text-accent">
+                          {item.mediaType}
+                        </span>
+                      )}
+                      {epLabel && (
+                        <span className="rounded-full bg-foreground/10 px-2 py-0.5 font-mono text-[10px] uppercase text-foreground/80">
+                          {epLabel}
+                        </span>
+                      )}
+                      {item.audio && (
+                        <span className="rounded-full bg-foreground/10 px-2 py-0.5 font-mono text-[10px] uppercase text-muted">
+                          {item.audio}
+                        </span>
+                      )}
                     </div>
-                  )}
+
+                    {item.overview && (
+                      <p className="line-clamp-1 text-xs text-muted">
+                        {item.overview}
+                      </p>
+                    )}
+
+                    {/* Progress & metrics */}
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-muted">
+                      {item.total > 0 ? (
+                        <span>
+                          {formatBytes(item.bytes)} / {formatBytes(item.total)} ({pct}%)
+                        </span>
+                      ) : (
+                        <span>{formatBytes(item.bytes)}</span>
+                      )}
+                      {!isDone && item.segmentsTotal ? (
+                        <span>
+                          Seg {item.segmentsDone ?? 0} / {item.segmentsTotal}
+                        </span>
+                      ) : null}
+                      {(item.provider || item.server) && (
+                        <span>Server: {item.provider || item.server}</span>
+                      )}
+                      {item.path && <span className="truncate max-w-xs">{item.path}</span>}
+                    </div>
+
+                    {!isDone && (
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-border/40 mt-1">
+                        <div
+                          className={cn(
+                            'h-full transition-all duration-300',
+                            isError ? 'bg-rose-500' : isPaused ? 'bg-muted' : 'bg-accent'
+                          )}
+                          style={{
+                            width: `${item.status === 'active' ? Math.max(4, pct) : pct}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {isError && (
+                      <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                        <AlertCircle className="size-3.5 shrink-0 mt-0.5 text-rose-400" />
+                        <span className="break-words">{item.error || 'Download failed'}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Actions */}

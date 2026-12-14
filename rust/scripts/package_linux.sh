@@ -13,6 +13,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PKG_VERSION="${PKG_VERSION:-1.2.0-beta.2}"
 WORK="$(mktemp -d /tmp/zenkai_pkg_84.XXXXXX)"
 PASS=0; FAIL=0
 # Phase 8.5: pinned to a versioned release (1.9.0, git 81ee1db) with a hard
@@ -41,9 +42,9 @@ chmod 755 "$DEBROOT/usr/bin/zenkai-desktop"
 WEB_DIST="$ROOT/../out/renderer"
 test -f "$WEB_DIST/index.html" || { echo "FAIL: missing $WEB_DIST/index.html (run pnpm build)"; exit 1; }
 cp -r "$WEB_DIST" "$DEBROOT/usr/share/zenkai-desktop/renderer"
-cat > "$DEBROOT/DEBIAN/control" <<'EOF'
+cat > "$DEBROOT/DEBIAN/control" <<EOF
 Package: zenkai-desktop
-Version: 1.1.1
+Version: ${PKG_VERSION}
 Section: video
 Priority: optional
 Architecture: amd64
@@ -58,28 +59,28 @@ Exec=/usr/bin/zenkai-desktop
 Type=Application
 Categories=AudioVideo;Video;
 EOF
-dpkg-deb --build "$DEBROOT" "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" > /dev/null
+dpkg-deb --build "$DEBROOT" "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > /dev/null
 check $? ".deb built"
 
 step ".deb metadata verification"
-dpkg-deb --info "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
+dpkg-deb --info "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
 grep -q "Architecture: amd64" "$WORK/debinfo.txt" && ok "architecture amd64" || bad "architecture"
-grep -q "Version: 1.1.1" "$WORK/debinfo.txt" && ok "version 1.1.1" || bad "version"
+grep -q "Version: ${PKG_VERSION}" "$WORK/debinfo.txt" && ok "version ${PKG_VERSION}" || bad "version"
 grep -q "libmpv2" "$WORK/debinfo.txt" && ok "runtime dependency libmpv2 declared" || bad "deps"
-dpkg-deb --contents "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
+dpkg-deb --contents "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
 grep -q "usr/bin/zenkai-desktop" "$WORK/debcontents.txt" \
   && ok "payload contains usr/bin/zenkai-desktop" || bad "payload"
 
 step "Isolated installation (dpkg-deb -x; root-less equivalent of dpkg -i)"
 INSTALL="$WORK/install"
 mkdir -p "$INSTALL"
-dpkg-deb -x "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" "$INSTALL"
+dpkg-deb -x "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" "$INSTALL"
 check $? "package extracted to isolated root"
 test -x "$INSTALL/usr/bin/zenkai-desktop" && ok "installed binary executable" || bad "binary"
 
 step "Launch installed application (--version, --probe, --self-check with isolated data)"
 v="$("$INSTALL/usr/bin/zenkai-desktop" --version)"
-echo "$v" | grep -q "zenkai-ui" && ok "installed app identity: $v" || bad "identity"
+echo "$v" | grep -q "zenkai-ui ${PKG_VERSION}" && ok "installed app identity: $v" || bad "identity ($v)"
 DATA="$WORK/data"
 "$INSTALL/usr/bin/zenkai-desktop" --self-check --data-dir "$DATA" > "$WORK/selfcheck1.txt" 2>&1
 check $? "installed app self-check (SQLite created + quick_check ok)"
@@ -119,9 +120,9 @@ mkdir -p "$PORT"
 cp "$BIN" "$PORT/zenkai-desktop"
 chmod 755 "$PORT/zenkai-desktop"
 cp -r "$WEB_DIST" "$PORT/renderer"
-tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
+tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
 check $? "tar.gz built"
-( cd "$WORK" && sha256sum zenkai-desktop_1.1.1_amd64-devtrust.deb zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz > SHA256SUMS.txt )
+( cd "$WORK" && sha256sum "zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" "zenkai-desktop-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" > SHA256SUMS.txt )
 ( cd "$WORK" && sha256sum -c SHA256SUMS.txt ) > /dev/null 2>&1
 check $? "SHA256SUMS verifies"
 
@@ -180,28 +181,28 @@ chmod 755 "$APPDIR/usr/bin/zenkai-desktop"
 # appimagetool (continuous build) requires an explicit executable AppRun.
 ln -sf usr/bin/zenkai-desktop "$APPDIR/AppRun"
 chmod 755 "$APPDIR/AppRun"
-if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage"; then
+if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage"; then
   ok "AppImage built by appimagetool"
 else
   bad "AppImage built by appimagetool (see appimagetool output above)"
   printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
   exit 1
 fi
-test -s "$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" && ok "AppImage artifact non-empty" || bad "AppImage artifact"
+test -s "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" && ok "AppImage artifact non-empty" || bad "AppImage artifact"
 
 step "AppImage runtime test (no FUSE: --appimage-extract-and-run)"
-"$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" --appimage-extract-and-run --version > "$WORK/appimage_ver.txt" 2>&1
+"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --version > "$WORK/appimage_ver.txt" 2>&1
 check $? "AppImage launches and reports version"
-grep -q "zenkai-ui" "$WORK/appimage_ver.txt" && ok "AppImage identity verified" || bad "AppImage identity"
-"$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" --appimage-extract-and-run --self-check --data-dir "$WORK/appimage_data" > "$WORK/appimage_check.txt" 2>&1
+grep -q "zenkai-ui ${PKG_VERSION}" "$WORK/appimage_ver.txt" && ok "AppImage identity verified" || bad "AppImage identity"
+"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --self-check --data-dir "$WORK/appimage_data" > "$WORK/appimage_check.txt" 2>&1
 check $? "AppImage self-check (isolated data dir)"
 
 step "Checksums of produced artifacts"
-( cd "$WORK" && sha256sum Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage >> SHA256SUMS.txt && cat SHA256SUMS.txt )
+( cd "$WORK" && sha256sum "Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" >> SHA256SUMS.txt && cat SHA256SUMS.txt )
 
 # Persist artifacts + checksums outside the temp workspace for report evidence.
-cp "$WORK/zenkai-desktop_1.1.1_amd64-devtrust.deb" "$WORK/zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz" \
-   "$WORK/Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage" "$WORK/SHA256SUMS.txt" "$DIST/"
+cp "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" "$WORK/zenkai-desktop-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" \
+   "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" "$WORK/SHA256SUMS.txt" "$DIST/"
 ok "artifacts persisted to $DIST"
 
 printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"

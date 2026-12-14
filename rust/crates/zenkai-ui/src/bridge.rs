@@ -10,12 +10,17 @@ use zenkai_api::{
     fetch_novel_chapter_content_source, fetch_novel_chapters_source, fetch_novel_detail_source,
     fetch_novel_home_source, fetch_opensubtitles, fetch_stremio_manifest, fetch_stremio_meta,
     fetch_stremio_streams, fetch_tv_season_episodes, forward_zenkai_api_json, has_tmdb_credentials,
-    resolve_anime_stream, search_manga_source, search_movies_tmdb, search_novels_source,
-    set_tmdb_credentials,
+    resolve_anime_stream, safe_http_client, search_manga_source, search_movies_tmdb,
+    search_novels_source, set_tmdb_credentials,
 };
 use zenkai_core::{
     discord_rpc::{clear_presence, emit_presence},
-    keyring_store, os_hooks, validate_external_url, DownloadRecord, Storage,
+    keyring_store, os_hooks,
+    updater::{
+        can_install_update_now, verify_signed_manifest_with_keys, verify_staged_binary_sha256,
+        SignedReleaseManifest,
+    },
+    validate_external_url, DownloadRecord, Storage,
 };
 use zenkai_gpu::{probe_gpu, Anime4kPreset, LiveGpuUpscaler, UpscaleKind};
 use zenkai_media::downloader::{
@@ -62,6 +67,100 @@ impl BridgeResponse {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct UpdaterRuntimeState {
+    pub last_check_time: Option<String>,
+    pub update_available: bool,
+    pub available_version: Option<String>,
+    pub download_state: String,
+    pub downloaded_version: Option<String>,
+    pub downloaded_file: Option<String>,
+    pub verification_state: String,
+    pub computed_hash: Option<String>,
+    pub expected_hash: Option<String>,
+    pub installation_state: String,
+    pub last_failure_reason: Option<String>,
+    pub last_successful_update: Option<String>,
+    pub manifest_url: Option<String>,
+    pub signature_url: Option<String>,
+    pub verified_manifest: Option<SignedReleaseManifest>,
+    pub staged_file: Option<PathBuf>,
+}
+
+impl Default for UpdaterRuntimeState {
+    fn default() -> Self {
+        Self {
+            last_check_time: None,
+            update_available: false,
+            available_version: None,
+            download_state: "idle".into(),
+            downloaded_version: None,
+            downloaded_file: None,
+            verification_state: "none".into(),
+            computed_hash: None,
+            expected_hash: None,
+            installation_state: "ready".into(),
+            last_failure_reason: None,
+            last_successful_update: None,
+            manifest_url: None,
+            signature_url: None,
+            verified_manifest: None,
+            staged_file: None,
+        }
+    }
+}
+
+fn lock_or_err<'a, T>(m: &'a Mutex<T>, name: &str) -> anyhow::Result<std::sync::MutexGuard<'a, T>> {
+    m.lock()
+        .map_err(|_| anyhow::anyhow!("internal lock poisoned: {name}"))
+}
+
+fn now_iso_unix() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!("unix:{secs}")
+}
+
+async fn fetch_and_verify_manifest(
+    manifest_url: &str,
+    signature_url: &str,
+    data_dir: &std::path::Path,
+) -> anyhow::Result<SignedReleaseManifest> {
+    let client = safe_http_client(15)?;
+    let manifest_bytes = client
+        .get(manifest_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    let sig_text = client
+        .get(signature_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    std::fs::create_dir_all(data_dir)?;
+    let last_seq = crate::read_update_state_seq(data_dir)?;
+    verify_signed_manifest_with_keys(
+        &manifest_bytes,
+        sig_text.trim(),
+        &crate::update_trust_keyring(),
+        crate::APP_VERSION,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        now_unix,
+        last_seq,
+    )
+}
+
 pub struct BridgeState {
     pub storage: Mutex<Storage>,
     pub mpv: Mutex<Option<MpvEngine>>,
@@ -69,6 +168,8 @@ pub struct BridgeState {
     pub upscaler: Mutex<Option<LiveGpuUpscaler>>,
     pub download_cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
     pub is_playing: Mutex<bool>,
+    pub updater: Mutex<UpdaterRuntimeState>,
+    pub event_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, Value)>>>,
     pub data_dir: PathBuf,
 }
 
@@ -97,6 +198,8 @@ impl BridgeState {
             upscaler: Mutex::new(None),
             download_cancels: Mutex::new(HashMap::new()),
             is_playing: Mutex::new(false),
+            updater: Mutex::new(UpdaterRuntimeState::default()),
+            event_tx: Mutex::new(None),
             data_dir,
         }))
     }
@@ -111,8 +214,24 @@ impl BridgeState {
             upscaler: Mutex::new(None),
             download_cancels: Mutex::new(HashMap::new()),
             is_playing: Mutex::new(false),
+            updater: Mutex::new(UpdaterRuntimeState::default()),
+            event_tx: Mutex::new(None),
             data_dir: std::env::temp_dir().join("zenkai_bridge_test"),
         }))
+    }
+
+    pub fn set_event_sender(&self, tx: tokio::sync::mpsc::UnboundedSender<(String, Value)>) {
+        if let Ok(mut guard) = self.event_tx.lock() {
+            *guard = Some(tx);
+        }
+    }
+
+    pub fn emit_ui_event(&self, name: &str, payload: Value) {
+        if let Ok(guard) = self.event_tx.lock() {
+            if let Some(ref tx) = *guard {
+                let _ = tx.send((name.to_string(), payload));
+            }
+        }
     }
 
     pub fn pause_active_mpv(&self) {
@@ -355,9 +474,7 @@ pub async fn dispatch_bridge(state: Arc<BridgeState>, req: BridgeRequest) -> Bri
 async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::Result<Value> {
     let p = &req.params;
     match req.method.as_str() {
-        "app:version" => Ok(json!(option_env!("ZENKAI_BUILD_VERSION")
-            .filter(|v| !v.is_empty())
-            .unwrap_or("1.1.1"))),
+        "app:version" => Ok(json!(crate::APP_VERSION)),
         "debug:log" => {
             if let Some(msg) = p.get("msg").and_then(|v| v.as_str()) {
                 tracing::warn!("[webview] {msg}");
@@ -365,7 +482,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             Ok(Value::Null)
         }
         "settings:get" => {
-            let st = state.storage.lock().unwrap();
+            let st = lock_or_err(&state.storage, "storage")?;
             let s = st.load_settings()?;
             let dl_dir = if s.download_dir.trim().is_empty() {
                 state
@@ -377,49 +494,83 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 s.download_dir.clone()
             };
             Ok(json!({
-                "pauseOnClose": true,
+                "pauseOnClose": s.pause_on_close,
                 "hwDecode": s.hw_decode,
                 "aiUpscale": s.ai_upscale,
                 "gpuPreference": s.gpu_preference,
-                "subtitleDelay": 0.0,
+                "spoilerFree": s.spoiler_free,
+                "subtitleDelay": s.subtitle_delay,
                 "downloadDir": dl_dir,
-                "rpcEnabled": true,
-                "theme": "dark",
+                "rpcEnabled": s.rpc_enabled,
+                "theme": s.theme,
                 "autoNextEpisode": s.auto_next_episode,
                 "accentPreset": s.accent_preset,
                 "channel": s.channel,
                 "animeOnlyMode": s.anime_only_mode,
                 "installationId": "zenkai-rust-client",
-                "updateServerUrl": "https://update.zenkai.cfd",
+                "updateServerUrl": s.update_server_url.unwrap_or_else(|| "https://update.zenkai.cfd".into()),
                 "tmdbConfigured": has_tmdb_credentials(),
             }))
         }
         "settings:set" => {
-            let st = state.storage.lock().unwrap();
+            let st = lock_or_err(&state.storage, "storage")?;
             let mut s = st.load_settings()?;
+            if let Some(v) = p.get("pauseOnClose").and_then(|v| v.as_bool()) {
+                s.pause_on_close = v;
+            }
             if let Some(v) = p.get("hwDecode").and_then(|v| v.as_bool()) {
                 s.hw_decode = v;
             }
             if let Some(v) = p.get("aiUpscale").and_then(|v| v.as_bool()) {
                 s.ai_upscale = v;
             }
+            if let Some(v) = p.get("spoilerFree").and_then(|v| v.as_bool()) {
+                s.spoiler_free = v;
+            }
+            if let Some(v) = p.get("rpcEnabled").and_then(|v| v.as_bool()) {
+                s.rpc_enabled = v;
+            }
+            if let Some(v) = p.get("theme").and_then(|v| v.as_str()) {
+                if matches!(v, "system" | "dark" | "light") {
+                    s.theme = v.to_string();
+                } else {
+                    anyhow::bail!("invalid theme: {v}");
+                }
+            }
+            if let Some(val) = p.get("subtitleDelay") {
+                if let Some(n) = val.as_i64() {
+                    s.subtitle_delay = n.clamp(-60_000, 60_000);
+                } else if let Some(f) = val.as_f64().filter(|f| f.is_finite()) {
+                    s.subtitle_delay = (f.round() as i64).clamp(-60_000, 60_000);
+                } else if !val.is_null() {
+                    anyhow::bail!("invalid subtitleDelay");
+                }
+            }
             if let Some(v) = p.get("gpuPreference").and_then(|v| v.as_str()) {
                 if matches!(v, "auto" | "high-performance" | "power-saving") {
                     s.gpu_preference = v.to_string();
+                } else {
+                    anyhow::bail!("invalid gpuPreference: {v}");
                 }
             }
             if let Some(v) = p.get("downloadDir").and_then(|v| v.as_str()) {
-                s.download_dir = v.to_string();
+                let trimmed = v.trim();
+                if trimmed.is_empty() {
+                    anyhow::bail!("downloadDir cannot be empty");
+                }
+                s.download_dir = trimmed.to_string();
             }
             if let Some(v) = p.get("autoNextEpisode").and_then(|v| v.as_bool()) {
                 s.auto_next_episode = v;
             }
             if let Some(v) = p.get("accentPreset").and_then(|v| v.as_str()) {
-                s.accent_preset = v.to_string();
+                s.accent_preset = v.chars().take(32).collect();
             }
             if let Some(v) = p.get("channel").and_then(|v| v.as_str()) {
                 if matches!(v, "stable" | "beta" | "internal") {
                     s.channel = v.to_string();
+                } else {
+                    anyhow::bail!("invalid channel: {v}");
                 }
             }
             if let Some(v) = p.get("animeOnlyMode").and_then(|v| v.as_bool()) {
@@ -436,20 +587,21 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 s.download_dir.clone()
             };
             Ok(json!({
-                "pauseOnClose": true,
+                "pauseOnClose": s.pause_on_close,
                 "hwDecode": s.hw_decode,
                 "aiUpscale": s.ai_upscale,
                 "gpuPreference": s.gpu_preference,
-                "subtitleDelay": 0.0,
+                "spoilerFree": s.spoiler_free,
+                "subtitleDelay": s.subtitle_delay,
                 "downloadDir": dl_dir,
-                "rpcEnabled": true,
-                "theme": "dark",
+                "rpcEnabled": s.rpc_enabled,
+                "theme": s.theme,
                 "autoNextEpisode": s.auto_next_episode,
                 "accentPreset": s.accent_preset,
                 "channel": s.channel,
                 "animeOnlyMode": s.anime_only_mode,
                 "installationId": "zenkai-rust-client",
-                "updateServerUrl": "https://update.zenkai.cfd",
+                "updateServerUrl": s.update_server_url.unwrap_or_else(|| "https://update.zenkai.cfd".into()),
                 "tmdbConfigured": has_tmdb_credentials(),
             }))
         }
@@ -461,13 +613,49 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             }
         }
         "downloads:list" => {
-            let st = state.storage.lock().unwrap();
+            let st = lock_or_err(&state.storage, "storage")?;
             let list = st.list_downloads()?;
-            Ok(serde_json::to_value(list)?)
+            let mut out = Vec::with_capacity(list.len());
+            for rec in list {
+                let mut val = serde_json::to_value(&rec)?;
+                if let Some(obj) = val.as_object_mut() {
+                    if let Some(ref out_path) = rec.output_path {
+                        obj.insert("path".into(), json!(out_path));
+                    }
+                    if let Some(meta) = st.load_download_metadata(&rec.id) {
+                    if let Some(t) = meta.title {
+                        obj.insert("title".into(), json!(t));
+                    }
+                    if let Some(f) = meta.format {
+                        obj.insert("format".into(), json!(f));
+                    }
+                    if let Some(th) = meta.thumbnail {
+                        obj.insert("thumbnail".into(), json!(th));
+                    }
+                    if let Some(mt) = meta.media_type {
+                        obj.insert("mediaType".into(), json!(mt));
+                    }
+                    if let Some(s) = meta.season {
+                        obj.insert("season".into(), json!(s));
+                    }
+                    if let Some(ov) = meta.overview {
+                        obj.insert("overview".into(), json!(ov));
+                    }
+                    if let Some(pr) = meta.provider {
+                        obj.insert("provider".into(), json!(pr));
+                    }
+                    if let Some(mid) = meta.media_id {
+                        obj.insert("mediaId".into(), json!(mid));
+                    }
+                    }
+                }
+                out.push(val);
+            }
+            Ok(Value::Array(out))
         }
         "downloads:storage" => {
             let dl_dir = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 let s = st.load_settings()?;
                 if s.download_dir.trim().is_empty() {
                     state.data_dir.join("downloads")
@@ -496,10 +684,10 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
-            if let Some(tx) = state.download_cancels.lock().unwrap().remove(&dl_id) {
+            if let Some(tx) = lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id) {
                 let _ = tx.send(true);
             }
-            let st = state.storage.lock().unwrap();
+            let st = lock_or_err(&state.storage, "storage")?;
             st.remove_download(&dl_id)?;
             Ok(Value::Null)
         }
@@ -511,10 +699,10 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .unwrap_or_default()
                 .to_string();
             if req.method == "downloads:pause" {
-                if let Some(tx) = state.download_cancels.lock().unwrap().remove(&dl_id) {
+                if let Some(tx) = lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id) {
                     let _ = tx.send(true);
                 }
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 let list = st.list_downloads()?;
                 if let Some(mut item) = list.into_iter().find(|d| d.id == dl_id) {
                     item.status = "paused".to_string();
@@ -523,7 +711,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 return Ok(Value::Null);
             }
             let (rec_opt, dl_dir) = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 let s = st.load_settings()?;
                 let base_dir = if s.download_dir.trim().is_empty() {
                     state.data_dir.join("downloads")
@@ -534,12 +722,12 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 (list.into_iter().find(|d| d.id == dl_id), base_dir)
             };
             if let Some(mut item) = rec_opt {
-                if state.download_cancels.lock().unwrap().contains_key(&dl_id) {
+                if lock_or_err(&state.download_cancels, "download_cancels")?.contains_key(&dl_id) {
                     anyhow::bail!("Download already active");
                 }
                 item.status = "active".to_string();
                 item.error = None;
-                state.storage.lock().unwrap().upsert_download(&item)?;
+                lock_or_err(&state.storage, "storage")?.upsert_download(&item)?;
                 if let Some(aid) = item.anilist_id.filter(|&a| a > 0) {
                     spawn_download_task(
                         Arc::clone(&state),
@@ -561,7 +749,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .and_then(|v| v.as_str())
                 .unwrap_or("dl")
                 .to_string();
-            if state.download_cancels.lock().unwrap().contains_key(&dl_id) {
+            if lock_or_err(&state.download_cancels, "download_cancels")?.contains_key(&dl_id) {
                 anyhow::bail!("Download already in progress: {dl_id}");
             }
             let name = p
@@ -584,7 +772,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .to_string();
 
             let dl_dir = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 let existing = st.list_downloads()?;
                 if existing
                     .iter()
@@ -615,6 +803,17 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     error: None,
                 };
                 st.upsert_download(&rec)?;
+                let meta = zenkai_core::storage::DownloadMetadata {
+                    title: p.get("title").and_then(|v| v.as_str()).map(ToString::to_string),
+                    format: p.get("format").and_then(|v| v.as_str()).map(ToString::to_string),
+                    thumbnail: p.get("thumbnail").and_then(|v| v.as_str()).map(ToString::to_string),
+                    media_type: p.get("mediaType").and_then(|v| v.as_str()).map(ToString::to_string),
+                    season: p.get("season").and_then(|v| v.as_u64()).map(|n| n as u32),
+                    overview: p.get("overview").and_then(|v| v.as_str()).map(ToString::to_string),
+                    provider: p.get("provider").and_then(|v| v.as_str()).map(ToString::to_string),
+                    media_id: p.get("mediaId").and_then(|v| v.as_str()).map(ToString::to_string),
+                };
+                st.save_download_metadata(&dl_id, &meta)?;
                 base_dir
             };
 
@@ -670,40 +869,325 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         }
         "app:checkUpdate" => {
             let channel = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 st.load_settings()
                     .map(|s| s.channel)
                     .unwrap_or_else(|_| "stable".into())
             };
-            let current = env!("CARGO_PKG_VERSION");
+            let current = crate::APP_VERSION;
+            let manifest_override = std::env::var("ZENKAI_UPDATE_MANIFEST_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty());
+            let sig_override = std::env::var("ZENKAI_UPDATE_SIGNATURE_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty());
+
+            if let (Some(m_url), Some(s_url)) = (manifest_override, sig_override) {
+                {
+                    let mut up = lock_or_err(&state.updater, "updater")?;
+                    up.manifest_url = Some(m_url.clone());
+                    up.signature_url = Some(s_url.clone());
+                    up.last_check_time = Some(now_iso_unix());
+                }
+                match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir).await {
+                    Ok(manifest) => {
+                        let mut up = lock_or_err(&state.updater, "updater")?;
+                        up.update_available = true;
+                        up.available_version = Some(manifest.version.clone());
+                        up.expected_hash = Some(manifest.sha256.clone());
+                        up.verification_state = "verified".into();
+                        up.last_failure_reason = None;
+                        up.verified_manifest = Some(manifest.clone());
+                        drop(up);
+                        state.emit_ui_event(
+                            "updater:status",
+                            json!({ "status": "available", "version": manifest.version }),
+                        );
+                        return Ok(json!({
+                            "updateAvailable": true,
+                            "version": manifest.version,
+                            "channel": channel,
+                            "assetUrl": manifest.asset_url,
+                        }));
+                    }
+                    Err(e) => {
+                        let mut up = lock_or_err(&state.updater, "updater")?;
+                        up.update_available = false;
+                        up.verification_state = "failed".into();
+                        up.last_failure_reason = Some(e.to_string());
+                        drop(up);
+                        state.emit_ui_event(
+                            "updater:status",
+                            json!({ "status": "error", "error": e.to_string() }),
+                        );
+                        return Ok(json!({
+                            "updateAvailable": false,
+                            "reason": e.to_string(),
+                        }));
+                    }
+                }
+            }
+
             match check_github_latest_release(current).await {
-                Ok(info) => Ok(json!({
-                    "updateAvailable": info.update_available,
-                    "version": info.available_version,
-                    "channel": channel,
-                    "notes": info.notes,
-                    "releaseUrl": info.release_url,
-                })),
-                Err(e) => Ok(json!({
-                    "updateAvailable": false,
-                    "reason": e.to_string(),
-                })),
+                Ok(info) => {
+                    let mut up = lock_or_err(&state.updater, "updater")?;
+                    up.last_check_time = Some(now_iso_unix());
+                    up.update_available = info.update_available;
+                    up.available_version = info.available_version.clone();
+                    up.last_failure_reason = None;
+                    if info.update_available {
+                        state.emit_ui_event(
+                            "updater:status",
+                            json!({
+                                "status": "available",
+                                "version": info.available_version,
+                                "notes": info.notes,
+                            }),
+                        );
+                    } else {
+                        state.emit_ui_event("updater:status", json!({ "status": "not-available" }));
+                    }
+                    Ok(json!({
+                        "updateAvailable": info.update_available,
+                        "version": info.available_version,
+                        "channel": channel,
+                        "notes": info.notes,
+                        "releaseUrl": info.release_url,
+                    }))
+                }
+                Err(e) => {
+                    if let Ok(mut up) = state.updater.lock() {
+                        up.last_check_time = Some(now_iso_unix());
+                        up.last_failure_reason = Some(e.to_string());
+                    }
+                    Ok(json!({
+                        "updateAvailable": false,
+                        "reason": e.to_string(),
+                    }))
+                }
+            }
+        }
+        "app:startUpdateDownload" => {
+            let (m_url_opt, s_url_opt, existing_manifest) = {
+                let up = lock_or_err(&state.updater, "updater")?;
+                (
+                    p.get("manifestUrl")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string)
+                        .or_else(|| up.manifest_url.clone())
+                        .or_else(|| {
+                            std::env::var("ZENKAI_UPDATE_MANIFEST_URL")
+                                .ok()
+                                .filter(|s| !s.trim().is_empty())
+                        }),
+                    p.get("signatureUrl")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string)
+                        .or_else(|| up.signature_url.clone())
+                        .or_else(|| {
+                            std::env::var("ZENKAI_UPDATE_SIGNATURE_URL")
+                                .ok()
+                                .filter(|s| !s.trim().is_empty())
+                        }),
+                    up.verified_manifest.clone(),
+                )
+            };
+
+            let manifest = if let Some(m) = existing_manifest {
+                m
+            } else if let (Some(m_url), Some(s_url)) = (m_url_opt, s_url_opt) {
+                match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir).await {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let msg = e.to_string();
+                        if let Ok(mut up) = state.updater.lock() {
+                            up.download_state = "failed".into();
+                            up.verification_state = "failed".into();
+                            up.last_failure_reason = Some(msg.clone());
+                        }
+                        state.emit_ui_event(
+                            "updater:status",
+                            json!({ "status": "error", "error": msg }),
+                        );
+                        return Ok(json!({ "success": false, "message": msg }));
+                    }
+                }
+            } else {
+                let msg = "No signed release manifest available for download".to_string();
+                if let Ok(mut up) = state.updater.lock() {
+                    up.download_state = "failed".into();
+                    up.last_failure_reason = Some(msg.clone());
+                }
+                return Ok(json!({ "success": false, "message": msg }));
+            };
+
+            let safe_asset_name = PathBuf::from(&manifest.asset_name)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.is_empty() && n != "." && n != "..")
+                .ok_or_else(|| anyhow::anyhow!("invalid update asset name"))?;
+
+            let updates_dir = state.data_dir.join("updates");
+            std::fs::create_dir_all(&updates_dir)?;
+            let free_bytes = fs_free_bytes(&updates_dir);
+            if free_bytes > 0 && free_bytes < 16 * 1024 * 1024 {
+                let msg = format!("Insufficient disk space for update ({} bytes free)", free_bytes);
+                if let Ok(mut up) = state.updater.lock() {
+                    up.download_state = "failed".into();
+                    up.last_failure_reason = Some(msg.clone());
+                }
+                return Ok(json!({ "success": false, "message": msg }));
+            }
+
+            {
+                let mut up = lock_or_err(&state.updater, "updater")?;
+                up.download_state = "downloading".into();
+                up.verification_state = "pending".into();
+                up.expected_hash = Some(manifest.sha256.clone());
+                up.last_failure_reason = None;
+            }
+            state.emit_ui_event(
+                "updater:status",
+                json!({ "status": "downloading", "version": manifest.version, "percent": 0 }),
+            );
+
+            let staged_path = updates_dir.join(&safe_asset_name);
+            let part_path = updates_dir.join(format!("{safe_asset_name}.part"));
+            let download_res: anyhow::Result<()> = async {
+                let client = safe_http_client(60)?;
+                let bytes = client
+                    .get(&manifest.asset_url)
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .bytes()
+                    .await?;
+                std::fs::write(&part_path, &bytes)?;
+                verify_staged_binary_sha256(&part_path, &manifest.sha256)?;
+                std::fs::rename(&part_path, &staged_path)?;
+                Ok(())
+            }
+            .await;
+
+            match download_res {
+                Ok(()) => {
+                    let mut up = lock_or_err(&state.updater, "updater")?;
+                    up.download_state = "downloaded".into();
+                    up.verification_state = "verified".into();
+                    up.installation_state = "ready".into();
+                    up.downloaded_version = Some(manifest.version.clone());
+                    up.downloaded_file = Some(staged_path.to_string_lossy().to_string());
+                    up.computed_hash = Some(manifest.sha256.clone());
+                    up.expected_hash = Some(manifest.sha256.clone());
+                    up.verified_manifest = Some(manifest.clone());
+                    up.staged_file = Some(staged_path);
+                    up.last_failure_reason = None;
+                    state.emit_ui_event(
+                        "updater:status",
+                        json!({ "status": "downloaded", "version": manifest.version }),
+                    );
+                    Ok(json!({ "success": true }))
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&part_path);
+                    let msg = e.to_string();
+                    if let Ok(mut up) = state.updater.lock() {
+                        up.download_state = "failed".into();
+                        up.verification_state = "failed".into();
+                        up.last_failure_reason = Some(msg.clone());
+                    }
+                    state.emit_ui_event(
+                        "updater:status",
+                        json!({ "status": "error", "error": msg }),
+                    );
+                    Ok(json!({ "success": false, "message": msg }))
+                }
+            }
+        }
+        "app:installUpdate" => {
+            let playing = *lock_or_err(&state.is_playing, "is_playing")?;
+            if let Err(reason) = can_install_update_now(playing) {
+                anyhow::bail!("{reason}");
+            }
+            let (manifest, staged_file) = {
+                let mut up = lock_or_err(&state.updater, "updater")?;
+                let m = up
+                    .verified_manifest
+                    .clone()
+                    .ok_or_else(|| anyhow::anyhow!("No verified update manifest staged"))?;
+                let s = up
+                    .staged_file
+                    .clone()
+                    .ok_or_else(|| anyhow::anyhow!("No staged update artifact ready"))?;
+                up.installation_state = "in_progress".into();
+                (m, s)
+            };
+
+            let target = p
+                .get("targetPath")
+                .and_then(|v| v.as_str())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| std::env::current_exe().unwrap_or_else(|_| PathBuf::from("zenkai-ui")));
+
+            match crate::install_verified_update_to_target(
+                &manifest,
+                &staged_file,
+                &state.data_dir,
+                &target,
+            ) {
+                Ok(crate::SignedUpdateInstallOutcome::Installed { version }) => {
+                    let mut up = lock_or_err(&state.updater, "updater")?;
+                    up.installation_state = "ready".into();
+                    up.last_successful_update = Some(now_iso_unix());
+                    up.last_failure_reason = None;
+                    state.emit_ui_event(
+                        "updater:status",
+                        json!({ "status": "installed", "version": version }),
+                    );
+                    Ok(Value::Null)
+                }
+                Ok(crate::SignedUpdateInstallOutcome::RolledBack { version }) => {
+                    let msg = format!(
+                        "Update {version} failed health check and rolled back safely"
+                    );
+                    if let Ok(mut up) = state.updater.lock() {
+                        up.installation_state = "failed".into();
+                        up.last_failure_reason = Some(msg.clone());
+                    }
+                    anyhow::bail!("{msg}");
+                }
+                Err(e) => {
+                    if let Ok(mut up) = state.updater.lock() {
+                        up.installation_state = "failed".into();
+                        up.last_failure_reason = Some(e.to_string());
+                    }
+                    Err(e)
+                }
             }
         }
         "app:updateDiagnostics" => {
             let channel = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 st.load_settings()
                     .map(|s| s.channel)
                     .unwrap_or_else(|_| "stable".into())
             };
+            let up = lock_or_err(&state.updater, "updater")?;
             Ok(json!({
-                "currentVersion": env!("CARGO_PKG_VERSION"),
+                "currentVersion": crate::APP_VERSION,
                 "channel": channel,
-                "updateAvailable": false,
-                "downloadState": "idle",
-                "verificationState": "none",
-                "installationState": "ready",
+                "lastCheckTime": up.last_check_time,
+                "updateAvailable": up.update_available,
+                "availableVersion": up.available_version,
+                "downloadState": up.download_state,
+                "downloadedVersion": up.downloaded_version,
+                "downloadedFile": up.downloaded_file,
+                "verificationState": up.verification_state,
+                "computedHash": up.computed_hash,
+                "expectedHash": up.expected_hash,
+                "installationState": up.installation_state,
+                "lastFailureReason": up.last_failure_reason,
+                "lastSuccessfulUpdate": up.last_successful_update,
             }))
         }
         "app:openFile" => {
@@ -716,7 +1200,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             let allowed_root =
                 std::fs::canonicalize(&state.data_dir).unwrap_or_else(|_| state.data_dir.clone());
             let dl_root = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 st.load_settings()
                     .ok()
                     .map(|s| s.download_dir)
@@ -743,7 +1227,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         "gpu:getDiagnostics" => {
             let adapters = probe_gpu().await.unwrap_or_default();
             let (hw, pref) = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 st.load_settings()
                     .map(|s| (s.hw_decode, s.gpu_preference))
                     .unwrap_or((true, "auto".into()))
@@ -855,10 +1339,10 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .unwrap_or(false);
             let explicit_start = p.get("startPosition").and_then(|v| v.as_f64());
             let hw = {
-                let st = state.storage.lock().unwrap();
+                let st = lock_or_err(&state.storage, "storage")?;
                 st.load_settings().map(|s| s.hw_decode).unwrap_or(true)
             };
-            let mut guard = state.mpv.lock().unwrap();
+            let mut guard = lock_or_err(&state.mpv, "mpv")?;
             let mpv = ensure_mpv(&mut guard, hw)?;
             let seek_target = explicit_start.or_else(|| {
                 if preserve_pos {
@@ -867,13 +1351,13 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     None
                 }
             });
-            *state.pending_seek_after_load.lock().unwrap() = seek_target;
+            *lock_or_err(&state.pending_seek_after_load, "pending_seek_after_load")? = seek_target;
             mpv.set_stream_referer(referer)?;
             mpv.load(url)?;
             Ok(json!({ "loaded": true, "pendingSeek": seek_target }))
         }
         "player:play" => {
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 mpv.play()?;
             }
             if let Ok(mut guard) = state.is_playing.lock() {
@@ -882,7 +1366,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             Ok(Value::Null)
         }
         "player:pause" => {
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 mpv.pause()?;
             }
             if let Ok(mut guard) = state.is_playing.lock() {
@@ -907,14 +1391,14 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         }
         "player:setUpscale" => {
             let enabled = p.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
-            let st = state.storage.lock().unwrap();
+            let st = lock_or_err(&state.storage, "storage")?;
             let mut s = st.load_settings()?;
             s.ai_upscale = enabled;
             st.save_settings(&s)?;
             drop(st);
             let mut gpu_ready = false;
             if enabled {
-                let mut u_guard = state.upscaler.lock().unwrap();
+                let mut u_guard = lock_or_err(&state.upscaler, "upscaler")?;
                 if u_guard.is_none() {
                     if let Ok(up) = LiveGpuUpscaler::init_sync() {
                         *u_guard = Some(up);
@@ -924,7 +1408,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     gpu_ready = true;
                 }
             } else {
-                *state.upscaler.lock().unwrap() = None;
+                *lock_or_err(&state.upscaler, "upscaler")? = None;
             }
             Ok(json!({ "aiUpscale": enabled, "gpuInitialized": gpu_ready }))
         }
@@ -932,7 +1416,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             let w = p.get("width").and_then(|v| v.as_u64()).unwrap_or(320) as u32;
             let h = p.get("height").and_then(|v| v.as_u64()).unwrap_or(180) as u32;
             let rgba = {
-                let mut guard = state.mpv.lock().unwrap();
+                let mut guard = lock_or_err(&state.mpv, "mpv")?;
                 let mpv = guard
                     .as_mut()
                     .ok_or_else(|| anyhow::anyhow!("player not loaded"))?;
@@ -946,7 +1430,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .and_then(|st| st.load_settings().ok())
                 .map(|s| s.ai_upscale)
                 .unwrap_or(false);
-            let mut up_guard = state.upscaler.lock().unwrap();
+            let mut up_guard = lock_or_err(&state.upscaler, "upscaler")?;
             if up_guard.is_none() && ai_upscale_enabled {
                 if let Ok(up) = LiveGpuUpscaler::init_sync() {
                     *up_guard = Some(up);
@@ -976,21 +1460,21 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         }
         "player:seek" => {
             let pos = p.get("position").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 mpv.seek_seconds(pos)?;
             }
             Ok(Value::Null)
         }
         "player:setMuted" => {
             let muted = p.get("muted").and_then(|v| v.as_bool()).unwrap_or(false);
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 mpv.set_mute(muted)?;
             }
             Ok(Value::Null)
         }
         "player:setSpeed" => {
             let speed = p.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0);
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 mpv.set_speed(speed)?;
             }
             Ok(Value::Null)
@@ -1000,7 +1484,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .get("url")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("missing subtitle url"))?;
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 mpv.add_external_subtitle(url)?;
             }
             Ok(Value::Null)
@@ -1008,7 +1492,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         "player:selectTrack" => {
             let kind = p.get("kind").and_then(|v| v.as_str()).unwrap_or("sub");
             let pref = p.get("pref").and_then(|v| v.as_str()).unwrap_or("Off");
-            if let Some(mpv) = state.mpv.lock().unwrap().as_mut() {
+            if let Some(mpv) = lock_or_err(&state.mpv, "mpv")?.as_mut() {
                 let picked = mpv.select_compatible_track_preference(kind, pref);
                 return Ok(json!({ "selected": picked }));
             }
@@ -1659,6 +2143,143 @@ mod tests {
                 }
             }
             let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn phase_d_downloads_path_settings_parity_and_updater_fail_closed() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let state = BridgeState::new_in_memory().unwrap();
+        rt.block_on(async {
+            // 1. Download path mapping
+            {
+                let st = state.storage.lock().unwrap();
+                st.upsert_download(&DownloadRecord {
+                    id: "dl-path-1".into(),
+                    name: "Episode.mp4".into(),
+                    status: "done".into(),
+                    bytes: 100,
+                    total: 100,
+                    source_url: Some("https://secret.example/x.mp4".into()),
+                    anilist_id: Some(21),
+                    episode: Some(1),
+                    audio: Some("sub".into()),
+                    server: Some("megaplay".into()),
+                    segments_total: 1,
+                    segments_done: 1,
+                    output_path: Some("/tmp/Episode.mp4".into()),
+                    error: None,
+                })
+                .unwrap();
+            }
+            let list_resp = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest { id: 1, method: "downloads:list".into(), params: Value::Null },
+            )
+            .await;
+            assert!(list_resp.ok);
+            let arr = list_resp.result.unwrap();
+            assert_eq!(arr[0]["path"], "/tmp/Episode.mp4");
+            assert_eq!(arr[0]["outputPath"], "/tmp/Episode.mp4");
+            assert!(arr[0].get("sourceUrl").is_none());
+
+            // 2. Settings parity
+            let s_init = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest { id: 2, method: "settings:get".into(), params: Value::Null },
+            )
+            .await;
+            assert!(s_init.ok);
+            assert_eq!(s_init.result.as_ref().unwrap()["spoilerFree"], false);
+            assert_eq!(s_init.result.as_ref().unwrap()["theme"], "dark");
+
+            let s_upd = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 3,
+                    method: "settings:set".into(),
+                    params: json!({
+                        "spoilerFree": true,
+                        "theme": "light",
+                        "pauseOnClose": false,
+                        "rpcEnabled": false,
+                        "subtitleDelay": -150
+                    }),
+                },
+            )
+            .await;
+            assert!(s_upd.ok);
+            let res = s_upd.result.unwrap();
+            assert_eq!(res["spoilerFree"], true);
+            assert_eq!(res["theme"], "light");
+            assert_eq!(res["pauseOnClose"], false);
+            assert_eq!(res["rpcEnabled"], false);
+            assert_eq!(res["subtitleDelay"], -150);
+
+            let bad_theme = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 4,
+                    method: "settings:set".into(),
+                    params: json!({ "theme": "neon-invalid" }),
+                },
+            )
+            .await;
+            assert!(!bad_theme.ok);
+
+            // 3. Updater fails closed without verified manifest
+            let dl_fail = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 5,
+                    method: "app:startUpdateDownload".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(dl_fail.ok);
+            assert_eq!(dl_fail.result.unwrap()["success"], false);
+
+            let inst_fail = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 6,
+                    method: "app:installUpdate".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(!inst_fail.ok);
+
+            // 4. Active playback defers update install
+            *state.is_playing.lock().unwrap() = true;
+            let inst_play = dispatch_bridge(
+                Arc::clone(&state),
+                BridgeRequest {
+                    id: 7,
+                    method: "app:installUpdate".into(),
+                    params: Value::Null,
+                },
+            )
+            .await;
+            assert!(!inst_play.ok);
+            *state.is_playing.lock().unwrap() = false;
+
+            // 5. Poisoned lock returns controlled error instead of panicking
+            let poisoned_state = BridgeState::new_in_memory().unwrap();
+            let p_clone = Arc::clone(&poisoned_state);
+            let _ = std::thread::spawn(move || {
+                let _g = p_clone.storage.lock().unwrap();
+                panic!("intentional poison");
+            })
+            .join();
+            let poisoned_resp = dispatch_bridge(
+                poisoned_state,
+                BridgeRequest { id: 8, method: "settings:get".into(), params: Value::Null },
+            )
+            .await;
+            assert!(!poisoned_resp.ok);
+            assert!(poisoned_resp.error.unwrap_or_default().contains("poisoned"));
         });
     }
 

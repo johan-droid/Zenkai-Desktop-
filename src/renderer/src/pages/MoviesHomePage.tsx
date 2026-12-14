@@ -9,6 +9,7 @@ import { MovieHero } from '../components/MovieHero'
 import { useAsync } from '../hooks/useAsync'
 import { useDebounced } from '../hooks/useDebounced'
 import { toMovieCard } from '../lib/movieCards'
+import { filterMoviesByRelease } from '../lib/movieFilters'
 import { fetchShelf, MOVIE_GENRES, searchAll, type MediaType, type MovieItem, type Shelf } from '../services/movies'
 
 const SHELVES: { type: MediaType; shelf: Shelf; eyebrow: string; title: string; ranked?: boolean }[] = [
@@ -37,10 +38,11 @@ export default function MoviesHomePage() {
   }, [])
 
   const allFailed = !!data.data && !data.data.hero && data.data.rows.every((r) => !r)
+  const heroItems = filterMoviesByRelease(data.data?.hero, 'released')
 
   return (
     <main>
-      <MovieHero items={data.data?.hero ?? undefined} loading={data.loading} />
+      <MovieHero items={heroItems} loading={data.loading} />
 
       <div className="relative z-10 space-y-12 pb-28 sm:space-y-16 md:pb-20">
         <div className="mx-auto -mt-6 flex max-w-7xl flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-6">
@@ -77,10 +79,23 @@ export default function MoviesHomePage() {
           <ErrorState message="Couldn't reach the movie database. Check your connection and try again." onRetry={data.reload} />
         ) : (
           <>
-            <BookRow eyebrow="Right now" title="Trending Movies" items={data.data?.hero?.map(toMovieCard)} loading={data.loading} ranked />
-            {SHELVES.map((s, n) => (
-              <BookRow key={s.title} eyebrow={s.eyebrow} title={s.title} items={data.data?.rows[n]?.map(toMovieCard)} loading={data.loading} ranked={s.ranked} />
-            ))}
+            <BookRow eyebrow="Right now" title="Trending Movies" items={heroItems?.map(toMovieCard)} loading={data.loading} ranked />
+            {SHELVES.map((s, n) => {
+              const shelfItems = filterMoviesByRelease(
+                data.data?.rows[n],
+                s.shelf === 'upcoming' ? 'upcoming' : 'released',
+              )
+              return (
+                <BookRow
+                  key={s.title}
+                  eyebrow={s.shelf === 'upcoming' ? 'Coming Soon' : s.eyebrow}
+                  title={s.shelf === 'upcoming' ? 'Coming Soon' : s.title}
+                  items={shelfItems?.map(toMovieCard)}
+                  loading={data.loading}
+                  ranked={s.ranked}
+                />
+              )
+            })}
             <section aria-label="Genres" className="mx-auto max-w-7xl">
               <div className="mb-5 px-4 sm:px-6">
                 <p className="mb-1 eyebrow text-accent">Pick a mood</p>

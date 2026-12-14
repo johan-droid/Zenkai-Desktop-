@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.2] - 2026-12-14
+
+### Added
+- **Coming Soon Movie Filter (Phase A):** Distinguishes unreleased and released movies with missing/invalid release-date preservation, URL-synced filter state, and `Load more` pagination deduplication.
+- **Watch Order & Partial Spoiler-Free Mode (Phase B):** Recommended, Release, and Chronological watch-order modes in `WatchPage` (1-hop AniList relations with cycle/duplicate handling) plus persistent `spoilerFree` masking in `EpisodeList`.
+- **Offline Download Metadata Persistence (Phase C):** Persists `title`, `format`, `thumbnail`, `mediaType`, `season`, `episode`, `overview`, `provider`, and `mediaId` across restarts in Electron (`downloads.json`) and Rust SQLite `kv_settings` (`download_meta:<id>`, schema v7).
+- **Rust Desktop Bridge & Signed Updater Integration (Phase D):** Exposes `path` in `downloads:list`, adds `spoilerFree`/`theme`/`pauseOnClose`/`subtitleDelay`/`rpcEnabled` settings parity, fixes `resolve_web_dist_dir` precedence, replaces avoidable mutex `.unwrap()` calls with controlled error handling, and wires GUI signed-updater handlers (`app:checkUpdate`, `app:startUpdateDownload`, `app:installUpdate`, `app:updateDiagnostics`).
+
+### Known Limitations (Beta Preview)
+- Development-signed (`devtrust`) Linux preview build; production OTA signing and Windows Rust runtime are not certified.
+- Interactive Rust GUI audio/video playback, 720p/1080p/4K Anime4K video benchmarks, and long-duration endurance are deferred.
+- Spoiler-Free Mode is partial; remote download thumbnails require network or HTTP cache when offline.
+
 ## [1.1.1] - 2026-12-03
 
 ### Fixed

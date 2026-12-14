@@ -16,7 +16,25 @@ vi.mock("electron", () => ({
       handlers.set(channel, fn);
     },
   },
-  app: {},
+  app: {
+    getPath: () => "/tmp",
+    whenReady: () => Promise.resolve(),
+  },
+}));
+
+vi.mock("../../src/main/downloads/manager", () => ({
+  startDownload: vi.fn(),
+  listDownloads: vi.fn(() => []),
+  removeDownload: vi.fn(),
+  pauseDownload: vi.fn(),
+  resumeDownload: vi.fn(),
+  retryDownload: vi.fn(),
+  resumeDownloads: vi.fn(),
+  storageUsage: vi.fn(async () => ({ usedBytes: 0, freeBytes: 0 })),
+}));
+
+vi.mock("../../src/main/api/stream", () => ({
+  resolveStream: vi.fn(),
 }));
 
 vi.mock("../../src/main/discord-rpc", () => ({
@@ -29,6 +47,7 @@ vi.mock("../../src/main/discord-rpc", () => ({
 }));
 
 import "../../src/main/ipc/rpc.ipc";
+import "../../src/main/ipc/downloads.ipc";
 
 describe("Phase 1 & 2 Integration: Discord RPC & Offline Downloads IPC", () => {
   it("rpc:set accepts valid activity payload and calls setRpcActivity", async () => {
@@ -65,6 +84,67 @@ describe("Phase 1 & 2 Integration: Discord RPC & Offline Downloads IPC", () => {
   it("rpc:clear rejects invalid arguments with error", async () => {
     const handler = handlers.get("rpc:clear");
     await expect(handler!({}, { unexpected: true })).rejects.toThrow("invalid payload for rpc:clear");
+  });
+
+  it("downloads:start accepts valid optional metadata", async () => {
+    const handler = handlers.get("downloads:start");
+    expect(handler).toBeDefined();
+    await expect(
+      handler!({}, {
+        id: "dl-1",
+        anilistId: 154587,
+        episode: 1,
+        audio: "sub",
+        server: "megaplay",
+        withSubtitles: true,
+        title: "Frieren",
+        thumbnail: "https://cdn.example.com/poster.jpg",
+        mediaType: "anime",
+        season: 1,
+        overview: "First episode",
+        provider: "megaplay",
+        mediaId: "154587",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("downloads:start rejects unsafe thumbnail URL schemes and oversized strings", async () => {
+    const handler = handlers.get("downloads:start");
+    await expect(
+      handler!({}, {
+        id: "dl-2",
+        anilistId: 154587,
+        episode: 1,
+        audio: "sub",
+        server: "megaplay",
+        withSubtitles: true,
+        thumbnail: "javascript:alert(1)",
+      }),
+    ).rejects.toThrow("invalid payload for downloads:start");
+
+    await expect(
+      handler!({}, {
+        id: "dl-3",
+        anilistId: 154587,
+        episode: 1,
+        audio: "sub",
+        server: "megaplay",
+        withSubtitles: true,
+        thumbnail: "file:///etc/passwd",
+      }),
+    ).rejects.toThrow("invalid payload for downloads:start");
+
+    await expect(
+      handler!({}, {
+        id: "dl-4",
+        anilistId: 154587,
+        episode: 1,
+        audio: "sub",
+        server: "megaplay",
+        withSubtitles: true,
+        title: "X".repeat(600),
+      }),
+    ).rejects.toThrow("invalid payload for downloads:start");
   });
 });
 

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUpDown, AudioLines, LayoutGrid, List, Play, Search } from 'lucide-react'
 import type { EpInfo, EpKind } from '../services/api'
 import { cn } from '../lib/utils'
+import { isEpisodeSpoilerMasked, useSpoilerFree } from '../lib/spoilerFree'
 import { CustomSelect } from './CustomSelect'
 
 const PAGE = 25
@@ -31,6 +32,8 @@ export function EpisodeList({
   kinds,
   onPick,
   compact = false,
+  watchedUpTo,
+  spoilerFree: spoilerFreeOverride,
 }: {
   total: number
   /** highest episode that has aired */
@@ -46,7 +49,11 @@ export function EpisodeList({
   onPick?: (ep: number) => void
   /** side-column mode: single tight list, small stills */
   compact?: boolean
+  watchedUpTo?: number
+  spoilerFree?: boolean
 }) {
+  const [storedSpoilerFree] = useSpoilerFree()
+  const spoilerFree = spoilerFreeOverride ?? storedSpoilerFree
   const pages = Math.ceil(total / PAGE)
   const [page, setPage] = useState(() => Math.max(0, Math.floor(((current ?? 1) - 1) / PAGE)))
   const [cardPref, setCard] = useState(() => localStorage.getItem('zk:eplayout') === 'card')
@@ -150,11 +157,14 @@ export function EpisodeList({
             const mins = e?.runtime ?? defaultRuntime
             const air = fmtAir(e?.air ?? null)
             const kind = kinds?.get(n)
-            const name = e?.name ?? `Episode ${n}`
+            const masked = isEpisodeSpoilerMasked(n, { spoilerFree, currentEp: current, watchedUpTo })
+            const rawName = e?.name ?? `Episode ${n}`
+            const name = masked && e?.name ? `Episode ${n} · Title hidden` : rawName
+            const overview = masked && e?.overview ? 'Summary hidden in Spoiler-Free Mode.' : e?.overview
             const body = (
               <>
                 <div className={cn('relative shrink-0 overflow-hidden rounded-xl bg-card-2', card ? 'aspect-video w-full' : compact ? 'aspect-video w-28' : 'aspect-video w-36 sm:w-52')}>
-                  {img && <Img src={img} alt="" loading="lazy" decoding="async" className={cn('h-full w-full object-cover transition duration-500', aired && '', !e?.image && 'opacity-60 blur-[1px]')} />}
+                  {img && <Img src={img} alt="" loading="lazy" decoding="async" className={cn('h-full w-full object-cover transition duration-500', aired && '', !e?.image && 'opacity-60 blur-[1px]', masked && 'scale-110 blur-md')} />}
                   <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                   {kind && <span className={cn('absolute left-2 top-2 rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase backdrop-blur', KIND[kind].cls, 'bg-black/70')}>{KIND[kind].label}</span>}
                   {card ? (
@@ -181,7 +191,7 @@ export function EpisodeList({
                     {!aired && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-bold uppercase">Not aired</span>}
                     {on && <span className="rounded-full bg-foreground px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-background">{badge}</span>}
                   </p>
-                  {e?.overview && !compact && <p className={cn('mt-2 text-sm leading-relaxed text-muted', card ? 'line-clamp-2' : 'line-clamp-2 max-sm:hidden')}>{e.overview}</p>}
+                  {overview && !compact && <p className={cn('mt-2 text-sm leading-relaxed text-muted', card ? 'line-clamp-2' : 'line-clamp-2 max-sm:hidden')}>{overview}</p>}
                 </div>
               </>
             )

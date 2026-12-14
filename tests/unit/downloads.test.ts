@@ -176,3 +176,128 @@ describe("downloads index (T8)", () => {
     expect(() => m.updateTaskbarProgress()).not.toThrow();
   });
 });
+
+describe("downloads metadata persistence & security (Phase C)", () => {
+  it("persists optional metadata across simulated restart and exposes it via listDownloads", async () => {
+    const m1 = await freshManager();
+    m1.startDownload({
+      id: "meta-1",
+      url: "http://127.0.0.1:1/video.mp4",
+      name: "Frieren_E05.mp4",
+      title: "Frieren: Beyond Journey's End",
+      format: "TV",
+      thumbnail: "https://cdn.example.com/frieren.jpg",
+      mediaType: "anime",
+      season: 1,
+      overview: "Episode 5 overview",
+      provider: "megaplay",
+      mediaId: "154587",
+    });
+    m1.pauseDownload("meta-1");
+
+    const m2 = await freshManager();
+    const [item] = m2.listDownloads();
+    expect(item).toMatchObject({
+      id: "meta-1",
+      name: "Frieren_E05.mp4",
+      title: "Frieren: Beyond Journey's End",
+      format: "TV",
+      thumbnail: "https://cdn.example.com/frieren.jpg",
+      mediaType: "anime",
+      season: 1,
+      overview: "Episode 5 overview",
+      provider: "megaplay",
+      mediaId: "154587",
+    });
+    expect((item as Record<string, unknown>).url).toBeUndefined();
+  });
+
+  it("updates metadata on active/queued entry without corrupting bytes, total, or status", async () => {
+    fs.writeFileSync(
+      indexFile,
+      JSON.stringify([
+        {
+          id: "prog-1",
+          url: "http://127.0.0.1:1/video.mp4",
+          name: "ep1.mp4",
+          status: "paused",
+          bytes: 4096,
+          total: 8192,
+        },
+      ]),
+    );
+    fs.writeFileSync(path.join(h.downloadDir, "ep1.mp4.part"), Buffer.alloc(4096));
+    const m = await freshManager();
+    m.resumeDownload("prog-1");
+    m.startDownload({
+      id: "prog-1",
+      url: "http://127.0.0.1:1/video.mp4",
+      name: "ep1.mp4",
+      title: "Updated Title",
+      thumbnail: "https://cdn.example.com/poster.jpg",
+      mediaType: "tv",
+      season: 2,
+    });
+    const [item] = m.listDownloads();
+    expect(item?.bytes).toBe(4096);
+    expect(item?.total).toBe(8192);
+    expect(item?.title).toBe("Updated Title");
+    expect(item?.thumbnail).toBe("https://cdn.example.com/poster.jpg");
+    expect(item?.mediaType).toBe("tv");
+    expect(item?.season).toBe(2);
+  });
+
+  it("sanitizes unsafe thumbnail schemes, oversized strings, and malformed metadata from index", async () => {
+    fs.writeFileSync(
+      indexFile,
+      JSON.stringify([
+        {
+          id: "sec-1",
+          url: "http://127.0.0.1:1/secret.mp4",
+          name: "safe.mp4",
+          status: "done",
+          bytes: 100,
+          total: 100,
+          thumbnail: "javascript:alert(1)",
+          title: `  ${"A".repeat(700)}  `,
+          overview: "B".repeat(2500),
+          mediaType: "invalid-type",
+          season: -5,
+        },
+        {
+          id: "sec-2",
+          url: "http://127.0.0.1:1/secret2.mp4",
+          name: "file-thumb.mp4",
+          status: "done",
+          bytes: 50,
+          total: 50,
+          thumbnail: "file:///etc/passwd",
+        },
+      ]),
+    );
+    const m = await freshManager();
+    const list = m.listDownloads();
+    expect(list[0]?.thumbnail).toBeUndefined();
+    expect(list[0]?.title?.length).toBe(512);
+    expect(list[0]?.overview?.length).toBe(2000);
+    expect(list[0]?.mediaType).toBeUndefined();
+    expect(list[0]?.season).toBeUndefined();
+    expect((list[0] as Record<string, unknown>).url).toBeUndefined();
+    expect(list[1]?.thumbnail).toBeUndefined();
+  });
+
+  it("removeDownload cleans up persisted metadata from downloads.json", async () => {
+    const m1 = await freshManager();
+    m1.startDownload({
+      id: "rm-1",
+      url: "http://127.0.0.1:1/v.mp4",
+      name: "rm.mp4",
+      title: "Remove Me",
+      thumbnail: "https://cdn.example.com/rm.jpg",
+    });
+    m1.removeDownload("rm-1");
+
+    const m2 = await freshManager();
+    expect(m2.listDownloads()).toEqual([]);
+  });
+});

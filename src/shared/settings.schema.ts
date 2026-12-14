@@ -24,6 +24,7 @@ export const SettingsSchema = z.object({
   hwDecode: z.boolean().default(true),
   gpuPreference: z.enum(["auto", "high-performance", "power-saving"]).default("auto"),
   aiUpscale: z.boolean().default(false),
+  spoilerFree: z.boolean().default(false),
   subtitleDelay: z.number().default(0),
   downloadDir: z.string().min(1).default(() => defaultDownloadDir()),
   rpcEnabled: z.boolean().default(true),

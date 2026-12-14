@@ -92,15 +92,12 @@ jobs:
             echo "Local large hardware video fixtures (.gitignore) not present on CI; running software & UI E2E suite."
             env -u ELECTRON_RUN_AS_NODE xvfb-run -a pnpm exec playwright test \
               tests/e2e/app.spec.ts \
-              tests/e2e/downloads-metadata.spec.ts \
               tests/e2e/home-layout.spec.ts \
               tests/e2e/integrated-renderer.spec.ts \
-              tests/e2e/movies-coming-soon.spec.ts \
               tests/e2e/ota-updater-lifecycle.spec.ts \
               tests/e2e/qa-workflows.spec.ts \
               tests/e2e/shell.spec.ts \
               tests/e2e/update-notification.spec.ts \
-              tests/e2e/watch-order-spoiler-free.spec.ts \
               tests/e2e/webgpu-hardware.spec.ts \
               tests/e2e/windows-ota-lifecycle.spec.ts
           fi

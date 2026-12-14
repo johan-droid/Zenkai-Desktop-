@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.4] - 2026-12-14
+
+### Fixed
+- **Cross-Platform Rust CI (`rust-ci.yml`):** Fixed `cargo fmt --check` violations, guarded Unix-only `os_hooks` socket/portal URI tests cleanly on Windows, replaced GNU-only `df -B1` in `fs_free_bytes` with cross-platform POSIX `df -Pk` + Windows `DriveInfo` so macOS and Windows `downloads:storage` report real free space, removed unsupported `macos-15-intel` timeout runner, dynamically resolved `PKG_VERSION`, and added missing `out/renderer` frontend builds for Stage 3 Linux/Windows/macOS packages.
+- **Rust Native Release Pipeline (`rust-release.yml`):** Bundled `out/renderer` across Linux/Windows/macOS packages, enabled `-devtrust` preview builds strictly for pre-release tags when ceremony keys are unconfigured (while keeping stable tags fail-closed), fixed tag-push publish triggers, and enabled attaching Rust artifacts cleanly to existing GitHub Releases.
+
 ## [1.2.0-beta.3] - 2026-12-14
 
 ### Fixed & Hardened

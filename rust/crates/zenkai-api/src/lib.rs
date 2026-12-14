@@ -6,9 +6,8 @@ pub mod novel;
 pub mod social;
 pub use anime_stream::{
     default_anime_servers, fetch_anime_servers, fetch_episode_subtitles, fetch_filler_episodes,
-    fetch_jikan_anime_search, fetch_kitsu_anime_search, forward_zenkai_api_json,
-    proxy_fetch_asset, resolve_anime_stream, ResolvedStream, ServerOption, SkipRange,
-    SubtitleTrack,
+    fetch_jikan_anime_search, fetch_kitsu_anime_search, forward_zenkai_api_json, proxy_fetch_asset,
+    resolve_anime_stream, ResolvedStream, ServerOption, SkipRange, SubtitleTrack,
 };
 pub use extensions::{
     browse_stremio_catalog, curated_stremio_addons, fetch_stremio_manifest, fetch_stremio_meta,

@@ -516,12 +516,12 @@ mod tests {
     fn single_instance_socket_forwards_deep_link_and_focus() {
         let sock =
             std::env::temp_dir().join(format!("zenkai_test_inst_{}.sock", std::process::id()));
-        let rx = start_single_instance_listener(sock.clone()).expect("unix socket listener");
 
         #[cfg(unix)]
         {
             use std::io::Write;
             use std::os::unix::net::UnixStream;
+            let rx = start_single_instance_listener(sock.clone()).expect("unix socket listener");
             let mut s1 = UnixStream::connect(&sock).unwrap();
             s1.write_all(b"zenkai://auth?token=test_tok_123").unwrap();
             drop(s1);
@@ -540,6 +540,11 @@ mod tests {
             assert_eq!(ev2, InstanceEvent::Focus);
         }
 
+        #[cfg(not(unix))]
+        {
+            assert!(start_single_instance_listener(sock.clone()).is_none());
+        }
+
         let _ = std::fs::remove_file(&sock);
     }
 
@@ -555,19 +560,18 @@ mod tests {
 
     #[test]
     fn portal_response_parser_handles_uris_cancellation_and_errors() {
+        #[cfg(windows)]
+        let (sample_uri, expected_path) = ("file:///C:/tmp/My%20Videos", "C:\\tmp\\My Videos");
+        #[cfg(not(windows))]
+        let (sample_uri, expected_path) = ("file:///tmp/My%20Videos", "/tmp/My Videos");
+
         assert_eq!(
-            parse_portal_uris(0, &["file:///tmp/My%20Videos".to_string()]),
-            Some("/tmp/My Videos".to_string())
+            parse_portal_uris(0, &[sample_uri.to_string()]),
+            Some(expected_path.to_string())
         );
         // Cancelled (1) or Error (2)
-        assert_eq!(
-            parse_portal_uris(1, &["file:///tmp/My%20Videos".to_string()]),
-            None
-        );
-        assert_eq!(
-            parse_portal_uris(2, &["file:///tmp/My%20Videos".to_string()]),
-            None
-        );
+        assert_eq!(parse_portal_uris(1, &[sample_uri.to_string()]), None);
+        assert_eq!(parse_portal_uris(2, &[sample_uri.to_string()]), None);
         // Non-file URI rejected
         assert_eq!(
             parse_portal_uris(0, &["https://example.com/folder".to_string()]),

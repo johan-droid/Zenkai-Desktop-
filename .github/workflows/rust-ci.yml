@@ -26,7 +26,6 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST_TOOLCHAIN: "1.98.1"
-  PKG_VERSION: "1.1.1"
   ZENKAI_MPV_AO: "null"
   ZENKAI_DEV_FALLBACK_KEY_B64: "YIo9ZMIlvqw3XRU0gcPVUSaxEv+FfmO/bhllUHljSYc="
 
@@ -35,6 +34,8 @@ jobs:
     name: Stage 1 — Repository & Electron Validation
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      version: ${{ steps.pkgmeta.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,10 +95,13 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
 
       - name: Install Node dependencies & run Electron regression suite
+        id: pkgmeta
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p ci-logs/stage1
+          PKG_VER="$(node -p "require('./package.json').version")"
+          echo "version=$PKG_VER" >> "$GITHUB_OUTPUT"
           pnpm install --frozen-lockfile
           node scripts/verify-zero-mock.mjs 2>&1 | tee ci-logs/stage1/zero-mock.log
           pnpm typecheck 2>&1 | tee ci-logs/stage1/typecheck.log
@@ -194,13 +198,32 @@ jobs:
 
   linux-packaging:
     name: Stage 3 — Linux Native Acceptance & Packaging
-    needs: [rust-validation]
+    needs: [repo-validation, rust-validation]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CARGO_BUILD_JOBS: "3"
+      PKG_VERSION: ${{ needs.repo-validation.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
+      - name: Get pnpm store path
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+      - name: Restore pnpm cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -220,6 +243,11 @@ jobs:
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
             libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
             ffmpeg dpkg squashfs-tools desktop-file-utils curl sqlite3
+
+      - name: Build bundled React frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Build & verify Linux packages (.deb, .tar.gz, AppImage)
         shell: bash
@@ -249,8 +277,16 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: "3"
+      PKG_VERSION: ${{ needs.repo-validation.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -263,6 +299,11 @@ jobs:
           workspaces: rust
           shared-key: windows-x64-${{ runner.os }}-${{ runner.arch }}
           cache-on-failure: false
+
+      - name: Build bundled React frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Install Windows FFmpeg & libmpv runtime
         shell: pwsh
@@ -290,6 +331,7 @@ jobs:
       - name: Run Windows Rust tests, release build & package
         shell: pwsh
         env:
+          ZENKAI_BUILD_VERSION: ${{ needs.repo-validation.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
         run: |
@@ -302,6 +344,7 @@ jobs:
           & $bin --version | Tee-Object -FilePath ci-logs/windows/probe.log
           & $bin --probe 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append
           Copy-Item $bin dist/zenkai-desktop-win-x64/zenkai-desktop.exe
+          Copy-Item -Recurse -Force out/renderer dist/zenkai-desktop-win-x64/renderer
           Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip" -Force
           $hash = (Get-FileHash -Algorithm SHA256 "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip").Hash.ToLower()
           "$hash  zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
@@ -329,17 +372,21 @@ jobs:
             os: macos-latest
             target: aarch64-apple-darwin
             expected_arch: arm64
-          - label: macos-intel
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            expected_arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: "4"
       HOMEBREW_NO_AUTO_UPDATE: "1"
+      PKG_VERSION: ${{ needs.repo-validation.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -353,6 +400,11 @@ jobs:
           shared-key: ${{ matrix.label }}-${{ runner.os }}-${{ runner.arch }}
           cache-on-failure: false
 
+      - name: Build bundled React frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
       - name: Install macOS pkg-config, FFmpeg & libmpv
         run: |
           ACTUAL_ARCH="$(uname -m)"
@@ -364,6 +416,7 @@ jobs:
       - name: Run macOS tests, release build, bundle & signing check
         shell: bash
         env:
+          ZENKAI_BUILD_VERSION: ${{ needs.repo-validation.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
         run: |
@@ -375,6 +428,7 @@ jobs:
           "$BIN" --version | tee "ci-logs/${{ matrix.label }}/probe.log"
           "$BIN" --probe 2>&1 | tee -a "ci-logs/${{ matrix.label }}/probe.log"
           cp "$BIN" "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
+          cp -r out/renderer "dist/Zenkai Desktop.app/Contents/MacOS/renderer"
           cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -443,7 +497,7 @@ jobs:
               "Stage 2 — Rust Validation, Security & Updater E2E:$RES_STAGE2" \
               "Stage 3 — Linux Native Acceptance & Packaging:$RES_LINUX_PKG" \
               "Stage 3 — Windows Native Acceptance:$RES_WINDOWS" \
-              "Stage 3 — macOS (arm64 + intel) Acceptance:$RES_MACOS"
+              "Stage 3 — macOS (arm64) Acceptance:$RES_MACOS"
             do
               name="${pair%%:*}"
               raw="${pair##*:}"

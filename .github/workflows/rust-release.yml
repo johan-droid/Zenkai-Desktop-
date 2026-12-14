@@ -4,17 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.1.1)"
+        description: "Release tag (e.g. v1.2.0-beta.4 or rust-v1.2.0)"
         required: true
         type: string
       publish:
         description: "Publish GitHub Release (false = build, verify, and stage only)"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options:
-          - "false"
           - "true"
+          - "false"
+      allow_dev_trust:
+        description: "Allow -devtrust builds for pre-release tags when ceremony key is unset"
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - "rust-v*"
@@ -41,27 +46,22 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      use_dev_trust: ${{ steps.meta.outputs.use_dev_trust }}
+      trust_suffix: ${{ steps.meta.outputs.trust_suffix }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
 
-      - name: Verify production trust anchor, branch ancestry & version
+      - name: Verify release tag, trust policy, branch ancestry & version
         id: meta
         shell: bash
         env:
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
         run: |
           set -euo pipefail
-          if [ -z "${ZENKAI_UPDATE_PUBLIC_KEY_B64:-}" ]; then
-            echo "::error::vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 is not configured. Refusing to build dev-trust release artifacts."
-            exit 1
-          fi
-          if [ "$ZENKAI_UPDATE_PUBLIC_KEY_B64" = "$ZENKAI_DEV_FALLBACK_KEY_B64" ]; then
-            echo "::error::Ceremony public key must never equal the development fallback key."
-            exit 1
-          fi
-
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag }}"
           else
@@ -79,8 +79,33 @@ jobs:
             echo "::error::Release commit is not on origin/main"
             exit 1
           fi
+
+          IS_PRERELEASE="false"
+          case "$TAG" in
+            *-beta*|*-alpha*|*-rc*) IS_PRERELEASE="true" ;;
+          esac
+
+          USE_DEV_TRUST="false"
+          TRUST_SUFFIX=""
+          if [ -n "${ZENKAI_UPDATE_PUBLIC_KEY_B64:-}" ]; then
+            if [ "$ZENKAI_UPDATE_PUBLIC_KEY_B64" = "$ZENKAI_DEV_FALLBACK_KEY_B64" ]; then
+              echo "::error::Ceremony public key must never equal the development fallback key."
+              exit 1
+            fi
+          elif [ "$IS_PRERELEASE" = "true" ] && { [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.allow_dev_trust }}" = "true" ]; }; then
+            USE_DEV_TRUST="true"
+            TRUST_SUFFIX="-devtrust"
+            echo "No ceremony key configured; building explicitly labeled -devtrust preview for pre-release $TAG."
+          else
+            echo "::error::vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 is not configured. Refusing to build dev-trust release artifacts for non-prerelease tag."
+            exit 1
+          fi
+
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "use_dev_trust=$USE_DEV_TRUST" >> "$GITHUB_OUTPUT"
+          echo "trust_suffix=$TRUST_SUFFIX" >> "$GITHUB_OUTPUT"
 
   build-linux:
     name: 2a. Build & Verify Linux Release
@@ -89,6 +114,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -101,26 +135,38 @@ jobs:
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
             libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 dpkg
 
-      - name: Build & verify ceremony-key Linux binary
+      - name: Build bundled React frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Build & verify Linux binary
         shell: bash
         env:
           ZENKAI_BUILD_VERSION: ${{ needs.validate-release.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
-          ZENKAI_UPDATE_ALLOW_DEV_KEY: "0"
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
+          TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
+          USE_DEV_TRUST: ${{ needs.validate-release.outputs.use_dev_trust }}
         run: |
           set -euo pipefail
           cargo build --manifest-path rust/Cargo.toml --release --target x86_64-unknown-linux-gnu -p zenkai-ui
           BIN="rust/target/x86_64-unknown-linux-gnu/release/zenkai-ui"
-          grep -qF -- "$ZENKAI_UPDATE_PUBLIC_KEY_B64" "$BIN"
-          if grep -qF -- "$ZENKAI_DEV_FALLBACK_KEY_B64" "$BIN"; then
-            echo "::error::Dev fallback key found in release binary"
-            exit 1
+          if [ "$USE_DEV_TRUST" != "true" ]; then
+            grep -qF -- "$ZENKAI_UPDATE_PUBLIC_KEY_B64" "$BIN"
+            if grep -qF -- "$ZENKAI_DEV_FALLBACK_KEY_B64" "$BIN"; then
+              echo "::error::Dev fallback key found in ceremony release binary"
+              exit 1
+            fi
           fi
+          "$BIN" --version
           "$BIN" --probe
-          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/portable/zenkai-desktop-linux-x64
+          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/deb/usr/share/zenkai-desktop dist/portable/zenkai-desktop-linux-x64
           cp "$BIN" dist/deb/usr/bin/zenkai-desktop
           cp "$BIN" dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
           chmod 755 dist/deb/usr/bin/zenkai-desktop dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
+          cp -r out/renderer dist/deb/usr/share/zenkai-desktop/renderer
+          cp -r out/renderer dist/portable/zenkai-desktop-linux-x64/renderer
           cat > dist/deb/DEBIAN/control <<EOF
           Package: zenkai-desktop
           Version: ${{ needs.validate-release.outputs.version }}
@@ -138,8 +184,8 @@ jobs:
           Type=Application
           Categories=AudioVideo;Video;
           EOF
-          dpkg-deb --build dist/deb "dist/zenkai-desktop_${{ needs.validate-release.outputs.version }}_amd64.deb"
-          tar -C dist/portable -czf "dist/zenkai-desktop-${{ needs.validate-release.outputs.version }}-linux-x86_64.tar.gz" zenkai-desktop-linux-x64
+          dpkg-deb --build dist/deb "dist/zenkai-desktop-rust_${{ needs.validate-release.outputs.version }}_amd64${TRUST_SUFFIX}.deb"
+          tar -C dist/portable -czf "dist/zenkai-desktop-rust-${{ needs.validate-release.outputs.version }}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-linux-x64
           (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS-linux.txt)
 
       - uses: actions/upload-artifact@v4
@@ -158,32 +204,69 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc
 
+      - name: Build bundled React frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
       - name: Install Windows FFmpeg & libmpv
         shell: pwsh
-        run: choco install -y ffmpeg mpv
+        run: |
+          choco install -y ffmpeg mpv
+          try {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="zenkai-ci"}
+            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
+            if ($asset) {
+              $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
+              $extract = "$env:RUNNER_TEMP\mpv-dev"
+              Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+              7z x $archive "-o$extract" -y | Out-Null
+              $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+              if ($dll) {
+                New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\libmpv-bin" | Out-Null
+                Copy-Item $dll.FullName "$env:RUNNER_TEMP\libmpv-bin\libmpv-2.dll"
+                "$env:RUNNER_TEMP\libmpv-bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              }
+            }
+          } catch {
+            Write-Host "Warning: could not fetch mpv-dev libmpv-2.dll: $_"
+          }
 
       - name: Build & verify Windows release binary
         shell: pwsh
         env:
           ZENKAI_BUILD_VERSION: ${{ needs.validate-release.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
-          ZENKAI_UPDATE_ALLOW_DEV_KEY: "0"
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
+          TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
         run: |
           cargo build --manifest-path rust/Cargo.toml --release --target x86_64-pc-windows-msvc -p zenkai-ui
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = "rust/target/x86_64-pc-windows-msvc/release/zenkai-ui.exe"
+          & $bin --version
           & $bin --probe
           New-Item -ItemType Directory -Force -Path dist/zenkai-desktop-win-x64 | Out-Null
           Copy-Item $bin dist/zenkai-desktop-win-x64/zenkai-desktop.exe
-          $zip = "dist/zenkai-desktop-${{ needs.validate-release.outputs.version }}-windows-x64.zip"
+          Copy-Item -Recurse -Force out/renderer dist/zenkai-desktop-win-x64/renderer
+          $zip = "dist/zenkai-desktop-rust-${{ needs.validate-release.outputs.version }}-windows-x64$env:TRUST_SUFFIX.zip"
           Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath $zip -Force
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-          "$hash  zenkai-desktop-${{ needs.validate-release.outputs.version }}-windows-x64.zip" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
+          $leaf = Split-Path -Leaf $zip
+          "$hash  $leaf" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -200,10 +283,24 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 12
+          run_install: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-darwin
+
+      - name: Build bundled React frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Install macOS FFmpeg & libmpv
         run: |
@@ -216,14 +313,17 @@ jobs:
         env:
           ZENKAI_BUILD_VERSION: ${{ needs.validate-release.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
-          ZENKAI_UPDATE_ALLOW_DEV_KEY: "0"
+          ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
+          TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
         run: |
           set -euo pipefail
           cargo build --manifest-path rust/Cargo.toml --release --target aarch64-apple-darwin -p zenkai-ui
           BIN="rust/target/aarch64-apple-darwin/release/zenkai-ui"
+          "$BIN" --version
           "$BIN" --probe
           mkdir -p "dist/Zenkai Desktop.app/Contents/MacOS"
           cp "$BIN" "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
+          cp -r out/renderer "dist/Zenkai Desktop.app/Contents/MacOS/renderer"
           cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -234,7 +334,7 @@ jobs:
             <key>CFBundleVersion</key><string>${{ needs.validate-release.outputs.version }}</string>
           </dict></plist>
           EOF
-          tar -C dist -czf "dist/zenkai-desktop-${{ needs.validate-release.outputs.version }}-macos-arm64.tar.gz" "Zenkai Desktop.app"
+          tar -C dist -czf "dist/zenkai-desktop-rust-${{ needs.validate-release.outputs.version }}-macos-arm64${TRUST_SUFFIX}.tar.gz" "Zenkai Desktop.app"
           (cd dist && shasum -a 256 *.tar.gz > SHA256SUMS-macos.txt)
 
       - uses: actions/upload-artifact@v4
@@ -263,7 +363,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-bundle
           find staged-release -type f \( -name "*.deb" -o -name "*.tar.gz" -o -name "*.zip" \) -exec cp {} release-bundle/ \;
-          (cd release-bundle && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          (cd release-bundle && sha256sum * > SHA256SUMS-rust.txt && sha256sum -c SHA256SUMS-rust.txt)
           ls -lh release-bundle/
 
       - name: Upload staged release bundle
@@ -273,12 +373,30 @@ jobs:
           path: release-bundle/
           retention-days: 90
 
-      - name: Publish GitHub Release (explicitly opted-in only)
-        if: ${{ inputs.publish == 'true' }}
+      - name: Publish or attach Rust artifacts to GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.publish == 'true' }}
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate-release.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.validate-release.outputs.is_prerelease }}
+          USE_DEV_TRUST: ${{ needs.validate-release.outputs.use_dev_trust }}
         run: |
-          gh release create "${{ needs.validate-release.outputs.tag }}" release-bundle/* \
-            --title "Zenkai Desktop Rust ${{ needs.validate-release.outputs.tag }}" \
-            --notes "Automated verified release for ${{ needs.validate-release.outputs.tag }}" \
-            --draft
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — attaching Rust artifacts cleanly."
+            gh release upload "$TAG" release-bundle/* --clobber
+          else
+            NOTES="Automated Rust native release for $TAG."
+            if [ "$USE_DEV_TRUST" = "true" ]; then
+              NOTES="$NOTES Includes -devtrust preview binaries (ceremony key not set)."
+            fi
+            PRERELEASE_FLAG=()
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              PRERELEASE_FLAG=(--prerelease)
+            fi
+            gh release create "$TAG" release-bundle/* \
+              --title "Zenkai Desktop $TAG" \
+              --notes "$NOTES" \
+              "${PRERELEASE_FLAG[@]}"
+          fi

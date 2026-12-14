@@ -209,12 +209,19 @@ fn sanitize_meta_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
         .chars()
         .take(max_chars)
         .collect();
-    if s.is_empty() { None } else { Some(s) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 fn sanitize_meta_thumbnail(raw: Option<&str>) -> Option<String> {
     let trimmed = raw?.trim();
-    if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
@@ -807,7 +814,11 @@ impl Storage {
         let raw = self.load_kv_raw(&key).ok()??;
         let parsed: DownloadMetadata = serde_json::from_str(&raw).ok()?;
         let clean = parsed.sanitized();
-        if clean.is_empty() { None } else { Some(clean) }
+        if clean.is_empty() {
+            None
+        } else {
+            Some(clean)
+        }
     }
 
     pub fn delete_download_metadata(&self, id: &str) -> Result<()> {
@@ -1465,9 +1476,14 @@ mod download_metadata_tests {
         };
         storage.save_download_metadata("dl-100", &meta).unwrap();
 
-        let loaded = storage.load_download_metadata("dl-100").expect("meta loaded");
+        let loaded = storage
+            .load_download_metadata("dl-100")
+            .expect("meta loaded");
         assert_eq!(loaded.title.as_deref(), Some("Frieren"));
-        assert_eq!(loaded.thumbnail.as_deref(), Some("https://cdn.example.com/frieren.jpg"));
+        assert_eq!(
+            loaded.thumbnail.as_deref(),
+            Some("https://cdn.example.com/frieren.jpg")
+        );
         assert_eq!(loaded.media_type.as_deref(), Some("anime"));
         assert_eq!(loaded.season, Some(1));
 
@@ -1479,7 +1495,9 @@ mod download_metadata_tests {
         };
         assert_eq!(unsafe_meta.sanitized(), DownloadMetadata::default());
 
-        storage.save_kv_raw("download_meta:corrupt", "{not-json").unwrap();
+        storage
+            .save_kv_raw("download_meta:corrupt", "{not-json")
+            .unwrap();
         assert!(storage.load_download_metadata("corrupt").is_none());
 
         storage.remove_download("dl-100").unwrap();

@@ -13,7 +13,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VERSION="${PKG_VERSION:-1.2.0-beta.3}"
+PKG_VERSION="${PKG_VERSION:-1.2.0-beta.4}"
 WORK="$(mktemp -d /tmp/zenkai_pkg_84.XXXXXX)"
 PASS=0; FAIL=0
 # Phase 8.5: pinned to a versioned release (1.9.0, git 81ee1db) with a hard

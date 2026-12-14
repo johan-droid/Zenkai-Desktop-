@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zenkai_api::{
     browse_movies, browse_stremio_catalog, check_github_latest_release, clear_tmdb_credentials,
@@ -280,20 +280,49 @@ impl BridgeState {
     }
 }
 
-fn fs_free_bytes(dir: &PathBuf) -> u64 {
+#[cfg(any(unix, test))]
+fn parse_posix_df_avail_bytes(stdout: &str) -> u64 {
+    let Some(line) = stdout.lines().rfind(|l| !l.trim().is_empty()) else {
+        return 0;
+    };
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    if let Some(pct_idx) = cols.iter().position(|c| c.ends_with('%')) {
+        if pct_idx >= 1 {
+            if let Ok(kb) = cols[pct_idx - 1].parse::<u64>() {
+                return kb.saturating_mul(1024);
+            }
+        }
+    }
+    0
+}
+
+fn fs_free_bytes(dir: &Path) -> u64 {
     #[cfg(unix)]
     {
         if let Ok(out) = std::process::Command::new("df")
-            .arg("-B1")
-            .arg("--output=avail")
+            .arg("-Pk")
             .arg(dir)
             .output()
         {
             if out.status.success() {
-                if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().nth(1) {
-                    if let Ok(n) = line.trim().parse::<u64>() {
-                        return n;
-                    }
+                return parse_posix_df_avail_bytes(&String::from_utf8_lossy(&out.stdout));
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$p = (Resolve-Path -LiteralPath $env:ZENKAI_DISK_PATH).Path; [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($p)).AvailableFreeSpace",
+            ])
+            .env("ZENKAI_DISK_PATH", dir)
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(n) = String::from_utf8_lossy(&out.stdout).trim().parse::<u64>() {
+                    return n;
                 }
             }
         }
@@ -625,30 +654,30 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                         obj.insert("path".into(), json!(out_path));
                     }
                     if let Some(meta) = st.load_download_metadata(&rec.id) {
-                    if let Some(t) = meta.title {
-                        obj.insert("title".into(), json!(t));
-                    }
-                    if let Some(f) = meta.format {
-                        obj.insert("format".into(), json!(f));
-                    }
-                    if let Some(th) = meta.thumbnail {
-                        obj.insert("thumbnail".into(), json!(th));
-                    }
-                    if let Some(mt) = meta.media_type {
-                        obj.insert("mediaType".into(), json!(mt));
-                    }
-                    if let Some(s) = meta.season {
-                        obj.insert("season".into(), json!(s));
-                    }
-                    if let Some(ov) = meta.overview {
-                        obj.insert("overview".into(), json!(ov));
-                    }
-                    if let Some(pr) = meta.provider {
-                        obj.insert("provider".into(), json!(pr));
-                    }
-                    if let Some(mid) = meta.media_id {
-                        obj.insert("mediaId".into(), json!(mid));
-                    }
+                        if let Some(t) = meta.title {
+                            obj.insert("title".into(), json!(t));
+                        }
+                        if let Some(f) = meta.format {
+                            obj.insert("format".into(), json!(f));
+                        }
+                        if let Some(th) = meta.thumbnail {
+                            obj.insert("thumbnail".into(), json!(th));
+                        }
+                        if let Some(mt) = meta.media_type {
+                            obj.insert("mediaType".into(), json!(mt));
+                        }
+                        if let Some(s) = meta.season {
+                            obj.insert("season".into(), json!(s));
+                        }
+                        if let Some(ov) = meta.overview {
+                            obj.insert("overview".into(), json!(ov));
+                        }
+                        if let Some(pr) = meta.provider {
+                            obj.insert("provider".into(), json!(pr));
+                        }
+                        if let Some(mid) = meta.media_id {
+                            obj.insert("mediaId".into(), json!(mid));
+                        }
                     }
                 }
                 out.push(val);
@@ -686,7 +715,9 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
-            if let Some(tx) = lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id) {
+            if let Some(tx) =
+                lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id)
+            {
                 let _ = tx.send(true);
             }
             let st = lock_or_err(&state.storage, "storage")?;
@@ -701,7 +732,9 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .unwrap_or_default()
                 .to_string();
             if req.method == "downloads:pause" {
-                if let Some(tx) = lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id) {
+                if let Some(tx) =
+                    lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id)
+                {
                     let _ = tx.send(true);
                 }
                 let st = lock_or_err(&state.storage, "storage")?;
@@ -806,14 +839,35 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 };
                 st.upsert_download(&rec)?;
                 let meta = zenkai_core::storage::DownloadMetadata {
-                    title: p.get("title").and_then(|v| v.as_str()).map(ToString::to_string),
-                    format: p.get("format").and_then(|v| v.as_str()).map(ToString::to_string),
-                    thumbnail: p.get("thumbnail").and_then(|v| v.as_str()).map(ToString::to_string),
-                    media_type: p.get("mediaType").and_then(|v| v.as_str()).map(ToString::to_string),
+                    title: p
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
+                    format: p
+                        .get("format")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
+                    thumbnail: p
+                        .get("thumbnail")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
+                    media_type: p
+                        .get("mediaType")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
                     season: p.get("season").and_then(|v| v.as_u64()).map(|n| n as u32),
-                    overview: p.get("overview").and_then(|v| v.as_str()).map(ToString::to_string),
-                    provider: p.get("provider").and_then(|v| v.as_str()).map(ToString::to_string),
-                    media_id: p.get("mediaId").and_then(|v| v.as_str()).map(ToString::to_string),
+                    overview: p
+                        .get("overview")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
+                    provider: p
+                        .get("provider")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
+                    media_id: p
+                        .get("mediaId")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string),
                 };
                 st.save_download_metadata(&dl_id, &meta)?;
                 base_dir
@@ -1033,7 +1087,10 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             std::fs::create_dir_all(&updates_dir)?;
             let free_bytes = fs_free_bytes(&updates_dir);
             if free_bytes > 0 && free_bytes < 16 * 1024 * 1024 {
-                let msg = format!("Insufficient disk space for update ({} bytes free)", free_bytes);
+                let msg = format!(
+                    "Insufficient disk space for update ({} bytes free)",
+                    free_bytes
+                );
                 if let Ok(mut up) = state.updater.lock() {
                     up.download_state = "failed".into();
                     up.last_failure_reason = Some(msg.clone());
@@ -1129,7 +1186,9 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 .get("targetPath")
                 .and_then(|v| v.as_str())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| std::env::current_exe().unwrap_or_else(|_| PathBuf::from("zenkai-ui")));
+                .unwrap_or_else(|| {
+                    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("zenkai-ui"))
+                });
 
             match crate::install_verified_update_to_target(
                 &manifest,
@@ -1149,9 +1208,8 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     Ok(Value::Null)
                 }
                 Ok(crate::SignedUpdateInstallOutcome::RolledBack { version }) => {
-                    let msg = format!(
-                        "Update {version} failed health check and rolled back safely"
-                    );
+                    let msg =
+                        format!("Update {version} failed health check and rolled back safely");
                     if let Ok(mut up) = state.updater.lock() {
                         up.installation_state = "failed".into();
                         up.last_failure_reason = Some(msg.clone());
@@ -2176,7 +2234,11 @@ mod tests {
             }
             let list_resp = dispatch_bridge(
                 Arc::clone(&state),
-                BridgeRequest { id: 1, method: "downloads:list".into(), params: Value::Null },
+                BridgeRequest {
+                    id: 1,
+                    method: "downloads:list".into(),
+                    params: Value::Null,
+                },
             )
             .await;
             assert!(list_resp.ok);
@@ -2188,7 +2250,11 @@ mod tests {
             // 2. Settings parity
             let s_init = dispatch_bridge(
                 Arc::clone(&state),
-                BridgeRequest { id: 2, method: "settings:get".into(), params: Value::Null },
+                BridgeRequest {
+                    id: 2,
+                    method: "settings:get".into(),
+                    params: Value::Null,
+                },
             )
             .await;
             assert!(s_init.ok);
@@ -2307,12 +2373,27 @@ mod tests {
             .join();
             let poisoned_resp = dispatch_bridge(
                 poisoned_state,
-                BridgeRequest { id: 8, method: "settings:get".into(), params: Value::Null },
+                BridgeRequest {
+                    id: 8,
+                    method: "settings:get".into(),
+                    params: Value::Null,
+                },
             )
             .await;
             assert!(!poisoned_resp.ok);
             assert!(poisoned_resp.error.unwrap_or_default().contains("poisoned"));
         });
+    }
+
+    #[test]
+    fn parse_posix_df_avail_bytes_handles_linux_and_macos() {
+        let linux = "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/nvme0n1p7   152674828 86845088  58001520      60% /\n";
+        assert_eq!(parse_posix_df_avail_bytes(linux), 58001520 * 1024);
+
+        let macos = "Filesystem 1024-blocks     Used Available Capacity Mounted on\n/dev/disk3s1  482797652 21000000 123456789    15% /System/Volumes/Data Space\n";
+        assert_eq!(parse_posix_df_avail_bytes(macos), 123456789 * 1024);
+
+        assert_eq!(parse_posix_df_avail_bytes(""), 0);
     }
 
     /// Test-only fault injection must prove GPU enhancement is optional: shader

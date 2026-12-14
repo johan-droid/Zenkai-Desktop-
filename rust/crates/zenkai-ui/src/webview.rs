@@ -788,7 +788,12 @@ mod tests {
         let cwd_renderer = cwd_dir.join("out/renderer");
         let env_renderer = base.join("env_override");
 
-        for d in [&exe_renderer, &manifest_renderer, &cwd_renderer, &env_renderer] {
+        for d in [
+            &exe_renderer,
+            &manifest_renderer,
+            &cwd_renderer,
+            &env_renderer,
+        ] {
             std::fs::create_dir_all(d).unwrap();
             std::fs::write(d.join("index.html"), "<html></html>").unwrap();
         }
@@ -817,7 +822,10 @@ mod tests {
         let resolved_manifest =
             resolve_web_dist_dir_with(None, Some(&exe_path), &manifest_dir, Some(&cwd_dir))
                 .and_then(|p| std::fs::canonicalize(p).ok());
-        assert_eq!(resolved_manifest, std::fs::canonicalize(&manifest_renderer).ok());
+        assert_eq!(
+            resolved_manifest,
+            std::fs::canonicalize(&manifest_renderer).ok()
+        );
 
         // 4. Incomplete/missing env override returns None cleanly
         assert_eq!(

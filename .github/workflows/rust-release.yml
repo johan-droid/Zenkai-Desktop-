@@ -133,7 +133,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
-            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 dpkg
+            libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev dpkg
 
       - name: Build bundled React frontend
         run: |

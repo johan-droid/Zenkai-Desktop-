@@ -48,6 +48,8 @@ pub struct AppSettings {
     pub subtitle_delay: i64,
     #[serde(default)]
     pub sidebar_collapsed: bool,
+    #[serde(default)]
+    pub spoiler_free: bool,
 }
 
 fn default_audio_track() -> String {
@@ -136,6 +138,7 @@ impl Default for AppSettings {
             subtitle_delay: 0,
             update_server_url: None,
             sidebar_collapsed: false,
+            spoiler_free: false,
         }
     }
 }
@@ -1481,5 +1484,31 @@ mod download_metadata_tests {
 
         storage.remove_download("dl-100").unwrap();
         assert!(storage.load_download_metadata("dl-100").is_none());
+    }
+
+    #[test]
+    fn app_settings_parity_defaults_and_roundtrip() {
+        let storage = Storage::open_in_memory().expect("open in-memory db");
+        let defaults = storage.load_settings().unwrap();
+        assert!(!defaults.spoiler_free);
+        assert_eq!(defaults.theme, "dark");
+        assert!(defaults.pause_on_close);
+        assert!(defaults.rpc_enabled);
+        assert_eq!(defaults.subtitle_delay, 0);
+
+        let mut updated = defaults;
+        updated.spoiler_free = true;
+        updated.theme = "light".into();
+        updated.pause_on_close = false;
+        updated.rpc_enabled = false;
+        updated.subtitle_delay = -250;
+        storage.save_settings(&updated).unwrap();
+
+        let reloaded = storage.load_settings().unwrap();
+        assert!(reloaded.spoiler_free);
+        assert_eq!(reloaded.theme, "light");
+        assert!(!reloaded.pause_on_close);
+        assert!(!reloaded.rpc_enabled);
+        assert_eq!(reloaded.subtitle_delay, -250);
     }
 }

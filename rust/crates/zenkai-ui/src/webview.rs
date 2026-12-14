@@ -31,14 +31,20 @@ pub enum UserEvent {
     Quit,
 }
 
-pub fn resolve_web_dist_dir() -> Option<PathBuf> {
-    if let Ok(env_dir) = std::env::var("ZENKAI_WEB_DIR") {
-        let p = PathBuf::from(env_dir);
+pub fn resolve_web_dist_dir_with(
+    env_dir: Option<&str>,
+    exe_path: Option<&Path>,
+    manifest_dir: &Path,
+    cwd: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = env_dir.filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(dir);
         if p.join("index.html").is_file() {
             return Some(p);
         }
+        return None;
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = exe_path {
         if let Some(dir) = exe.parent() {
             let sibling = dir.join("renderer");
             if sibling.join("index.html").is_file() {
@@ -50,17 +56,29 @@ pub fn resolve_web_dist_dir() -> Option<PathBuf> {
             }
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        let out = cwd.join("out/renderer");
+    let manifest_out = manifest_dir.join("../../../out/renderer");
+    if manifest_out.join("index.html").is_file() {
+        return Some(manifest_out);
+    }
+    if let Some(cwd_dir) = cwd {
+        let out = cwd_dir.join("out/renderer");
         if out.join("index.html").is_file() {
             return Some(out);
         }
     }
-    let manifest_out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/renderer");
-    if manifest_out.join("index.html").is_file() {
-        return Some(manifest_out);
-    }
     None
+}
+
+pub fn resolve_web_dist_dir() -> Option<PathBuf> {
+    let env_dir = std::env::var("ZENKAI_WEB_DIR").ok();
+    let exe = std::env::current_exe().ok();
+    let cwd = std::env::current_dir().ok();
+    resolve_web_dist_dir_with(
+        env_dir.as_deref(),
+        exe.as_deref(),
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        cwd.as_deref(),
+    )
 }
 
 fn mime_for_path(path: &Path) -> &'static str {
@@ -193,7 +211,6 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
     }};
   }}
 
-  window.isElectron = true;
   window.zenkai = {{
     isDesktop: true,
     platform: "{platform}",
@@ -219,8 +236,8 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
     app: {{
       version: () => invoke("app:version"),
       checkUpdate: () => invoke("app:checkUpdate"),
-      startUpdateDownload: () => Promise.resolve({{ success: false, message: "Use signed Rust updater CLI" }}),
-      installUpdate: () => Promise.resolve(),
+      startUpdateDownload: () => invoke("app:startUpdateDownload"),
+      installUpdate: () => invoke("app:installUpdate"),
       diagnostics: () => invoke("app:updateDiagnostics"),
       openFile: (path) => invoke("app:openFile", {{ path }}),
       loadWebPortal: () => {{}},
@@ -440,6 +457,15 @@ pub fn run_webview_app(
         build_init_script(disable_startup_update_check),
         nav_script
     );
+
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<(String, serde_json::Value)>();
+    state.set_event_sender(ev_tx);
+    let ev_proxy = proxy.clone();
+    rt.spawn(async move {
+        while let Some((name, payload)) = ev_rx.recv().await {
+            let _ = ev_proxy.send_event(UserEvent::EmitEvent { name, payload });
+        }
+    });
 
     let ipc_rt = Arc::clone(&rt);
     let ipc_state = Arc::clone(&state);
@@ -743,4 +769,67 @@ pub fn run_webview_app(
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_web_dist_dir_with;
+
+    #[test]
+    fn resolve_web_dist_dir_prefers_exe_and_manifest_over_arbitrary_cwd() {
+        let base = std::env::temp_dir().join(format!("zenkai_dist_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+
+        let exe_dir = base.join("opt/zenkai");
+        let exe_renderer = exe_dir.join("renderer");
+        let manifest_dir = base.join("repo/rust/crates/zenkai-ui");
+        let manifest_renderer = base.join("repo/out/renderer");
+        let cwd_dir = base.join("random_cwd");
+        let cwd_renderer = cwd_dir.join("out/renderer");
+        let env_renderer = base.join("env_override");
+
+        for d in [&exe_renderer, &manifest_renderer, &cwd_renderer, &env_renderer] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("index.html"), "<html></html>").unwrap();
+        }
+        std::fs::create_dir_all(&manifest_dir).unwrap();
+        let exe_path = exe_dir.join("zenkai-ui");
+
+        // 1. Explicit env override wins
+        assert_eq!(
+            resolve_web_dist_dir_with(
+                Some(env_renderer.to_str().unwrap()),
+                Some(&exe_path),
+                &manifest_dir,
+                Some(&cwd_dir),
+            ),
+            Some(env_renderer.clone())
+        );
+
+        // 2. Exe-relative packaged renderer beats arbitrary cwd/out/renderer
+        assert_eq!(
+            resolve_web_dist_dir_with(None, Some(&exe_path), &manifest_dir, Some(&cwd_dir)),
+            Some(exe_renderer.clone())
+        );
+
+        // 3. Manifest-relative repo out/renderer beats arbitrary cwd/out/renderer
+        let _ = std::fs::remove_dir_all(&exe_renderer);
+        let resolved_manifest =
+            resolve_web_dist_dir_with(None, Some(&exe_path), &manifest_dir, Some(&cwd_dir))
+                .and_then(|p| std::fs::canonicalize(p).ok());
+        assert_eq!(resolved_manifest, std::fs::canonicalize(&manifest_renderer).ok());
+
+        // 4. Incomplete/missing env override returns None cleanly
+        assert_eq!(
+            resolve_web_dist_dir_with(
+                Some(base.join("missing").to_str().unwrap()),
+                Some(&exe_path),
+                &manifest_dir,
+                Some(&cwd_dir),
+            ),
+            None
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

@@ -15,7 +15,7 @@ use zenkai_media::libmpv_available;
 use zenkai_media::mpv::MpvEngine;
 use zenkai_media::MediaEngine;
 
-const APP_VERSION: &str = match option_env!("ZENKAI_BUILD_VERSION") {
+pub(crate) const APP_VERSION: &str = match option_env!("ZENKAI_BUILD_VERSION") {
     Some(v) if !v.is_empty() => v,
     _ => "1.1.1",
 };
@@ -62,7 +62,7 @@ const UPDATE_TRUST_PREVIOUS_KEY: Option<&str> =
     option_env!("ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64");
 
 /// The trust keyring this binary verifies update manifests against.
-fn update_trust_keyring() -> Vec<&'static str> {
+pub(crate) fn update_trust_keyring() -> Vec<&'static str> {
     let mut keys = vec![UPDATE_TRUST_PRIMARY_KEY];
     if let Some(prev) = UPDATE_TRUST_PREVIOUS_KEY {
         if !prev.trim().is_empty() {
@@ -86,7 +86,7 @@ fn update_state_path(db_dir: &Path) -> PathBuf {
 /// corrupt or unreadable state file is an ERROR (the caller aborts the update)
 /// rather than silently resetting the sequence to 0, which would widen the
 /// replay window after a crash mid-write.
-fn read_update_state_seq(db_dir: &Path) -> anyhow::Result<u64> {
+pub(crate) fn read_update_state_seq(db_dir: &Path) -> anyhow::Result<u64> {
     let path = update_state_path(db_dir);
     match std::fs::read_to_string(&path) {
         Ok(s) => serde_json::from_str::<serde_json::Value>(&s)
@@ -132,12 +132,12 @@ fn app_data_dir() -> PathBuf {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum SignedUpdateInstallOutcome {
+pub(crate) enum SignedUpdateInstallOutcome {
     Installed { version: String },
     RolledBack { version: String },
 }
 
-fn install_verified_update_to_target(
+pub(crate) fn install_verified_update_to_target(
     manifest: &zenkai_core::updater::SignedReleaseManifest,
     staged_file: &Path,
     db_dir: &Path,

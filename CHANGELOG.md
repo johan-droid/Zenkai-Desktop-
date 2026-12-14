@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.6] - 2026-12-14
+
+### Fixed & Verified
+- **Beta OTA Discovery & AppImage Swap (`src/main/updater.ts`):** Added GitHub Releases `Link rel="next"` pagination, explicit `updater:status` `"error"` propagation on API/rate-limit failures (never masking errors as `"Application is up to date"`), and atomic AppImage replacement (`${runningAppImage}.new` → `renameSync` + `0o755` with `.old` rollback).
+- **CI & Test Stability (`tests/e2e/home-layout.spec.ts`, `tests/unit/updater.test.ts`):** Hardened overlay settlement in `home-layout.spec.ts` and added unit coverage for GitHub pagination, error status, SHA-256 mismatch fail-closed cleanup, and atomic AppImage swap.
+
 ## [1.2.0-beta.5] - 2026-12-14
 
 ### Fixed & Hardened

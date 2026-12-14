@@ -1,0 +1,82 @@
+{
+  "profile": "30m-switch",
+  "requestedDurationSec": 15,
+  "actualDurationSec": 15,
+  "playbackResolution": "N/A (idle)",
+  "enhancementOutputResolution": "3840x2160",
+  "rssStartMb": 255.6,
+  "rssEndMb": 255.9,
+  "avgFrameLatencyMs": 2.9,
+  "droppedFrames": 0,
+  "decoderFailures": 0,
+  "webgpuErrors": [],
+  "resourceCleanup": true,
+  "crashes": 0,
+  "samples": [
+    {
+      "elapsedSec": 3,
+      "rssMb": 255.6,
+      "gpuBusyPct": 14,
+      "playbackWidth": 0,
+      "playbackHeight": 0,
+      "enhancementWidth": 3840,
+      "enhancementHeight": 2160,
+      "frames": 172,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.84
+    },
+    {
+      "elapsedSec": 6,
+      "rssMb": 255.9,
+      "gpuBusyPct": 9,
+      "playbackWidth": 0,
+      "playbackHeight": 0,
+      "enhancementWidth": 3840,
+      "enhancementHeight": 2160,
+      "frames": 351,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.29
+    },
+    {
+      "elapsedSec": 9,
+      "rssMb": 256,
+      "gpuBusyPct": 9,
+      "playbackWidth": 0,
+      "playbackHeight": 0,
+      "enhancementWidth": 3840,
+      "enhancementHeight": 2160,
+      "frames": 530,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.11
+    },
+    {
+      "elapsedSec": 12,
+      "rssMb": 255.9,
+      "gpuBusyPct": 9,
+      "playbackWidth": 0,
+      "playbackHeight": 0,
+      "enhancementWidth": 3840,
+      "enhancementHeight": 2160,
+      "frames": 711,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 2.94
+    },
+    {
+      "elapsedSec": 15,
+      "rssMb": 255.9,
+      "gpuBusyPct": 8,
+      "playbackWidth": 0,
+      "playbackHeight": 0,
+      "enhancementWidth": 3840,
+      "enhancementHeight": 2160,
+      "frames": 891,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 2.9
+    }
+  ]
+}

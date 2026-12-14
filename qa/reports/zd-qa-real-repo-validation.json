@@ -1,0 +1,29 @@
+{
+  "program": "ZD-QA-Real-Repo-Controller-Validation",
+  "timestamp": "2026-12-14T07:13:59.765Z",
+  "disposableRepo": "/tmp/zd-qa-repo-He2rAm",
+  "initialHead": "17df8ced67f21a87ad3715465927e574083eeecd",
+  "initialStatus": "",
+  "tenStepWorkflow": {
+    "deliberateFaultInjected": true,
+    "faultDiff": "diff --git a/health.mjs b/health.mjs\nindex 9e06fbd..c225780 100644\n--- a/health.mjs\n+++ b/health.mjs\n@@ -1,3 +1,3 @@\n export function getHealthStatus() {\n-  return 200;\n+  return 503;\n }",
+    "failureDetected": true,
+    "classification": "ASSERTION_DEFECT",
+    "rootCause": "health.mjs returns 503 instead of 200",
+    "repairDiffCleanAgainstHead": true,
+    "targetedRegressionPass": true,
+    "relatedRegressionPass": true,
+    "releaseGatePass": true
+  },
+  "guardrails": {
+    "unknownFailureEscalated": true,
+    "duplicateFailureStoppedAtAttempt": 3,
+    "timeoutEnforced": true,
+    "childProcessCleanedUp": true,
+    "repairBudgetExhaustedAt": 3,
+    "repairBudgetGuardTriggered": true,
+    "regressionAfterRepairDetectedAndReverted": true,
+    "unrelatedUncommittedChangesSurvivedRollback": true
+  },
+  "status": "PASS"
+}

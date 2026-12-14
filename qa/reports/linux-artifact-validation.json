@@ -1,0 +1,67 @@
+{
+  "program": "ZD-QA-Linux-Artifact-Validation",
+  "timestamp": "2026-12-14T08:22:44.161Z",
+  "note": "devtrust artifacts are built with ZENKAI_UPDATE_ALLOW_DEV_KEY=1 (development trust fallback key), NOT production-signed.",
+  "results": [
+    {
+      "artifact": "zenkai-desktop_1.1.1_amd64-devtrust.deb",
+      "sha256": "23fc6de701cb38c5588ead18bd3fbfd180f274c05ea2570960374e9b52e9effe",
+      "shaVerified": true,
+      "signedType": "devtrust",
+      "firstLaunch": {
+        "versionOut": "zenkai-ui 1.1.1",
+        "selfCheckOk": true,
+        "probeHasMpv": true,
+        "probeTail": "GPU: AMD Radeon Graphics (RADV RENOIR) vendor=0x1002 device=0x164c backend=Vulkan type=IntegratedGpu init=true buf=true wgsl=true\nGPU: llvmpipe (LLVM 20.1.2, 256 bits) vendor=0x10005 device=0x0000 backend=Vulkan type=Cpu init=true buf=true wgsl=true\nGPU: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) vendor=0x1002 device=0x0000 backend=Gl type=Other init=true buf=true wgsl=true\nlibmpv_available=true\nplatform=PlatformCapabilities { os: \"linux\", arch: \"x86_64\", discord_ipc_socket_present: false, desktop_tray_indicator_present: true }"
+      },
+      "uninstalled": true,
+      "reinstallLaunch": {
+        "versionOut": "zenkai-ui 1.1.1",
+        "selfCheckOk": true,
+        "probeHasMpv": true,
+        "probeTail": "GPU: AMD Radeon Graphics (RADV RENOIR) vendor=0x1002 device=0x164c backend=Vulkan type=IntegratedGpu init=true buf=true wgsl=true\nGPU: llvmpipe (LLVM 20.1.2, 256 bits) vendor=0x10005 device=0x0000 backend=Vulkan type=Cpu init=true buf=true wgsl=true\nGPU: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) vendor=0x1002 device=0x0000 backend=Gl type=Other init=true buf=true wgsl=true\nlibmpv_available=true\nplatform=PlatformCapabilities { os: \"linux\", arch: \"x86_64\", discord_ipc_socket_present: false, desktop_tray_indicator_present: true }"
+      },
+      "status": "PASS"
+    },
+    {
+      "artifact": "zenkai-desktop-1.1.1-linux-x86_64-devtrust.tar.gz",
+      "sha256": "7e8457cbef18956a9038da36c77a88eda444728cc3ec14c308f257c8b110460f",
+      "shaVerified": true,
+      "signedType": "devtrust",
+      "firstLaunch": {
+        "versionOut": "zenkai-ui 1.1.1",
+        "selfCheckOk": true,
+        "probeHasMpv": true,
+        "probeTail": "GPU: AMD Radeon Graphics (RADV RENOIR) vendor=0x1002 device=0x164c backend=Vulkan type=IntegratedGpu init=true buf=true wgsl=true\nGPU: llvmpipe (LLVM 20.1.2, 256 bits) vendor=0x10005 device=0x0000 backend=Vulkan type=Cpu init=true buf=true wgsl=true\nGPU: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) vendor=0x1002 device=0x0000 backend=Gl type=Other init=true buf=true wgsl=true\nlibmpv_available=true\nplatform=PlatformCapabilities { os: \"linux\", arch: \"x86_64\", discord_ipc_socket_present: false, desktop_tray_indicator_present: true }"
+      },
+      "uninstalled": true,
+      "reinstallLaunch": {
+        "versionOut": "zenkai-ui 1.1.1",
+        "selfCheckOk": true,
+        "probeHasMpv": true,
+        "probeTail": "GPU: AMD Radeon Graphics (RADV RENOIR) vendor=0x1002 device=0x164c backend=Vulkan type=IntegratedGpu init=true buf=true wgsl=true\nGPU: llvmpipe (LLVM 20.1.2, 256 bits) vendor=0x10005 device=0x0000 backend=Vulkan type=Cpu init=true buf=true wgsl=true\nGPU: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) vendor=0x1002 device=0x0000 backend=Gl type=Other init=true buf=true wgsl=true\nlibmpv_available=true\nplatform=PlatformCapabilities { os: \"linux\", arch: \"x86_64\", discord_ipc_socket_present: false, desktop_tray_indicator_present: true }"
+      },
+      "status": "PASS"
+    },
+    {
+      "artifact": "Zenkai-Desktop-1.1.1-x86_64-devtrust.AppImage",
+      "sha256": "094fadda58d3e697bee397257adc52585bb72c1e19ad4a29f650eb2e7c24e41e",
+      "shaVerified": true,
+      "signedType": "devtrust",
+      "firstLaunch": {
+        "versionOut": "zenkai-ui 1.1.1",
+        "selfCheckOk": true,
+        "probeHasMpv": true,
+        "probeTail": "GPU: AMD Radeon Graphics (RADV RENOIR) vendor=0x1002 device=0x164c backend=Vulkan type=IntegratedGpu init=true buf=true wgsl=true\nGPU: llvmpipe (LLVM 20.1.2, 256 bits) vendor=0x10005 device=0x0000 backend=Vulkan type=Cpu init=true buf=true wgsl=true\nGPU: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) vendor=0x1002 device=0x0000 backend=Gl type=Other init=true buf=true wgsl=true\nlibmpv_available=true\nplatform=PlatformCapabilities { os: \"linux\", arch: \"x86_64\", discord_ipc_socket_present: false, desktop_tray_indicator_present: true }"
+      },
+      "uninstalled": "N/A (portable AppImage)",
+      "reinstallLaunch": {
+        "versionOut": "zenkai-ui 1.1.1",
+        "selfCheckOk": true,
+        "probeHasMpv": true,
+        "probeTail": "GPU: AMD Radeon Graphics (RADV RENOIR) vendor=0x1002 device=0x164c backend=Vulkan type=IntegratedGpu init=true buf=true wgsl=true\nGPU: llvmpipe (LLVM 20.1.2, 256 bits) vendor=0x10005 device=0x0000 backend=Vulkan type=Cpu init=true buf=true wgsl=true\nGPU: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) vendor=0x1002 device=0x0000 backend=Gl type=Other init=true buf=true wgsl=true\nlibmpv_available=true\nplatform=PlatformCapabilities { os: \"linux\", arch: \"x86_64\", discord_ipc_socket_present: false, desktop_tray_indicator_present: true }"
+      },
+      "status": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "program": "ZD-QA",
+  "generatedAt": "2026-12-14T06:35:38.557Z",
+  "limits": {
+    "maxIterations": 20,
+    "maxRepairAttemptsPerDefect": 3,
+    "maxDuplicateReproductions": 2
+  },
+  "dryRun": true,
+  "summary": {
+    "total": 11,
+    "passed": 0,
+    "failed": 0,
+    "notTested": 11,
+    "blockingFailures": 0,
+    "nonBlockingFailures": 0,
+    "gateVerdict": "NOT_TESTED"
+  },
+  "results": [
+    {
+      "id": "static-typecheck",
+      "domain": "Static Analysis",
+      "cmd": "COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm typecheck",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.556Z"
+    },
+    {
+      "id": "static-lint",
+      "domain": "Static Analysis",
+      "cmd": "COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm lint",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "zero-mock-gate",
+      "domain": "Integrity",
+      "cmd": "node scripts/verify-zero-mock.mjs",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "unit-vitest",
+      "domain": "Unit & Integration",
+      "cmd": "COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm test",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "build-electron",
+      "domain": "Build",
+      "cmd": "COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm build",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "e2e-core",
+      "domain": "Lifecycle, Nav & IPC",
+      "cmd": "env -u ELECTRON_RUN_AS_NODE xvfb-run -a ./node_modules/.bin/playwright test tests/e2e/app.spec.ts tests/e2e/shell.spec.ts tests/e2e/home-layout.spec.ts tests/e2e/integrated-renderer.spec.ts tests/e2e/qa-workflows.spec.ts",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "e2e-gpu-media",
+      "domain": "GPU, Anime4K & Media",
+      "cmd": "env -u ELECTRON_RUN_AS_NODE xvfb-run -a ./node_modules/.bin/playwright test tests/e2e/webgpu-hardware.spec.ts tests/e2e/webgpu-benchmark.spec.ts tests/e2e/decoder-benchmark.spec.ts tests/e2e/sustained-playback.spec.ts tests/e2e/device-loss-recovery.spec.ts",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "e2e-updater",
+      "domain": "OTA Updater",
+      "cmd": "env -u ELECTRON_RUN_AS_NODE xvfb-run -a ./node_modules/.bin/playwright test tests/e2e/ota-updater-lifecycle.spec.ts tests/e2e/update-notification.spec.ts tests/e2e/windows-ota-lifecycle.spec.ts",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "rust-workspace",
+      "domain": "Rust Backend & Native Media/GPU",
+      "cmd": "cargo test --manifest-path rust/Cargo.toml --workspace",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "rust-clippy",
+      "domain": "Rust Static Analysis",
+      "cmd": "cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings",
+      "releaseBlocking": true,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    },
+    {
+      "id": "qa-registry",
+      "domain": "QA Traceability",
+      "cmd": "node scripts/validate-qa-registry.mjs",
+      "releaseBlocking": false,
+      "status": "NOT_TESTED",
+      "exitCode": null,
+      "durationMs": 0,
+      "startedAt": "2026-12-14T06:35:38.557Z"
+    }
+  ]
+}

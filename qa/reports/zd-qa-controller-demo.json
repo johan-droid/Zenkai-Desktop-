@@ -1,0 +1,39 @@
+{
+  "program": "ZD-QA-Controller-Validation",
+  "timestamp": "2026-12-14T07:03:47.002Z",
+  "limits": {
+    "maxIterations": 20,
+    "maxRepairAttemptsPerDefect": 3,
+    "maxDuplicateReproductions": 2,
+    "defaultTimeoutMs": 180000
+  },
+  "boundedRepairLoop": {
+    "iterationsUsed": 2,
+    "repairAttemptsUsed": 1,
+    "finalStatus": "PASS",
+    "trace": [
+      {
+        "iteration": 1,
+        "step": "detect-classify-repair",
+        "classification": "ASSERTION_DEFECT",
+        "rootCause": "Health endpoint fixture returned status 503 instead of 200 (DEFECT_MARKER).",
+        "proposal": "Replace `const status = 503;` with `const status = 200;` in isolated fixture copy.",
+        "repairAttempt": 1,
+        "capturedEvidenceTail": "    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Expected health status 200, got 503\n\n503 !== 200\n\n    at file:///tmp/zd-qa-loop-8HBMa8/controller-loop-fixture.mjs:14:10\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\n    at async node:internal/modules/esm/loader:647:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: 503,\n  expected: 200,\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.22.1"
+      },
+      {
+        "iteration": 2,
+        "step": "targeted-and-related-regression",
+        "status": "PASS",
+        "targetedOutput": "TARGETED_REGRESSION_OK",
+        "relatedOutput": "RELATED_TESTS_OK"
+      }
+    ]
+  },
+  "guardrails": {
+    "unexplainedFailureEscalatedWithoutRepair": true,
+    "unexplainedClassification": "UNKNOWN",
+    "timeoutEnforcedAndProcessCleaned": true,
+    "timeoutDurationMs": 505
+  }
+}

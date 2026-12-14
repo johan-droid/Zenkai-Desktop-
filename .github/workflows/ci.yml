@@ -52,7 +52,12 @@ jobs:
           sudo apt-get install -y rpm libnotify-bin libnotify-dev xvfb
 
       - name: Install dependencies from frozen lockfile
-        run: pnpm install --frozen-lockfile
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/qa/ensure-electron-binary.mjs
+
+      - name: Gate A — QA Registry Traceability Check
+        run: node scripts/validate-qa-registry.mjs
 
       - name: Gate A — Static TypeScript check
         run: pnpm typecheck
@@ -139,7 +144,12 @@ jobs:
           run_install: false
 
       - name: Install dependencies from frozen lockfile
-        run: pnpm install --frozen-lockfile
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/qa/ensure-electron-binary.mjs
+
+      - name: Gate A — QA Registry Traceability Check
+        run: node scripts/validate-qa-registry.mjs
 
       - name: Gate A — Static TypeScript check (Windows)
         run: pnpm typecheck

@@ -1,0 +1,82 @@
+{
+  "profile": "30m-4k-anime4k",
+  "requestedDurationSec": 15,
+  "actualDurationSec": 15,
+  "playbackResolution": "3840x2160",
+  "enhancementOutputResolution": "7680x4320",
+  "rssStartMb": 255.6,
+  "rssEndMb": 255.7,
+  "avgFrameLatencyMs": 3.33,
+  "droppedFrames": 0,
+  "decoderFailures": 0,
+  "webgpuErrors": [],
+  "resourceCleanup": true,
+  "crashes": 0,
+  "samples": [
+    {
+      "elapsedSec": 3,
+      "rssMb": 255.6,
+      "gpuBusyPct": 12,
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 170,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.83
+    },
+    {
+      "elapsedSec": 6,
+      "rssMb": 255.6,
+      "gpuBusyPct": 9,
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 350,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.31
+    },
+    {
+      "elapsedSec": 9,
+      "rssMb": 255.6,
+      "gpuBusyPct": 10,
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 530,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.2
+    },
+    {
+      "elapsedSec": 12,
+      "rssMb": 255.6,
+      "gpuBusyPct": 10,
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 711,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.11
+    },
+    {
+      "elapsedSec": 15,
+      "rssMb": 255.7,
+      "gpuBusyPct": 27,
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 875,
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 3.33
+    }
+  ]
+}

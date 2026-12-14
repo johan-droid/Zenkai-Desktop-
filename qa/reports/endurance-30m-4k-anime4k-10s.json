@@ -1,0 +1,157 @@
+{
+  "profile": "30m-4k-anime4k",
+  "requestedDurationSec": 10,
+  "actualDurationSec": 10,
+  "playbackResolution": "3840x2160",
+  "enhancementOutputResolution": "7680x4320",
+  "rssStartMb": 255.4,
+  "rssEndMb": 255.6,
+  "avgFrameLatencyMs": 0.12,
+  "droppedFrames": 0,
+  "decoderFailures": 0,
+  "webgpuErrors": [],
+  "resourceCleanup": true,
+  "crashes": 0,
+  "samples": [
+    {
+      "elapsedSec": 2,
+      "rssMb": 255.4,
+      "gpuBusyPct": 14,
+      "thermalC": {
+        "acpitz_temp1": 51,
+        "nvme_temp1": 28.9,
+        "nvme_temp2": 28.9,
+        "nvme_temp3": 33.9,
+        "amdgpu_temp1": 49,
+        "k10temp_temp1": 56.9
+      },
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 118,
+      "processedOutputFrames": 118,
+      "lastOutputPixelRgba": [
+        64,
+        191,
+        128,
+        255
+      ],
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 0.13
+    },
+    {
+      "elapsedSec": 4,
+      "rssMb": 255.3,
+      "gpuBusyPct": 10,
+      "thermalC": {
+        "acpitz_temp1": 51,
+        "nvme_temp1": 28.9,
+        "nvme_temp2": 28.9,
+        "nvme_temp3": 32.9,
+        "amdgpu_temp1": 49,
+        "k10temp_temp1": 55.9
+      },
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 240,
+      "processedOutputFrames": 240,
+      "lastOutputPixelRgba": [
+        64,
+        191,
+        128,
+        255
+      ],
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 0.13
+    },
+    {
+      "elapsedSec": 6,
+      "rssMb": 255.6,
+      "gpuBusyPct": 10,
+      "thermalC": {
+        "acpitz_temp1": 51,
+        "nvme_temp1": 28.9,
+        "nvme_temp2": 28.9,
+        "nvme_temp3": 32.9,
+        "amdgpu_temp1": 50,
+        "k10temp_temp1": 55.3
+      },
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 362,
+      "processedOutputFrames": 362,
+      "lastOutputPixelRgba": [
+        64,
+        191,
+        128,
+        255
+      ],
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 0.13
+    },
+    {
+      "elapsedSec": 8,
+      "rssMb": 255.6,
+      "gpuBusyPct": 9,
+      "thermalC": {
+        "acpitz_temp1": 51,
+        "nvme_temp1": 28.9,
+        "nvme_temp2": 28.9,
+        "nvme_temp3": 32.9,
+        "amdgpu_temp1": 50,
+        "k10temp_temp1": 55
+      },
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 484,
+      "processedOutputFrames": 484,
+      "lastOutputPixelRgba": [
+        64,
+        191,
+        128,
+        255
+      ],
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 0.12
+    },
+    {
+      "elapsedSec": 10,
+      "rssMb": 255.6,
+      "gpuBusyPct": 10,
+      "thermalC": {
+        "acpitz_temp1": 52,
+        "nvme_temp1": 28.9,
+        "nvme_temp2": 28.9,
+        "nvme_temp3": 33.9,
+        "amdgpu_temp1": 49,
+        "k10temp_temp1": 54.5
+      },
+      "playbackWidth": 3840,
+      "playbackHeight": 2160,
+      "enhancementWidth": 7680,
+      "enhancementHeight": 4320,
+      "frames": 606,
+      "processedOutputFrames": 606,
+      "lastOutputPixelRgba": [
+        64,
+        191,
+        128,
+        255
+      ],
+      "dropped": 0,
+      "decoderErrors": 0,
+      "avgLatencyMs": 0.12
+    }
+  ]
+}

@@ -18,19 +18,22 @@ const h = vi.hoisted(() => {
     isPackaged: true,
     getVersion: vi.fn(() => "0.0.1"),
     getPath: vi.fn(() => "/tmp/zenkai-test-data"),
+    relaunch: vi.fn(),
+    quit: vi.fn(),
   };
+  const shell = { openExternal: vi.fn(), openPath: vi.fn(), showItemInFolder: vi.fn() };
   const fetchMock = vi.fn();
   const BrowserWindow = {
     getAllWindows: vi.fn(() => []),
   };
-  return { autoUpdater, app, fetchMock, BrowserWindow };
+  return { autoUpdater, app, shell, fetchMock, BrowserWindow };
 });
 
 vi.mock("electron", () => ({
   app: h.app,
   BrowserWindow: h.BrowserWindow,
   dialog: {},
-  shell: { openExternal: vi.fn(), openPath: vi.fn(), showItemInFolder: vi.fn() },
+  shell: h.shell,
 }));
 vi.mock("electron-updater", () => ({ autoUpdater: h.autoUpdater }));
 vi.stubGlobal("fetch", h.fetchMock);
@@ -412,6 +415,202 @@ describe("auto-updater decisions (T14)", () => {
       expect(dlRes.success).toBe(true);
       const finalFile = path.join(dlDir, "Zenkai-Desktop-1.2.0-beta.4-x86_64.AppImage");
       expect(fs.readFileSync(finalFile)).toEqual(payload);
+    } finally {
+      delete process.env.APPIMAGE;
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("paginates GitHub releases, broadcasts error on rate limit/network failure, and never masks failure as up-to-date", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const os = await import("node:os");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "zenkai-upd-net-"));
+    const sent: unknown[] = [];
+    h.BrowserWindow.getAllWindows.mockReturnValue([
+      { isDestroyed: () => false, webContents: { send: (_ch: string, payload: unknown) => sent.push(payload) } },
+    ] as any);
+    try {
+      h.app.getPath.mockImplementation(() => dataDir);
+      fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ channel: "beta" }));
+      h.app.getVersion.mockReturnValue("1.1.1");
+
+      // 1) Pagination: page 1 has v1.1.1, Link rel="next" points to page 2 with v1.2.0-beta.5
+      h.fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: { get: (k: string) => (k.toLowerCase() === "link" ? '<https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases?page=2>; rel="next"' : null) },
+          json: async () => [{ tag_name: "v1.1.1", prerelease: false, draft: false, body: "", published_at: "", html_url: "", assets: [] }],
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => [{ tag_name: "v1.2.0-beta.5", prerelease: true, draft: false, body: "Beta 5", published_at: "", html_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.5", assets: [] }],
+        });
+      const mod = await freshSetup();
+      const paged = await mod.checkForUpdatesClient();
+      expect(paged.updateAvailable).toBe(true);
+      expect(paged.version).toBe("1.2.0-beta.5");
+
+      // 2) Rate-limit 403 on list + fallback must broadcast status="error", not "not-available"
+      sent.length = 0;
+      h.fetchMock.mockReset();
+      h.fetchMock.mockResolvedValue({
+        ok: false,
+        status: 403,
+        headers: { get: (k: string) => (k === "x-ratelimit-remaining" ? "0" : null) },
+        json: async () => ({ message: "API rate limit exceeded" }),
+      });
+      const rateRes = await mod.checkForUpdatesClient();
+      expect(rateRes.updateAvailable).toBe(false);
+      expect(rateRes.reason).toMatch(/403/);
+      expect(sent.some((s: any) => s?.status === "error")).toBe(true);
+      expect(sent.some((s: any) => s?.status === "not-available")).toBe(false);
+
+      // 3) Network exception during asset check must still emit status="error", never "Application is up to date"
+      sent.length = 0;
+      h.fetchMock.mockReset();
+      h.fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => {
+          throw new Error("socket hang up");
+        },
+      }).mockRejectedValueOnce(new Error("socket hang up"));
+      const errRes = await mod.checkForUpdatesClient();
+      expect(errRes.updateAvailable).toBe(false);
+      expect(errRes.reason).not.toBe("Application is up to date");
+      expect(sent.some((s: any) => s?.status === "error")).toBe(true);
+    } finally {
+      h.BrowserWindow.getAllWindows.mockReturnValue([]);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed on missing checksum or SHA-256 mismatch and atomically replaces Linux AppImage on restart", async () => {
+    const crypto = await import("node:crypto");
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const os = await import("node:os");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "zenkai-upd-appimage-"));
+    const dlDir = path.join(dataDir, "dl");
+    fs.mkdirSync(dlDir, { recursive: true });
+    const installedAppImage = path.join(dataDir, "Zenkai-Desktop.AppImage");
+    fs.writeFileSync(installedAppImage, "OLD-APPIMAGE-1.1.1");
+    fs.chmodSync(installedAppImage, 0o755);
+
+    try {
+      setPlatform("linux");
+      process.env.APPIMAGE = installedAppImage;
+      h.app.getPath.mockImplementation((k?: string) => (k === "downloads" ? dlDir : dataDir));
+      fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ channel: "beta" }));
+      h.app.getVersion.mockReturnValue("1.1.1");
+
+      const newPayload = Buffer.from("NEW-APPIMAGE-1.2.0-beta.5");
+      const goodSha256 = crypto.createHash("sha256").update(newPayload).digest("hex");
+      const badSha256 = "0".repeat(64);
+      const assetName = "Zenkai-Desktop-1.2.0-beta.5-x86_64.AppImage";
+
+      // 1) SHA-256 mismatch must fail closed and delete .part
+      h.fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => [
+            {
+              tag_name: "v1.2.0-beta.5",
+              prerelease: true,
+              draft: false,
+              body: "Beta 5",
+              published_at: "",
+              html_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.5",
+              assets: [
+                { name: assetName, browser_download_url: `https://example.test/${assetName}`, size: newPayload.length },
+                { name: "SHA256SUMS.txt", browser_download_url: "https://example.test/SHA256SUMS.txt", size: 100 },
+              ],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          text: async () => `${badSha256}  ${assetName}\n`,
+        });
+
+      const mod = await freshSetup();
+      const chkBad = await mod.checkForUpdatesClient();
+      expect(chkBad.updateAvailable).toBe(true);
+
+      h.autoUpdater.checkForUpdates.mockRejectedValueOnce(new Error("use direct verified download"));
+      h.fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: (k: string) => (k.toLowerCase() === "content-length" ? String(newPayload.length) : null) },
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(newPayload);
+            c.close();
+          },
+        }),
+      });
+      const badDl = await mod.startUpdateDownload();
+      expect(badDl.success).toBe(false);
+      expect(badDl.message).toMatch(/checksum/i);
+      expect(fs.readFileSync(installedAppImage, "utf8")).toBe("OLD-APPIMAGE-1.1.1");
+
+      // 2) Valid SHA-256 downloads, verifies, atomically swaps APPIMAGE with 0755, and relaunches
+      h.fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => [
+            {
+              tag_name: "v1.2.0-beta.5",
+              prerelease: true,
+              draft: false,
+              body: "Beta 5",
+              published_at: "",
+              html_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.5",
+              assets: [
+                { name: assetName, browser_download_url: `https://example.test/${assetName}`, size: newPayload.length },
+                { name: "SHA256SUMS.txt", browser_download_url: "https://example.test/SHA256SUMS.txt", size: 100 },
+              ],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          text: async () => `${goodSha256}  ${assetName}\n`,
+        });
+      await mod.checkForUpdatesClient();
+      h.autoUpdater.checkForUpdates.mockRejectedValueOnce(new Error("use direct verified download"));
+      h.fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: (k: string) => (k.toLowerCase() === "content-length" ? String(newPayload.length) : null) },
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(newPayload);
+            c.close();
+          },
+        }),
+      });
+      const goodDl = await mod.startUpdateDownload();
+      expect(goodDl.success).toBe(true);
+
+      await mod.applyUpdateAndRestart();
+      expect(fs.readFileSync(installedAppImage)).toEqual(newPayload);
+      expect(fs.statSync(installedAppImage).mode & 0o111).toBe(0o111);
+      expect(fs.existsSync(`${installedAppImage}.old`)).toBe(false);
+      expect(h.app.relaunch).toHaveBeenCalledWith({ execPath: installedAppImage });
     } finally {
       delete process.env.APPIMAGE;
       fs.rmSync(dataDir, { recursive: true, force: true });

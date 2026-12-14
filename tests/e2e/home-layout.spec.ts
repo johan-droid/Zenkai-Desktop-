@@ -34,23 +34,66 @@ test("home hero pager stays visible and shelves start below the hero", async () 
     const hero = win.locator('[aria-roledescription="carousel"]').first();
     await expect(hero).toBeVisible({ timeout: 20000 });
 
-    // Onboarding overlays (release notes) can cover the hero on first launch; scope strictly to [role="dialog"].
-    const dialog = win.locator('[role="dialog"]').first();
-    await dialog.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
-    for (const name of ["Continue", "Got it", "Maybe later", "Close"]) {
-      const button = dialog.getByRole("button", { name, exact: true }).first();
-      if (await button.isVisible().catch(() => false)) await button.click().catch(() => {});
+    // Onboarding / update overlays can cover the hero on first launch; dismiss any visible [role="dialog"] and wait for overlay exit.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const dialog = win.locator('[role="dialog"]').first();
+      const visible = await dialog.isVisible().catch(() => false);
+      if (!visible) {
+        if (attempt === 0) {
+          await dialog.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+        } else {
+          break;
+        }
+      }
+      for (const name of ["Continue", "Got it", "Maybe later", "Close"]) {
+        const button = dialog.getByRole("button", { name, exact: true }).first();
+        if (await button.isVisible().catch(() => false)) await button.click().catch(() => {});
+      }
+      await dialog.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
     }
     await win.waitForTimeout(400);
     await win.evaluate(() => window.scrollTo(0, 0));
 
+    await expect
+      .poll(
+        async () => {
+          const layout = await win.evaluate(() => {
+            const heroEl = document.querySelector('[aria-roledescription="carousel"]');
+            const shelf = document.querySelector("main > div > section");
+            const dot = document.querySelector(
+              '[role="tablist"][aria-label="Featured anime"] button',
+            );
+            if (!heroEl || !shelf || !dot) return null;
+            const r = dot.getBoundingClientRect();
+            const top = document.elementFromPoint(
+              r.x + r.width / 2,
+              r.y + r.height / 2,
+            );
+            return {
+              gap: Math.round(
+                shelf.getBoundingClientRect().top -
+                  heroEl.getBoundingClientRect().bottom,
+              ),
+              pagerOnTop: Boolean(top && (top === dot || dot.contains(top))),
+            };
+          });
+          return layout;
+        },
+        { timeout: 10000 },
+      )
+      .toEqual(
+        expect.objectContaining({
+          pagerOnTop: true,
+        }),
+      );
+
     const layout = await win.evaluate(() => {
-      const hero = document.querySelector('[aria-roledescription="carousel"]');
+      const heroEl = document.querySelector('[aria-roledescription="carousel"]');
       const shelf = document.querySelector("main > div > section");
       const dot = document.querySelector(
         '[role="tablist"][aria-label="Featured anime"] button',
       );
-      if (!hero || !shelf || !dot) return null;
+      if (!heroEl || !shelf || !dot) return null;
       const r = dot.getBoundingClientRect();
       const top = document.elementFromPoint(
         r.x + r.width / 2,
@@ -59,7 +102,7 @@ test("home hero pager stays visible and shelves start below the hero", async () 
       return {
         gap: Math.round(
           shelf.getBoundingClientRect().top -
-            hero.getBoundingClientRect().bottom,
+            heroEl.getBoundingClientRect().bottom,
         ),
         pagerOnTop: Boolean(top && (top === dot || dot.contains(top))),
       };

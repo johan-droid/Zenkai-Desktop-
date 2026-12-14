@@ -660,20 +660,52 @@ async function fetchGitHubReleases(
   };
   let status: number | undefined;
 
-  for (const url of [`${RELEASES_API}?per_page=30`, `${RELEASES_API}/latest`]) {
+  // Paginate /releases?per_page=30 up to 3 pages via Link rel="next" before falling back to /releases/latest.
+  const collected: GitHubRelease[] = [];
+  let nextUrl: string | null = `${RELEASES_API}?per_page=30`;
+  for (let page = 0; page < 3 && nextUrl; page++) {
     try {
-      const res = await fetch(url, {
+      const res: Response = await fetch(nextUrl, {
         headers,
         signal: AbortSignal.timeout(8000),
       });
-      status ??= res.status;
-      if (!res.ok) continue;
-      const json = (await res.json()) as GitHubRelease | GitHubRelease[];
-      const list = Array.isArray(json) ? json : [json];
-      if (list.length > 0) return { releases: list, status };
-    } catch {
-      // try the next endpoint
+      status = res.status;
+      if (!res.ok) {
+        const remaining = res.headers.get("x-ratelimit-remaining");
+        const retryAfter = res.headers.get("retry-after");
+        console.warn(
+          `[updater] GitHub releases request failed: status=${res.status} rateRemaining=${remaining ?? "unknown"} retryAfter=${retryAfter ?? "none"}`,
+        );
+        break;
+      }
+      const json = (await res.json()) as GitHubRelease[];
+      if (Array.isArray(json) && json.length > 0) {
+        collected.push(...json);
+      }
+      const link = res.headers.get("link") ?? "";
+      const nextMatch = link.match(/<([^>]+)>;\s*rel="next"/);
+      nextUrl = nextMatch?.[1] ?? null;
+    } catch (err) {
+      console.warn("[updater] GitHub releases fetch error:", err);
+      break;
     }
+  }
+  if (collected.length > 0) {
+    return { releases: collected, status };
+  }
+
+  try {
+    const res = await fetch(`${RELEASES_API}/latest`, {
+      headers,
+      signal: AbortSignal.timeout(8000),
+    });
+    status ??= res.status;
+    if (res.ok) {
+      const json = (await res.json()) as GitHubRelease;
+      if (json && json.tag_name) return { releases: [json], status };
+    }
+  } catch (err) {
+    console.warn("[updater] GitHub /releases/latest fallback error:", err);
   }
   return { releases: null, status };
 }
@@ -698,8 +730,10 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
 
     if (releases === null) {
       const reason = `GitHub check returned status ${status ?? "unreachable"}`;
+      currentDiagnostics.updateAvailable = false;
       currentDiagnostics.lastFailureReason = reason;
       persistDiagnostics();
+      broadcastToWindows("updater:status", { status: "error", error: reason });
       return { updateAvailable: false, reason };
     }
 
@@ -794,9 +828,13 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
         return latestUpdateResult;
       }
   } catch (err) {
-    console.warn("[updater] direct GitHub check failed:", err);
-    currentDiagnostics.lastFailureReason = String(err);
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn("[updater] direct GitHub check failed:", reason);
+    currentDiagnostics.updateAvailable = false;
+    currentDiagnostics.lastFailureReason = reason;
     persistDiagnostics();
+    broadcastToWindows("updater:status", { status: "error", error: reason });
+    return { updateAvailable: false, reason };
   }
 
   currentDiagnostics.updateAvailable = false;
@@ -1025,10 +1063,13 @@ export async function applyUpdateAndRestart(): Promise<void> {
           // In-place atomic AppImage swap if currently running from an AppImage
           if (process.env.APPIMAGE && fs.existsSync(process.env.APPIMAGE)) {
             const runningAppImage = process.env.APPIMAGE;
+            const stagedNew = `${runningAppImage}.new`;
             const backupPath = `${runningAppImage}.old`;
             try {
+              fs.copyFileSync(downloadedPackagePath, stagedNew);
+              fs.chmodSync(stagedNew, 0o755);
               fs.copyFileSync(runningAppImage, backupPath);
-              fs.copyFileSync(downloadedPackagePath, runningAppImage);
+              fs.renameSync(stagedNew, runningAppImage);
               fs.chmodSync(runningAppImage, 0o755);
               try { fs.unlinkSync(backupPath); } catch {}
               currentDiagnostics.lastSuccessfulUpdate = new Date().toISOString();
@@ -1037,9 +1078,10 @@ export async function applyUpdateAndRestart(): Promise<void> {
               setTimeout(() => app.quit(), 500);
               return;
             } catch (swapErr) {
-              console.warn("[updater] In-place AppImage swap failed, launching downloaded binary directly:", swapErr);
+              console.warn("[updater] In-place AppImage swap failed, restoring backup and launching downloaded binary:", swapErr);
+              try { if (fs.existsSync(stagedNew)) fs.unlinkSync(stagedNew); } catch {}
               if (fs.existsSync(backupPath)) {
-                try { fs.copyFileSync(backupPath, runningAppImage); fs.unlinkSync(backupPath); } catch {}
+                try { fs.renameSync(backupPath, runningAppImage); } catch {}
               }
             }
           }

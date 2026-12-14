@@ -7,6 +7,7 @@ import { Meteors } from '../components/Meteors'
 import { Tabs } from '../components/Tabs'
 import { useDebounced } from '../hooks/useDebounced'
 import { toMovieCard } from '../lib/movieCards'
+import { filterMoviesByRelease, getBrowseEmptyMessage, type ReleaseFilter } from '../lib/movieFilters'
 import { cn } from '../lib/utils'
 import { browse, MOVIE_GENRES, SORTS, TV_GENRES, type MediaType, type MovieItem, type SortId } from '../services/movies'
 
@@ -18,6 +19,8 @@ export default function MoviesBrowsePage() {
   const genre = Number(params.get('genre')) || null
   const year = params.get('year') ?? ''
   const sort = (SORTS.find((s) => s.id === params.get('sort'))?.id ?? 'popularity.desc') as SortId
+  const releaseParam = params.get('release')
+  const release: ReleaseFilter = releaseParam === 'released' || releaseParam === 'upcoming' ? releaseParam : 'all'
   const urlQuery = params.get('q') ?? ''
 
   const [query, setQuery] = useState(urlQuery)
@@ -32,15 +35,19 @@ export default function MoviesBrowsePage() {
   const [nonce, setNonce] = useState(0)
   const seq = useRef(0)
 
-  function patch(next: Record<string, string | null>) {
+  function patch(next: Record<string, string | null>, replace = false) {
     const p = new URLSearchParams(params)
     for (const [k, v] of Object.entries(next)) v ? p.set(k, v) : p.delete(k)
-    setParams(p, { replace: true })
+    setParams(p, { replace })
   }
 
-  // keep ?q= in sync with the (debounced) search box
+  // keep ?q= in sync with the (debounced) search box, and sync input on back/forward
   useEffect(() => {
-    if (term !== urlQuery) patch({ q: term || null })
+    setQuery(urlQuery)
+  }, [urlQuery])
+
+  useEffect(() => {
+    if (term !== urlQuery) patch({ q: term || null }, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [term])
 
@@ -87,6 +94,7 @@ export default function MoviesBrowsePage() {
   }
 
   const searching = !!urlQuery
+  const visibleItems = useMemo(() => filterMoviesByRelease(items, release) ?? [], [items, release])
   const chip = (active: boolean) =>
     cn('shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition active:scale-95', active ? 'border-foreground bg-foreground text-background' : 'border-border bg-card/60 text-muted hover:text-foreground')
 
@@ -122,6 +130,15 @@ export default function MoviesBrowsePage() {
               ]}
               value={type}
               onChange={(t) => patch({ type: t === 'tv' ? 'tv' : null, genre: null })}
+            />
+            <Tabs
+              tabs={[
+                { id: 'all' as ReleaseFilter, label: 'All' },
+                { id: 'released' as ReleaseFilter, label: 'Released' },
+                { id: 'upcoming' as ReleaseFilter, label: 'Coming Soon' },
+              ]}
+              value={release}
+              onChange={(r) => patch({ release: r === 'all' ? null : r })}
             />
           </div>
         </div>
@@ -162,7 +179,17 @@ export default function MoviesBrowsePage() {
           {error && items.length === 0 ? (
             <ErrorState message={error.message} onRetry={() => setNonce((n) => n + 1)} />
           ) : (
-            <BookGrid items={items.map(toMovieCard)} loading={loading} empty={searching ? `Nothing found for “${urlQuery}”.` : 'Nothing matches these filters.'} />
+            <BookGrid
+              items={visibleItems.map(toMovieCard)}
+              loading={loading}
+              empty={getBrowseEmptyMessage({
+                searching,
+                urlQuery,
+                release,
+                loadedCount: items.length,
+                hasMorePages: page < pages,
+              })}
+            />
           )}
           {!loading && items.length > 0 && page < pages && (
             <div className="mt-10 flex justify-center">

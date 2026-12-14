@@ -17,6 +17,7 @@ export interface MovieItem {
   poster: string | null
   backdrop: string | null
   year: string | null
+  releaseDate?: string | null
   rating: number | null
   overview: string
   genreIds: number[]
@@ -83,6 +84,7 @@ const toItem = (r: RawItem, fallback: MediaType): MovieItem | null => {
     poster: r.poster_path ?? null,
     backdrop: r.backdrop_path ?? null,
     year: date ? date.slice(0, 4) : null,
+    releaseDate: date || null,
     rating: r.vote_average ? Math.round(r.vote_average * 10) / 10 : null,
     overview: r.overview ?? '',
     genreIds: r.genre_ids ?? [],

@@ -38,7 +38,7 @@ jobs:
       version: ${{ steps.pkgmeta.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -73,10 +73,10 @@ jobs:
           test -f pnpm-lock.yaml
           cargo metadata --manifest-path rust/Cargo.toml --no-deps --locked >/dev/null
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
@@ -87,7 +87,7 @@ jobs:
 
       - name: Restore pnpm cache (bypassable)
         if: ${{ inputs.bypass_cache != true }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.STORE_PATH }}
           key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -110,7 +110,7 @@ jobs:
 
       - name: Upload Stage 1 failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stage1-failure-logs-${{ github.run_id }}
           path: ci-logs/stage1/
@@ -125,7 +125,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: "3"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -190,7 +190,7 @@ jobs:
 
       - name: Upload Stage 2 logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rust-validation-logs-${{ github.run_id }}
           path: ci-logs/rust-validation/
@@ -206,11 +206,11 @@ jobs:
       CARGO_BUILD_JOBS: "3"
       PKG_VERSION: ${{ needs.repo-validation.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
@@ -219,7 +219,7 @@ jobs:
         run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
       - name: Restore pnpm cache (bypassable)
         if: ${{ inputs.bypass_cache != true }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.STORE_PATH }}
           key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -260,7 +260,7 @@ jobs:
 
       - name: Upload Linux packaging logs & artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-packaging-ci-${{ github.run_id }}
           path: |
@@ -281,14 +281,25 @@ jobs:
       CARGO_BUILD_JOBS: "3"
       PKG_VERSION: ${{ needs.repo-validation.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
+      - name: Get pnpm store path
+        shell: pwsh
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $env:GITHUB_ENV
+      - name: Restore pnpm cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -347,13 +358,14 @@ jobs:
           & $bin --probe 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append
           Copy-Item $bin dist/zenkai-desktop-win-x64/zenkai-desktop.exe
           Copy-Item -Recurse -Force out/renderer dist/zenkai-desktop-win-x64/renderer
-          Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip" -Force
-          $hash = (Get-FileHash -Algorithm SHA256 "dist/zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip").Hash.ToLower()
-          "$hash  zenkai-desktop-${{ env.PKG_VERSION }}-windows-x64-ci.zip" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
+          $zip = "dist/zenkai-desktop-$env:PKG_VERSION-windows-x64-ci.zip"
+          Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          "$hash  zenkai-desktop-$env:PKG_VERSION-windows-x64-ci.zip" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
 
       - name: Upload Windows logs & CI artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-acceptance-${{ github.run_id }}
           path: |
@@ -381,14 +393,25 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       PKG_VERSION: ${{ needs.repo-validation.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
+      - name: Get pnpm store path
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+      - name: Restore pnpm cache (bypassable)
+        if: ${{ inputs.bypass_cache != true }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -408,27 +431,31 @@ jobs:
           pnpm build
 
       - name: Install macOS pkg-config, FFmpeg & libmpv
+        env:
+          EXPECTED_ARCH: ${{ matrix.expected_arch }}
         run: |
           ACTUAL_ARCH="$(uname -m)"
-          echo "macOS runner architecture: $ACTUAL_ARCH (expected ${{ matrix.expected_arch }})"
-          test "$ACTUAL_ARCH" = "${{ matrix.expected_arch }}"
+          echo "macOS runner architecture: $ACTUAL_ARCH (expected $EXPECTED_ARCH)"
+          test "$ACTUAL_ARCH" = "$EXPECTED_ARCH"
           brew install pkg-config ffmpeg mpv
           echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
 
       - name: Run macOS tests, release build, bundle & signing check
         shell: bash
         env:
+          MACRO_LABEL: ${{ matrix.label }}
+          MACRO_TARGET: ${{ matrix.target }}
           ZENKAI_BUILD_VERSION: ${{ needs.repo-validation.outputs.version }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
         run: |
           set -euo pipefail
-          mkdir -p "ci-logs/${{ matrix.label }}" "dist/Zenkai Desktop.app/Contents/MacOS"
-          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-test.log"
-          cargo build --manifest-path rust/Cargo.toml --release --target "${{ matrix.target }}" -p zenkai-ui 2>&1 | tee "ci-logs/${{ matrix.label }}/cargo-build.log"
-          BIN="rust/target/${{ matrix.target }}/release/zenkai-ui"
-          "$BIN" --version | tee "ci-logs/${{ matrix.label }}/probe.log"
-          "$BIN" --probe 2>&1 | tee -a "ci-logs/${{ matrix.label }}/probe.log"
+          mkdir -p "ci-logs/$MACRO_LABEL" "dist/Zenkai Desktop.app/Contents/MacOS"
+          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee "ci-logs/$MACRO_LABEL/cargo-test.log"
+          cargo build --manifest-path rust/Cargo.toml --release --target "$MACRO_TARGET" -p zenkai-ui 2>&1 | tee "ci-logs/$MACRO_LABEL/cargo-build.log"
+          BIN="rust/target/$MACRO_TARGET/release/zenkai-ui"
+          "$BIN" --version | tee "ci-logs/$MACRO_LABEL/probe.log"
+          "$BIN" --probe 2>&1 | tee -a "ci-logs/$MACRO_LABEL/probe.log"
           cp "$BIN" "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
           cp -r out/renderer "dist/Zenkai Desktop.app/Contents/MacOS/renderer"
           cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<EOF
@@ -438,16 +465,16 @@ jobs:
             <key>CFBundleExecutable</key><string>zenkai-desktop</string>
             <key>CFBundleIdentifier</key><string>app.zenkai.desktop.native</string>
             <key>CFBundleName</key><string>Zenkai Desktop</string>
-            <key>CFBundleVersion</key><string>${{ env.PKG_VERSION }}</string>
+            <key>CFBundleVersion</key><string>$PKG_VERSION</string>
           </dict></plist>
           EOF
           command -v codesign && xcrun notarytool --version || echo "Signing/notarization tools checked."
-          tar -C dist -czf "dist/zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}-ci.tar.gz" "Zenkai Desktop.app"
-          (cd dist && shasum -a 256 "zenkai-desktop-${{ env.PKG_VERSION }}-${{ matrix.label }}-ci.tar.gz" > "SHA256SUMS-${{ matrix.label }}.txt")
+          tar -C dist -czf "dist/zenkai-desktop-${PKG_VERSION}-${MACRO_LABEL}-ci.tar.gz" "Zenkai Desktop.app"
+          (cd dist && shasum -a 256 "zenkai-desktop-${PKG_VERSION}-${MACRO_LABEL}-ci.tar.gz" > "SHA256SUMS-${MACRO_LABEL}.txt")
 
       - name: Upload macOS logs & CI artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-acceptance-${{ matrix.label }}-${{ github.run_id }}
           path: |

@@ -16,20 +16,20 @@ permissions:
 jobs:
   quality-linux:
     name: Quality Gates & Tests (Linux)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
@@ -39,7 +39,7 @@ jobs:
         run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
 
       - name: Setup pnpm cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -92,12 +92,15 @@ jobs:
             echo "Local large hardware video fixtures (.gitignore) not present on CI; running software & UI E2E suite."
             env -u ELECTRON_RUN_AS_NODE xvfb-run -a pnpm exec playwright test \
               tests/e2e/app.spec.ts \
+              tests/e2e/downloads-metadata.spec.ts \
               tests/e2e/home-layout.spec.ts \
               tests/e2e/integrated-renderer.spec.ts \
+              tests/e2e/movies-coming-soon.spec.ts \
               tests/e2e/ota-updater-lifecycle.spec.ts \
               tests/e2e/qa-workflows.spec.ts \
               tests/e2e/shell.spec.ts \
               tests/e2e/update-notification.spec.ts \
+              tests/e2e/watch-order-spoiler-free.spec.ts \
               tests/e2e/webgpu-hardware.spec.ts \
               tests/e2e/windows-ota-lifecycle.spec.ts
           fi
@@ -114,7 +117,7 @@ jobs:
 
       - name: Upload Playwright Failure Artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-linux-playwright-diagnostics-${{ github.run_id }}
           path: |
@@ -130,18 +133,30 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
+
+      - name: Get pnpm store directory
+        shell: pwsh
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $env:GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
 
       - name: Install dependencies from frozen lockfile
         run: |
@@ -153,6 +168,9 @@ jobs:
 
       - name: Gate A — Static TypeScript check (Windows)
         run: pnpm typecheck
+
+      - name: Gate A — ESLint analysis (Windows)
+        run: pnpm lint
 
       - name: Gate B — Zero-Mock Production Data Integrity Check (Windows)
         run: node scripts/verify-zero-mock.mjs

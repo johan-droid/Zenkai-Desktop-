@@ -50,7 +50,7 @@ jobs:
       use_dev_trust: ${{ steps.meta.outputs.use_dev_trust }}
       trust_suffix: ${{ steps.meta.outputs.trust_suffix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
@@ -59,11 +59,14 @@ jobs:
         id: meta
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_ALLOW_DEV_TRUST: ${{ inputs.allow_dev_trust }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
@@ -92,7 +95,7 @@ jobs:
               echo "::error::Ceremony public key must never equal the development fallback key."
               exit 1
             fi
-          elif [ "$IS_PRERELEASE" = "true" ] && { [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.allow_dev_trust }}" = "true" ]; }; then
+          elif [ "$IS_PRERELEASE" = "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$INPUT_ALLOW_DEV_TRUST" = "true" ]; }; then
             USE_DEV_TRUST="true"
             TRUST_SUFFIX="-devtrust"
             echo "No ceremony key configured; building explicitly labeled -devtrust preview for pre-release $TAG."
@@ -113,20 +116,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate-release.outputs.tag }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
+      - name: Get pnpm store path
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: rust-release-linux-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
 
       - name: Install Linux release build dependencies
         run: |
@@ -170,7 +187,7 @@ jobs:
           cp -r out/renderer dist/portable/zenkai-desktop-linux-x64/renderer
           cat > dist/deb/DEBIAN/control <<EOF
           Package: zenkai-desktop
-          Version: ${{ needs.validate-release.outputs.version }}
+          Version: $ZENKAI_BUILD_VERSION
           Section: video
           Priority: optional
           Architecture: amd64
@@ -185,11 +202,11 @@ jobs:
           Type=Application
           Categories=AudioVideo;Video;
           EOF
-          dpkg-deb --build dist/deb "dist/zenkai-desktop-rust_${{ needs.validate-release.outputs.version }}_amd64${TRUST_SUFFIX}.deb"
-          tar -C dist/portable -czf "dist/zenkai-desktop-rust-${{ needs.validate-release.outputs.version }}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-linux-x64
+          dpkg-deb --build dist/deb "dist/zenkai-desktop-rust_${ZENKAI_BUILD_VERSION}_amd64${TRUST_SUFFIX}.deb"
+          tar -C dist/portable -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-linux-x64
           (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS-linux.txt)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux-${{ needs.validate-release.outputs.tag }}
           path: |
@@ -204,20 +221,34 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate-release.outputs.tag }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
+      - name: Get pnpm store path
+        shell: pwsh
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $env:GITHUB_ENV
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: rust-release-windows-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
 
       - name: Build bundled React frontend
         run: |
@@ -263,13 +294,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/zenkai-desktop-win-x64 | Out-Null
           Copy-Item $bin dist/zenkai-desktop-win-x64/zenkai-desktop.exe
           Copy-Item -Recurse -Force out/renderer dist/zenkai-desktop-win-x64/renderer
-          $zip = "dist/zenkai-desktop-rust-${{ needs.validate-release.outputs.version }}-windows-x64$env:TRUST_SUFFIX.zip"
+          $zip = "dist/zenkai-desktop-rust-$env:ZENKAI_BUILD_VERSION-windows-x64$env:TRUST_SUFFIX.zip"
           Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath $zip -Force
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
           $leaf = Split-Path -Leaf $zip
           "$hash  $leaf" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows-${{ needs.validate-release.outputs.tag }}
           path: |
@@ -283,20 +314,34 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate-release.outputs.tag }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
+      - name: Get pnpm store path
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: rust-release-macos-${{ runner.os }}-${{ runner.arch }}
+          cache-on-failure: false
 
       - name: Build bundled React frontend
         run: |
@@ -332,13 +377,13 @@ jobs:
             <key>CFBundleExecutable</key><string>zenkai-desktop</string>
             <key>CFBundleIdentifier</key><string>app.zenkai.desktop.native</string>
             <key>CFBundleName</key><string>Zenkai Desktop</string>
-            <key>CFBundleVersion</key><string>${{ needs.validate-release.outputs.version }}</string>
+            <key>CFBundleVersion</key><string>$ZENKAI_BUILD_VERSION</string>
           </dict></plist>
           EOF
-          tar -C dist -czf "dist/zenkai-desktop-rust-${{ needs.validate-release.outputs.version }}-macos-arm64${TRUST_SUFFIX}.tar.gz" "Zenkai Desktop.app"
+          tar -C dist -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-macos-arm64${TRUST_SUFFIX}.tar.gz" "Zenkai Desktop.app"
           (cd dist && shasum -a 256 *.tar.gz > SHA256SUMS-macos.txt)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos-${{ needs.validate-release.outputs.tag }}
           path: |
@@ -354,7 +399,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: staged-release
 
@@ -368,7 +413,7 @@ jobs:
           ls -lh release-bundle/
 
       - name: Upload staged release bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: staged-rust-release-${{ needs.validate-release.outputs.tag }}
           path: release-bundle/

@@ -41,7 +41,8 @@ Severity scale: **Critical** (release blocker, security/corruption) · **High** 
   - `rust/crates/zenkai-media/tests/dynamic_track_regression.rs` and `rust/crates/zenkai-ui/tests/stremio_remote_e2e.rs` — added the `libmpv_available()` gate (no-op on hosts with libmpv; re-verified live PASS on Linux after the change: 7/7 and 2/2).
   - `.github/workflows/rust-ci.yml` — Windows install step now retries the shinchiro `mpv-dev` fetch 3×, falls back to scanning the 30 most recent releases, and **fails the job loudly** if `libmpv-2.dll` cannot be provisioned; a dedicated `LoadLibrary` verification step (own step, so `GITHUB_PATH` is in effect) confirms the DLL is loadable via the Windows loader search order before tests run — live libmpv tests can no longer be silently skipped on Windows.
   - Windows and macOS `cargo test --workspace` now run with `--no-fail-fast` so one failing binary cannot hide later suites.
-- **Completion criteria (met locally):** fmt/clippy `-D warnings` on touched crates clean; fixed suites pass live on Linux; workflow YAML parses. Windows-runner confirmation requires the next CI run on the pushed branch (BLOCKED locally by absence of a Windows host).
+- **Completion criteria (met locally):** fmt/clippy `-D warnings` on touched crates clean; fixed suites pass live on Linux; workflow YAML parses.
+- **Windows-runner confirmation (met):** GitHub Actions run `50037494195` on this branch — all six jobs PASS including previously failing `Stage 3 — Windows Native Acceptance` and `Stage 4 — Final Acceptance Aggregator`; Windows log shows `libmpv-2.dll verified loadable from PATH`, after which `dynamic_track_regression` (7 tests) and `stremio_remote_e2e` (2 tests) executed **live** (gates were no-ops), with zero failures across 54 test binaries on Linux, macOS and Windows.
 
 ---
 

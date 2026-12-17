@@ -160,6 +160,33 @@ mod tests {
         }
     }
 
+    /// Regression (RUST-AUDIT-2026-12-17 #1): `sub-add` on an idle mpv core
+    /// fails with `MPV_ERROR_COMMAND` (-12), which previously surfaced as a
+    /// raw `mpv API error code -12`. The engine must now reject the call with
+    /// a self-describing error before the command ever reaches libmpv, and
+    /// must still succeed once a file is loaded.
+    #[test]
+    fn add_external_subtitle_rejects_idle_core_with_descriptive_error() {
+        if !libmpv_available() {
+            return;
+        }
+        let mut mpv = MpvEngine::open(false).expect("libmpv must initialize");
+        assert!(!mpv.is_file_loaded(), "fresh engine must be idle");
+        let err = mpv
+            .add_external_subtitle("/tmp/zenkai-audit-regression-sub.srt")
+            .expect_err("idle-core sub-add must be rejected before reaching libmpv");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("no media file is loaded"),
+            "error must be self-describing, got: {msg}"
+        );
+        // The error must NOT be the opaque libmpv API error.
+        assert!(
+            !msg.contains("-12") && !msg.contains("mpv API error"),
+            "raw mpv error code must not leak, got: {msg}"
+        );
+    }
+
     #[test]
     fn live_libmpv_plays_mp4_hls_subtitles_controls_and_recovers() {
         if !libmpv_available() {

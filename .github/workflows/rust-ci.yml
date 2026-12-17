@@ -322,24 +322,64 @@ jobs:
         shell: pwsh
         run: |
           choco install -y ffmpeg mpv
+          $ErrorActionPreference = 'Stop'
+          $dllDir = "$env:RUNNER_TEMP\libmpv-bin"
+          New-Item -ItemType Directory -Force -Path $dllDir | Out-Null
+          $dll = $null
           try {
-            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="zenkai-ci"}
-            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
-            if ($asset) {
-              $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
-              $extract = "$env:RUNNER_TEMP\mpv-dev"
-              Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
-              7z x $archive "-o$extract" -y | Out-Null
-              $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-              if ($dll) {
-                New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\libmpv-bin" | Out-Null
-                Copy-Item $dll.FullName "$env:RUNNER_TEMP\libmpv-bin\libmpv-2.dll"
-                "$env:RUNNER_TEMP\libmpv-bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            # Primary: latest shinchiro release, 3 attempts against transient API failures.
+            for ($i = 0; $i -lt 3 -and -not $dll; $i++) {
+              try {
+                $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="zenkai-ci"} -MaximumRetryCount 3 -RetryIntervalSec 5
+                $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
+                if ($asset) {
+                  $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
+                  $extract = "$env:RUNNER_TEMP\mpv-dev"
+                  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+                  7z x $archive "-o$extract" -y | Out-Null
+                  $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+                }
+              } catch {
+                Write-Host "mpv-dev fetch attempt $i failed: $_"
+                Start-Sleep -Seconds 5
               }
             }
+            # Fallback: scan the 30 most recent shinchiro releases for a matching asset
+            if (-not $dll) {
+              $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases?per_page=30" -Headers @{"User-Agent"="zenkai-ci"}
+              foreach ($r in $rels) {
+                $asset = $r.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
+                if ($asset) {
+                  $archive = "$env:RUNNER_TEMP\mpv-dev-fb.7z"
+                  $extract = "$env:RUNNER_TEMP\mpv-dev-fb"
+                  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+                  7z x $archive "-o$extract" -y | Out-Null
+                  $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+                  if ($dll) { break }
+                }
+              }
+            }
+            if (-not $dll) { throw "could not provision libmpv-2.dll from shinchiro releases" }
+            Copy-Item $dll.FullName "$dllDir\libmpv-2.dll"
+            "$dllDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           } catch {
             Write-Host "Warning: could not fetch mpv-dev libmpv-2.dll: $_"
+            throw
           }
+
+      - name: Verify libmpv runtime is loadable via PATH
+        shell: pwsh
+        run: |
+          # GITHUB_PATH takes effect only in subsequent steps, so this check
+          # runs in its own step using the Windows loader search order. If
+          # this fails, live libmpv tests would silently degrade to no-ops,
+          # so fail the job loudly instead.
+          Add-Type -Namespace Zk -Name K32 -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibrary(string lpFileName);'
+          $h = [Zk.K32]::LoadLibrary("libmpv-2.dll")
+          if ($h -eq [IntPtr]::Zero) {
+            throw "libmpv-2.dll is not loadable via PATH (Win32 error $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())); Windows live libmpv tests would silently skip."
+          }
+          Write-Host "libmpv-2.dll verified loadable from PATH"
 
       - name: Run Windows Rust tests, release build & package
         shell: pwsh
@@ -349,7 +389,7 @@ jobs:
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 == '' && '1' || '0' }}
         run: |
           New-Item -ItemType Directory -Force -Path ci-logs/windows, dist/zenkai-desktop-win-x64 | Out-Null
-          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | Tee-Object -FilePath ci-logs/windows/cargo-test.log
+          cargo test --manifest-path rust/Cargo.toml --workspace --no-fail-fast 2>&1 | Tee-Object -FilePath ci-logs/windows/cargo-test.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --manifest-path rust/Cargo.toml --release --target x86_64-pc-windows-msvc -p zenkai-ui 2>&1 | Tee-Object -FilePath ci-logs/windows/cargo-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -451,7 +491,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "ci-logs/$MACRO_LABEL" "dist/Zenkai Desktop.app/Contents/MacOS"
-          cargo test --manifest-path rust/Cargo.toml --workspace 2>&1 | tee "ci-logs/$MACRO_LABEL/cargo-test.log"
+          cargo test --manifest-path rust/Cargo.toml --workspace --no-fail-fast 2>&1 | tee "ci-logs/$MACRO_LABEL/cargo-test.log"
           cargo build --manifest-path rust/Cargo.toml --release --target "$MACRO_TARGET" -p zenkai-ui 2>&1 | tee "ci-logs/$MACRO_LABEL/cargo-build.log"
           BIN="rust/target/$MACRO_TARGET/release/zenkai-ui"
           "$BIN" --version | tee "ci-logs/$MACRO_LABEL/probe.log"

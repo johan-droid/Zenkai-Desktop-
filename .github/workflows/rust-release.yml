@@ -426,6 +426,11 @@ jobs:
         if: ${{ needs.validate-release.outputs.signing_available == 'true' }}
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Install Linux D-Bus dev headers for signing helper build
+        if: ${{ needs.validate-release.outputs.signing_available == 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
       - uses: Swatinem/rust-cache@v2
         if: ${{ needs.validate-release.outputs.signing_available == 'true' }}
         with:

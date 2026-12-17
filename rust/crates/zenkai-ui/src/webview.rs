@@ -472,9 +472,58 @@ pub fn run_webview_app(
     let ipc_proxy = proxy.clone();
 
     let proto_rt = Arc::clone(&rt);
+    let proto_state = Arc::clone(&state);
     let builder = WebViewBuilder::new()
         .with_asynchronous_custom_protocol("zenkai-app".into(), move |_id, request, responder| {
             let uri_path = request.uri().path().to_string();
+            if uri_path == "/__player-frame" {
+                // Binary RGBA frame transport for the native libmpv player.
+                // Raw bytes over the custom protocol (no base64/JSON) so the
+                // renderer canvas loop can sustain real-time playback.
+                let query_str = request.uri().query().unwrap_or("").to_string();
+                let st = Arc::clone(&proto_state);
+                let rt_c = Arc::clone(&proto_rt);
+                rt_c.spawn_blocking(move || {
+                    let (mut w, mut h) = (0u32, 0u32);
+                    if let Ok(u) =
+                        url::Url::parse(&format!("https://zenkai.local/__player-frame?{query_str}"))
+                    {
+                        for (k, v) in u.query_pairs() {
+                            if k == "width" {
+                                w = v.parse().unwrap_or(0);
+                            } else if k == "height" {
+                                h = v.parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    // Bound per-frame memory; the renderer canvas is at most 1080p.
+                    let w = w.clamp(16, 1920);
+                    let h = h.clamp(16, 1080);
+                    let resp = match st.render_player_frame(w, h) {
+                        Ok(f) => Response::builder()
+                            .status(StatusCode::OK)
+                            .header(CONTENT_TYPE, "application/octet-stream")
+                            .header("Access-Control-Allow-Origin", "*")
+                            .header("X-Zenkai-Frame-W", f.width.to_string())
+                            .header("X-Zenkai-Frame-H", f.height.to_string())
+                            .header("X-Zenkai-Upscaled", if f.upscaled { "1" } else { "0" })
+                            .header(
+                                "X-Zenkai-Gpu-Ms",
+                                f.gpu_ms.map(|v| v.to_string()).unwrap_or_default(),
+                            )
+                            .body(Cow::Owned(f.rgba))
+                            .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
+                        Err(_) => Response::builder()
+                            .status(StatusCode::SERVICE_UNAVAILABLE)
+                            .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+                            .header("Access-Control-Allow-Origin", "*")
+                            .body(Cow::Borrowed(b"player frame unavailable" as &[u8]))
+                            .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
+                    };
+                    responder.respond(resp);
+                });
+                return;
+            }
             if uri_path == "/__proxy" {
                 let query_str = request.uri().query().unwrap_or("").to_string();
                 let rt_c = Arc::clone(&proto_rt);

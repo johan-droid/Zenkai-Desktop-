@@ -16,7 +16,7 @@ It is **not** `READY_FOR_RELEASE` because one **High** product-parity blocker (F
 
 | # | Condition | Severity | Reference |
 |---|---|---|---|
-| C-1 | Native player reachability from the shipped UI (F-2): either wire `zenkai.player.*` into Watch/Movie/Downloads pages, or formally reposition the Rust build's playback as embed-based and drop the native-player claims from release marketing. As shipped today, "native libmpv playback" is not an end-user-reachable feature. | High (product) | `RUST_DEEP_AUDIT.md` §3.5, `RUST_PRODUCT_PARITY.md` #8 |
+| C-1 | Native player reachability from the shipped UI (F-2): **largely resolved** — `zenkai.player.*` is now wired into Watch/Movie/Downloads pages (see `RUST_REMEDIATION_PLAN.md` O-1 resolution). Remaining: interactive Xvfb click-through capture to upgrade parity rows from `IMPLEMENTED_UNVERIFIED` to `IMPLEMENTED_AND_VERIFIED`. | High (product) | `RUST_DEEP_AUDIT.md` §3.5, `RUST_PRODUCT_PARITY.md` #8 |
 | C-2 | Endurance qualification (O-2): 30-min profiles per resolution, 2 h continuous, 6 h extended, plus concurrent playback+enhancement. Executed subset (4-min 1080p, flat RSS, vaapi hwdec) is healthy. | Medium | `RUST_TEST_MATRIX.md` §D/§E |
 | C-3 | Repackage at final HEAD and re-run installed-artifact acceptance (`.deb`/`.AppImage`/`.tar.gz`, isolated HOME, Xvfb captures) — historical PASS is pinned to `ca6b03b`, not this revision. | Medium | `RUST_TEST_MATRIX.md` §G |
 | C-4 | Remote-platform CI certification (Windows/macOS runners) for any non-Linux release claim. | Medium (per-platform) | `RUST_TEST_MATRIX.md` §F-20 |
@@ -63,7 +63,7 @@ Electron baseline protection                → 0 uncommitted changes in src/tes
 
 ## 5. Remaining blockers & how to clear them
 
-- F-2 (High): native player UI reachability — remediation path in `RUST_REMEDIATION_PLAN.md` O-1.
+- F-2 (High): native player UI reachability — **wired** (O-1 resolved at bridge + UI level); interactive Xvfb capture remains.
 - Endurance profiles — procedure in `RUST_REMEDIATION_PLAN.md` O-2 (harnesses kept in-tree: `crates/zenkai-media/examples/endurance.rs`, `crates/zenkai-gpu/examples/gpu_bench.rs`).
 - Packaging re-run — `rust/scripts/package_linux.sh` + acceptance steps from `docs/reports/FINAL_PLATFORM_ACCEPTANCE.md`, re-pinned to final HEAD.
 - Production updater signing: development trust was used **only** for the local verification build (`ZENKAI_UPDATE_ALLOW_DEV_KEY=1`, debug-only by policy). Production release requires the ceremony key via `ZENKAI_UPDATE_PUBLIC_KEY_B64`; the compile-time policy (verified in both directions this audit) makes accidental dev-trust release builds impossible.

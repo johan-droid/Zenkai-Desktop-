@@ -84,7 +84,11 @@ Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (p
 | UI-BRIDGE | df parsing, settings/TMDB security without secret exposure, downloads/path parity fail-closed | `bridge::tests` (3) | PASS |
 | UI-TRUST | Update keyring contains valid public keys only; update state seq fail-closed | `main.rs tests` (2) | PASS |
 | UI-WEBROOT | web dist resolution prefers exe/manifest over arbitrary cwd | `webview::tests` (1) | PASS |
+| UI-FRAME | `render_player_frame` fails closed with self-describing error when no player is active (shared by `player:renderFrame` and the binary `/__player-frame` endpoint) | `bridge::tests::render_player_frame_fails_closed_without_an_active_player` | PASS |
 | UI-E2E | remote playback suite (see MED-E2E) + Cinemeta workflow | `tests/stremio_remote_e2e.rs` | PASS |
+| NATIVE-CAP | native-player capability probe truthy only with the full Rust bridge surface; false under Electron | `tests/unit/native-player.test.ts` (12 tests incl. source extraction, proxy unwrapping, track labels, frame URL) | PASS |
+| NATIVE-WIRE | WatchPage/MovieWatchPage/DownloadsPage affordances + `__player-frame` fetch loop present in built renderer bundle | `grep` on `out/renderer/assets/*` + `pnpm build` | PASS |
+| NATIVE-JOURNEY | Interactive Xvfb click-through: open native player, frames drawn, controls drive mpv, close tears down | manual (`xvfb-run ./target/release/zenkai-ui`) | BLOCKED — same harness gap as UI-JOURNEY-1..17 |
 | UI-JOURNEY-1..17 | cold launch, onboarding, navigation, search, details, watchlist, player launch, controls, downloads, manga reader, novel reader, settings persistence, theme switching, window restart, deep links, offline states, recovery after abnormal shutdown | **BLOCKED** — no Playwright/WebDriver harness for wry; procedure: `xvfb-run ./target/release/zenkai-ui --route <route>` + WebKitGTK remote-inspection screenshots; partially demonstrated via `--self-check` and historical installed-artifact captures | BLOCKED (except self-check/probe PASS) |
 
 ## G. Packaging

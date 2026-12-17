@@ -162,6 +162,17 @@ pub struct BridgeState {
     pub data_dir: PathBuf,
 }
 
+/// Rendered video frame shared by the JSON `player:renderFrame` bridge
+/// method and the binary `/__player-frame` custom-protocol endpoint.
+#[derive(Debug)]
+pub struct RenderedFrame {
+    pub width: u32,
+    pub height: u32,
+    pub upscaled: bool,
+    pub gpu_ms: Option<f64>,
+    pub rgba: Vec<u8>,
+}
+
 impl BridgeState {
     pub fn new() -> anyhow::Result<Arc<Self>> {
         let db_path = Storage::default_db_path();
@@ -232,6 +243,55 @@ impl BridgeState {
         if let Ok(mut p) = self.is_playing.lock() {
             *p = false;
         }
+    }
+
+    /// Rendered video frame shared by the JSON `player:renderFrame` bridge
+    /// method and the binary `/__player-frame` custom-protocol endpoint.
+    pub fn render_player_frame(&self, width: u32, height: u32) -> anyhow::Result<RenderedFrame> {
+        let rgba = {
+            let mut guard = lock_or_err(&self.mpv, "mpv")?;
+            let mpv = guard
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("player not loaded"))?;
+            mpv.poll_events(0.01);
+            mpv.render_rgba_frame(width, height)?
+        };
+        let ai_upscale_enabled = self
+            .storage
+            .lock()
+            .ok()
+            .and_then(|st| st.load_settings().ok())
+            .map(|s| s.ai_upscale)
+            .unwrap_or(false);
+        let mut up_guard = lock_or_err(&self.upscaler, "upscaler")?;
+        if up_guard.is_none() && ai_upscale_enabled {
+            if let Ok(up) = LiveGpuUpscaler::init_sync() {
+                *up_guard = Some(up);
+            }
+        }
+        if let Some(upscaler) = up_guard.as_mut() {
+            if let Ok((out_rgba, ow, oh, timings)) = upscaler.process_rgba(
+                UpscaleKind::Anime4k(Anime4kPreset::Fast),
+                &rgba,
+                width,
+                height,
+            ) {
+                return Ok(RenderedFrame {
+                    width: ow,
+                    height: oh,
+                    upscaled: true,
+                    gpu_ms: Some(timings.upload_and_shader_ms),
+                    rgba: out_rgba,
+                });
+            }
+        }
+        Ok(RenderedFrame {
+            width,
+            height,
+            upscaled: false,
+            gpu_ms: None,
+            rgba,
+        })
     }
 
     /// Polls libmpv events and returns live player state when MpvEngine is active.
@@ -1526,46 +1586,20 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         "player:renderFrame" => {
             let w = p.get("width").and_then(|v| v.as_u64()).unwrap_or(320) as u32;
             let h = p.get("height").and_then(|v| v.as_u64()).unwrap_or(180) as u32;
-            let rgba = {
-                let mut guard = lock_or_err(&state.mpv, "mpv")?;
-                let mpv = guard
-                    .as_mut()
-                    .ok_or_else(|| anyhow::anyhow!("player not loaded"))?;
-                mpv.poll_events(0.01);
-                mpv.render_rgba_frame(w, h)?
-            };
-            let ai_upscale_enabled = state
-                .storage
-                .lock()
-                .ok()
-                .and_then(|st| st.load_settings().ok())
-                .map(|s| s.ai_upscale)
-                .unwrap_or(false);
-            let mut up_guard = lock_or_err(&state.upscaler, "upscaler")?;
-            if up_guard.is_none() && ai_upscale_enabled {
-                if let Ok(up) = LiveGpuUpscaler::init_sync() {
-                    *up_guard = Some(up);
-                }
-            }
-            if let Some(upscaler) = up_guard.as_mut() {
-                // GPU enhancement is best-effort: a shader/device failure must
-                // fall through to the normal frame instead of failing playback.
-                if let Ok((out_rgba, ow, oh, timings)) =
-                    upscaler.process_rgba(UpscaleKind::Anime4k(Anime4kPreset::Fast), &rgba, w, h)
-                {
-                    return Ok(json!({
-                        "width": ow,
-                        "height": oh,
-                        "bytes": out_rgba.len(),
-                        "upscaled": true,
-                        "gpuMs": timings.upload_and_shader_ms,
-                    }));
-                }
+            let frame = state.render_player_frame(w, h)?;
+            if frame.upscaled {
+                return Ok(json!({
+                    "width": frame.width,
+                    "height": frame.height,
+                    "bytes": frame.rgba.len(),
+                    "upscaled": true,
+                    "gpuMs": frame.gpu_ms,
+                }));
             }
             Ok(json!({
-                "width": w,
-                "height": h,
-                "bytes": rgba.len(),
+                "width": frame.width,
+                "height": frame.height,
+                "bytes": frame.rgba.len(),
                 "upscaled": false,
             }))
         }
@@ -1914,6 +1948,22 @@ mod tests {
 
     #[cfg(any(feature = "test-fault-injection", feature = "test-local-fixtures"))]
     static TEST_HOOK_LOCK: Mutex<()> = Mutex::new(());
+
+    /// The binary `/__player-frame` endpoint and the JSON `player:renderFrame`
+    /// method share `render_player_frame`; without an active MpvEngine it must
+    /// fail closed with a self-describing error (the protocol handler maps it
+    /// to HTTP 503 and the renderer back-retries while buffering).
+    #[test]
+    fn render_player_frame_fails_closed_without_an_active_player() {
+        let state = BridgeState::new_in_memory().unwrap();
+        let err = state
+            .render_player_frame(320, 180)
+            .expect_err("render must fail without an active mpv player");
+        assert!(
+            err.to_string().contains("player not loaded"),
+            "unexpected error: {err}"
+        );
+    }
 
     #[test]
     fn bridge_settings_tmdb_and_security_work_without_exposing_secrets() {

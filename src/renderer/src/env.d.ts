@@ -1,4 +1,5 @@
 import type { IpcContract, IpcEvents } from "../../shared/ipc-contract";
+import type { NativePlayerState } from "./lib/nativePlayer";
 
 declare global {
   interface Window {
@@ -58,6 +59,32 @@ declare global {
       };
       gpu: {
         getDiagnostics: IpcContract["gpu:getDiagnostics"];
+      };
+      /** Native libmpv player bridge — injected only by the Rust desktop app (zenkai-ui), never by Electron. */
+      player?: {
+        load: (
+          url: string,
+          referer?: string,
+          opts?: { preservePosition?: boolean; startPosition?: number },
+        ) => Promise<{ loaded: boolean; pendingSeek: number | null }>;
+        play: () => Promise<void>;
+        pause: () => Promise<void>;
+        close: () => Promise<void>;
+        seek: (position: number) => Promise<void>;
+        setMuted: (muted: boolean) => Promise<void>;
+        setSpeed: (speed: number) => Promise<void>;
+        setUpscale: (enabled: boolean) => Promise<{ aiUpscale: boolean; gpuInitialized: boolean }>;
+        renderFrame: (width: number, height: number) => Promise<{
+          width: number;
+          height: number;
+          bytes: number;
+          upscaled: boolean;
+          gpuMs?: number;
+        }>;
+        addSubtitle: (url: string) => Promise<void>;
+        selectTrack: (kind: string, pref?: string) => Promise<{ selected: string }>;
+        state: () => Promise<NativePlayerState>;
+        onState: (cb: (s: NativePlayerState) => void) => () => void;
       };
       onPlaybackPause: (cb: () => void) => () => void;
       onNotifyClick: (cb: (p: IpcEvents["notify:click"]) => void) => () => void;

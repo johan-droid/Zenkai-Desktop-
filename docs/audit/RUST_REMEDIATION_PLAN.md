@@ -48,13 +48,20 @@ Severity scale: **Critical** (release blocker, security/corruption) · **High** 
 
 ## Open items (prioritized)
 
-### O-1 · High (product) — native player unreachable from shipped UI
+### O-1 · High (product) — native player unreachable from shipped UI — **RESOLVED (bridge + UI wired; interactive capture pending)**
 - **Location:** `rust/crates/zenkai-ui/src/bridge.rs` (`player:*` methods, lines ~1441–1636) vs. `src/renderer/src/pages/{WatchPage,MovieWatchPage,DownloadsPage}.tsx` and built bundle `out/renderer/assets/*`.
 - **Root cause:** the React renderer was ported from the Electron app unchanged; the Electron app plays via sandboxed `<iframe>` embeds and `window.zenkai.app.openFile`. The Rust-side `zenkai.player.*` bridge (libmpv + GPU enhancement + subtitle/track APIs) has no call sites in any page or built asset (verified by exhaustive grep of `src/renderer/src` and `out/renderer/assets`).
 - **Exact corrective change (when scheduled):** add a `useNativePlayer()` decision helper in the renderer (`src/renderer/src/lib/nativePlayer.ts`) that prefers `window.zenkai?.player.load` when `zenkai.player.state().loaded !== undefined` and the stream URL is a direct HTTPS/file URL; fall back to iframe embeds otherwise. Wire WatchPage/MovieWatchPage "Play with native player" affordance and DownloadsPage in-app playback through `player.load` + `player.renderFrame` canvas pipeline.
 - **Completion criteria:** WatchPage and DownloadsPage each demonstrably start playback through `player:load` in an Xvfb session; frame rendering path exercised; parity matrix rows for "Anime streaming" and "Downloads playback" move from PARTIAL to IMPLEMENTED_AND_VERIFIED.
 - **Dependencies:** product decision on iframe-vs-native default; no crate changes required (bridge is ready and tested).
 - **Sequencing:** before the next minor release if "native player" is a marketed feature of the Rust build.
+- **Resolution (this remediation):**
+  - `rust/crates/zenkai-ui/src/bridge.rs` — extracted shared `BridgeState::render_player_frame` (used by both `player:renderFrame` and the new binary endpoint); new regression test `render_player_frame_fails_closed_without_an_active_player`.
+  - `rust/crates/zenkai-ui/src/webview.rs` — new binary custom-protocol endpoint `zenkai-app://localhost/__player-frame?width&height` (raw RGBA, dims/upscaled/gpu-ms response headers, 503 when no player, memory-capped 1920×1080, `spawn_blocking` off the reactor). `player:renderFrame` JSON output preserved bit-for-bit for existing tests.
+  - `src/renderer/src/env.d.ts` — typed optional `window.zenkai.player` namespace; `src/renderer/src/lib/nativePlayer.ts` — capability probe, proxy-wrapper unwrapping, frame-URL builder, track labels; `src/renderer/src/components/NativePlayerView.tsx` — canvas overlay player (fetch→ImageData draw loop, play/pause/seek/mute/speed, audio+subtitle track selects, external subtitles, fail-safe Zenkai Vision toggle, Escape/Space keys).
+  - Wired: WatchPage ("Play with native player (libmpv)" under the CinePlayer frame, preserving progress/autoNext callbacks), MovieWatchPage (same), DownloadsPage ("Play" now opens in-app native playback when the bridge is present, OS-launcher fallback otherwise).
+  - Gates: Rust fmt/clippy `-D warnings` PASS, workspace **91/91** (incl. 1 new test), renderer typecheck/lint PASS, vitest **332/332** (12 new), `pnpm qa:registry` 59/59 components, renderer bundle built and verified to contain the affordances + frame endpoint, release build + `--self-check` + `--probe` PASS.
+  - **Remaining:** interactive click-through of the full journey in a real Xvfb webview session (recorded evidence) not yet captured; parity rows set to `IMPLEMENTED_UNVERIFIED` accordingly.
 
 ### O-2 · Medium — endurance qualification profiles
 - **Profiles missing:** idle 30 min; 720p/1080p/4K/4K+enhancement 30 min each; repeated switching 30 min; continuous 2 h; extended 6 h.

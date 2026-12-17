@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
+### Added
+- **Rust Native Player:** Wired the native libmpv player into the shipped React UI (`NativePlayerView`), including track selection, subtitles, Zenkai Vision canvas resizing (`1280×720 → 2560×1440`), and natural EOF `"Playback finished"` / `Replay` overlay.
+- **Format-Aware Rust OTA:** Signed release manifests now declare `package_format`; the updater validates and extracts `.tar.gz`/`.zip` archives with path/symlink/duplicate/size protections, atomic activation, full rollback, and `stable`/`beta` channel enforcement at check, download, and install.
+
+### Fixed
+- **Linux `.deb` Dependencies:** Added WebKitGTK, GTK3, libsoup, GLib, Cairo, and related runtime `Depends:` so clean Ubuntu 24.04 installs resolve all shared libraries.
+- **Windows Portable Packaging:** Bundled `libmpv-2.dll` in the Windows `.zip` and added fresh-extraction `PATH`-stripped `--probe` / `--playback-smoke` verification.
+- **CI Updater E2E:** Stage 1 now uploads the built renderer bundle for Stage 2 so updater acceptance tests no longer depend on `pnpm` in Stage 2.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added

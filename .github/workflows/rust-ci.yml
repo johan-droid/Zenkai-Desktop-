@@ -107,6 +107,15 @@ jobs:
           pnpm typecheck 2>&1 | tee ci-logs/stage1/typecheck.log
           pnpm lint 2>&1 | tee ci-logs/stage1/lint.log
           pnpm test 2>&1 | tee ci-logs/stage1/vitest.log
+          pnpm build
+
+      - name: Upload renderer bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: renderer-dist-${{ github.run_id }}
+          path: out/renderer/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Stage 1 failure diagnostics
         if: failure()
@@ -131,6 +140,12 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
       - uses: taiki-e/install-action@cargo-audit
+
+      - name: Download renderer bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: renderer-dist-${{ github.run_id }}
+          path: out/renderer
 
       - name: Restore Rust cache (bypassable)
         if: ${{ inputs.bypass_cache != true }}

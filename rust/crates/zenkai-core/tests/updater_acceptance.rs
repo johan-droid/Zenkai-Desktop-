@@ -5,9 +5,11 @@ use std::process::Command;
 use zenkai_core::security::{verify_sha256_hex, verify_sha512_base64};
 use zenkai_core::storage::{Storage, WatchlistItem};
 use zenkai_core::updater::{
-    can_install_update_now, download_and_verify_update, run_staged_update_with_health_check,
-    stage_and_activate_update, verify_signed_manifest_with_key, verify_staged_binary_sha256,
-    SignedReleaseManifest,
+    can_install_update_now, download_and_verify_update, extract_and_validate_archive,
+    resolve_manifest_package_format, run_staged_archive_update_with_health_check,
+    run_staged_update_with_health_check, stage_and_activate_update,
+    verify_signed_manifest_with_key, verify_staged_binary_sha256, SignedReleaseManifest,
+    UpdatePackageFormat,
 };
 
 /// End-to-end updater acceptance exercising:
@@ -146,6 +148,540 @@ fn end_to_end_updater_interruption_health_rollback_and_sqlite_integrity() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+fn build_tar_gz_entries(out_path: &std::path::Path, entries: &[(&str, Option<&[u8]>, u32)]) {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    let file = std::fs::File::create(out_path).unwrap();
+    let gz = GzEncoder::new(file, Compression::fast());
+    let mut builder = tar::Builder::new(gz);
+    for (path, content_opt, mode) in entries {
+        let mut hdr = tar::Header::new_gnu();
+        hdr.set_mode(*mode);
+        hdr.set_cksum();
+        match content_opt {
+            Some(bytes) => {
+                hdr.set_entry_type(tar::EntryType::Regular);
+                hdr.set_size(bytes.len() as u64);
+                builder.append_data(&mut hdr, path, *bytes).unwrap();
+            }
+            None => {
+                hdr.set_entry_type(tar::EntryType::Directory);
+                hdr.set_size(0);
+                builder
+                    .append_data(&mut hdr, path, std::io::empty())
+                    .unwrap();
+            }
+        }
+    }
+    builder.into_inner().unwrap().finish().unwrap();
+}
+
+/// Writes a tar.gz whose raw tar header contains an unsafe path (like `../escape`)
+/// bypassing `tar::Builder::append_data`'s client-side `..` rejection.
+fn build_raw_unsafe_tar_gz(
+    out_path: &std::path::Path,
+    raw_name: &str,
+    entry_type: tar::EntryType,
+    link_target: Option<&str>,
+    content: &[u8],
+) {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write as _;
+
+    let mut hdr = tar::Header::new_gnu();
+    hdr.set_entry_type(entry_type);
+    hdr.set_mode(0o644);
+    hdr.set_size(content.len() as u64);
+    let name_bytes = raw_name.as_bytes();
+    assert!(name_bytes.len() <= 99);
+    let raw_hdr = hdr.as_mut_bytes();
+    raw_hdr[0..100].fill(0);
+    raw_hdr[0..name_bytes.len()].copy_from_slice(name_bytes);
+    if let Some(lt) = link_target {
+        let lbytes = lt.as_bytes();
+        assert!(lbytes.len() <= 99);
+        raw_hdr[157..257].fill(0);
+        raw_hdr[157..157 + lbytes.len()].copy_from_slice(lbytes);
+    }
+    hdr.set_cksum();
+
+    let file = std::fs::File::create(out_path).unwrap();
+    let mut gz = GzEncoder::new(file, Compression::fast());
+    gz.write_all(hdr.as_bytes()).unwrap();
+    if !content.is_empty() {
+        gz.write_all(content).unwrap();
+        let rem = content.len() % 512;
+        if rem != 0 {
+            gz.write_all(&vec![0u8; 512 - rem]).unwrap();
+        }
+    }
+    gz.write_all(&[0u8; 1024]).unwrap();
+    gz.finish().unwrap();
+}
+
+fn build_zip_entries(out_path: &std::path::Path, entries: &[(&str, Option<&[u8]>, u32)]) {
+    use std::io::Write as _;
+    use zip::write::SimpleFileOptions;
+    let file = std::fs::File::create(out_path).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+    for (name, content_opt, unix_mode) in entries {
+        let opts = SimpleFileOptions::default().unix_permissions(*unix_mode);
+        match content_opt {
+            Some(bytes) => {
+                writer.start_file(*name, opts).unwrap();
+                writer.write_all(bytes).unwrap();
+            }
+            None => {
+                writer.add_directory(*name, opts).unwrap();
+            }
+        }
+    }
+    writer.finish().unwrap();
+}
+
+fn sha_file(path: &std::path::Path) -> String {
+    format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()))
+}
+
+#[test]
+fn linux_tar_gz_archive_installs_updates_renderer_and_rolls_back_on_failed_health() {
+    let tmp = std::env::temp_dir().join(format!("zenkai_tar_e2e_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let app_dir = tmp.join("app");
+    let renderer_dir = app_dir.join("renderer/assets");
+    std::fs::create_dir_all(&renderer_dir).unwrap();
+
+    let target_bin = app_dir.join("zenkai-desktop");
+    std::fs::write(&target_bin, b"exe-v1").unwrap();
+    std::fs::write(app_dir.join("renderer/index.html"), b"<html>v1</html>").unwrap();
+    std::fs::write(app_dir.join("renderer/assets/v1.js"), b"console.log(1)").unwrap();
+
+    // Build v2 .tar.gz matching Linux release structure; save locally under an untrusted
+    // `.bin` filename to prove format selection uses verified manifest metadata, not extension.
+    let v2_tar = tmp.join("downloaded_untrusted_name.bin");
+    build_tar_gz_entries(
+        &v2_tar,
+        &[
+            ("zenkai-desktop-linux-x64/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/zenkai-desktop",
+                Some(b"exe-v2"),
+                0o755,
+            ),
+            ("zenkai-desktop-linux-x64/renderer/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/renderer/index.html",
+                Some(b"<html>v2</html>"),
+                0o644,
+            ),
+            ("zenkai-desktop-linux-x64/renderer/assets/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/renderer/assets/v2.js",
+                Some(b"console.log(2)"),
+                0o644,
+            ),
+        ],
+    );
+
+    let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+    let vk_b64 = B64.encode(signing_key.verifying_key().as_bytes());
+    let manifest_v2 = SignedReleaseManifest {
+        version: "1.2.1".into(),
+        target_os: "linux".into(),
+        target_arch: "x86_64".into(),
+        asset_name: "zenkai-desktop-rust-1.2.1-linux-x86_64.tar.gz".into(),
+        asset_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.1/zenkai-desktop-rust-1.2.1-linux-x86_64.tar.gz".into(),
+        package_format: Some("tar.gz".into()),
+        sha256: sha_file(&v2_tar),
+        issued_at_unix: 1_700_000_000,
+        expires_at_unix: 1_700_600_000,
+        manifest_seq: 1,
+    };
+    let m_bytes = serde_json::to_vec(&manifest_v2).unwrap();
+    let sig = B64.encode(signing_key.sign(&m_bytes).to_bytes());
+    let verified_v2 = verify_signed_manifest_with_key(
+        &m_bytes,
+        &sig,
+        &vk_b64,
+        "1.2.0",
+        "linux",
+        "x86_64",
+        1_700_100_000,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        resolve_manifest_package_format(&verified_v2).unwrap(),
+        UpdatePackageFormat::TarGz
+    );
+
+    let ok = run_staged_archive_update_with_health_check(&v2_tar, &verified_v2, &target_bin, |p| {
+        p == target_bin
+            && std::fs::read(p).unwrap() == b"exe-v2"
+            && app_dir.join("renderer/assets/v2.js").is_file()
+    })
+    .unwrap();
+    assert!(ok, "valid Linux tar.gz archive update must succeed");
+    assert_eq!(std::fs::read(&target_bin).unwrap(), b"exe-v2");
+    assert_eq!(
+        std::fs::read(app_dir.join("renderer/index.html")).unwrap(),
+        b"<html>v2</html>"
+    );
+    assert!(!app_dir.join("renderer/assets/v1.js").exists());
+
+    // Tampered archive rejected pre-extraction without touching v2 installation
+    let tampered = tmp.join("tampered.tar.gz");
+    let mut bad_bytes = std::fs::read(&v2_tar).unwrap();
+    bad_bytes[10] ^= 0xFF;
+    std::fs::write(&tampered, &bad_bytes).unwrap();
+    assert!(run_staged_archive_update_with_health_check(
+        &tampered,
+        &verified_v2,
+        &target_bin,
+        |_| true,
+    )
+    .is_err());
+    assert_eq!(std::fs::read(&target_bin).unwrap(), b"exe-v2");
+
+    // Failed health check rolls back BOTH executable and renderer completely
+    let v3_tar = tmp.join("v3-broken.tar.gz");
+    build_tar_gz_entries(
+        &v3_tar,
+        &[
+            ("zenkai-desktop-linux-x64/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/zenkai-desktop",
+                Some(b"exe-v3-broken"),
+                0o755,
+            ),
+            ("zenkai-desktop-linux-x64/renderer/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/renderer/index.html",
+                Some(b"<html>v3-bad</html>"),
+                0o644,
+            ),
+            ("zenkai-desktop-linux-x64/renderer/assets/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/renderer/assets/v3-bad.js",
+                Some(b"bad"),
+                0o644,
+            ),
+        ],
+    );
+    let manifest_v3 = SignedReleaseManifest {
+        version: "1.2.2".into(),
+        asset_name: "zenkai-desktop-rust-1.2.2-linux-x86_64.tar.gz".into(),
+        asset_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.2/zenkai-desktop-rust-1.2.2-linux-x86_64.tar.gz".into(),
+        sha256: sha_file(&v3_tar),
+        manifest_seq: 2,
+        ..manifest_v2
+    };
+    let rolled_ok =
+        run_staged_archive_update_with_health_check(&v3_tar, &manifest_v3, &target_bin, |_| false)
+            .unwrap();
+    assert!(!rolled_ok, "failed health check must roll back");
+    assert_eq!(std::fs::read(&target_bin).unwrap(), b"exe-v2");
+    assert_eq!(
+        std::fs::read(app_dir.join("renderer/index.html")).unwrap(),
+        b"<html>v2</html>"
+    );
+    assert!(app_dir.join("renderer/assets/v2.js").is_file());
+    assert!(!app_dir.join("renderer/assets/v3-bad.js").exists());
+
+    // Zero staging or backup residue in target dir
+    let leftover: Vec<_> = std::fs::read_dir(&app_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(
+        leftover.len(),
+        2,
+        "unexpected residue in app_dir: {leftover:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn windows_zip_archive_installs_companions_and_rolls_back_atomically() {
+    let tmp = std::env::temp_dir().join(format!("zenkai_zip_e2e_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let app_dir = tmp.join("win-app");
+    std::fs::create_dir_all(app_dir.join("renderer")).unwrap();
+
+    let target_bin = app_dir.join("zenkai-desktop.exe");
+    let dll_path = app_dir.join("libmpv-2.dll");
+    std::fs::write(&target_bin, b"MZ-v1").unwrap();
+    std::fs::write(&dll_path, b"DLL-v1").unwrap();
+    std::fs::write(app_dir.join("renderer/index.html"), b"<html>win-v1</html>").unwrap();
+
+    let v2_zip = tmp.join("zenkai-desktop-rust-1.2.1-windows-x64.zip");
+    build_zip_entries(
+        &v2_zip,
+        &[
+            ("zenkai-desktop.exe", Some(b"MZ-v2"), 0o755),
+            ("libmpv-2.dll", Some(b"DLL-v2"), 0o755),
+            ("renderer/", None, 0o755),
+            ("renderer/index.html", Some(b"<html>win-v2</html>"), 0o644),
+            ("renderer/app-v2.js", Some(b"win2"), 0o644),
+        ],
+    );
+
+    let manifest_v2 = SignedReleaseManifest {
+        version: "1.2.1".into(),
+        target_os: "windows".into(),
+        target_arch: "x86_64".into(),
+        asset_name: "zenkai-desktop-rust-1.2.1-windows-x64.zip".into(),
+        asset_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.1/zenkai-desktop-rust-1.2.1-windows-x64.zip".into(),
+        package_format: Some("zip".into()),
+        sha256: sha_file(&v2_zip),
+        issued_at_unix: 1_700_000_000,
+        expires_at_unix: 1_700_600_000,
+        manifest_seq: 1,
+    };
+
+    let ok = run_staged_archive_update_with_health_check(&v2_zip, &manifest_v2, &target_bin, |p| {
+        std::fs::read(p).unwrap() == b"MZ-v2" && std::fs::read(&dll_path).unwrap() == b"DLL-v2"
+    })
+    .unwrap();
+    assert!(ok, "valid Windows zip archive update must succeed");
+    assert_eq!(std::fs::read(&target_bin).unwrap(), b"MZ-v2");
+    assert_eq!(std::fs::read(&dll_path).unwrap(), b"DLL-v2");
+    assert!(app_dir.join("renderer/app-v2.js").is_file());
+
+    // Unhealthy v3 introduces an extra DLL + modified libmpv + modified renderer -> must roll back ALL
+    let v3_zip = tmp.join("zenkai-desktop-rust-1.2.2-windows-x64.zip");
+    build_zip_entries(
+        &v3_zip,
+        &[
+            ("zenkai-desktop.exe", Some(b"MZ-v3-bad"), 0o755),
+            ("libmpv-2.dll", Some(b"DLL-v3-bad"), 0o755),
+            ("extra-v3.dll", Some(b"EXTRA-v3"), 0o755),
+            ("renderer/", None, 0o755),
+            (
+                "renderer/index.html",
+                Some(b"<html>win-v3-bad</html>"),
+                0o644,
+            ),
+        ],
+    );
+    let manifest_v3 = SignedReleaseManifest {
+        version: "1.2.2".into(),
+        asset_name: "zenkai-desktop-rust-1.2.2-windows-x64.zip".into(),
+        asset_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.2/zenkai-desktop-rust-1.2.2-windows-x64.zip".into(),
+        sha256: sha_file(&v3_zip),
+        manifest_seq: 2,
+        ..manifest_v2
+    };
+    let rolled =
+        run_staged_archive_update_with_health_check(&v3_zip, &manifest_v3, &target_bin, |_| false)
+            .unwrap();
+    assert!(!rolled);
+    assert_eq!(std::fs::read(&target_bin).unwrap(), b"MZ-v2");
+    assert_eq!(std::fs::read(&dll_path).unwrap(), b"DLL-v2");
+    assert!(
+        !app_dir.join("extra-v3.dll").exists(),
+        "newly added companion must be deleted on rollback"
+    );
+    assert!(app_dir.join("renderer/app-v2.js").is_file());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn archive_security_rejects_traversal_absolute_symlinks_spoofed_magic_and_bad_layouts() {
+    let tmp = std::env::temp_dir().join(format!("zenkai_arch_sec_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let app_dir = tmp.join("app");
+    std::fs::create_dir_all(app_dir.join("renderer")).unwrap();
+    let target_bin = app_dir.join("zenkai-desktop");
+    std::fs::write(&target_bin, b"untouched-exe").unwrap();
+    std::fs::write(
+        app_dir.join("renderer/index.html"),
+        b"<html>untouched</html>",
+    )
+    .unwrap();
+
+    let escape_marker = tmp.join("pwned.txt");
+
+    // 1. Raw tar.gz path traversal (`../pwned.txt`)
+    let trav_tar = tmp.join("trav.tar.gz");
+    build_raw_unsafe_tar_gz(
+        &trav_tar,
+        "../pwned.txt",
+        tar::EntryType::Regular,
+        None,
+        b"owned",
+    );
+    let stage1 = tmp.join("stage1");
+    assert!(
+        extract_and_validate_archive(&trav_tar, &stage1, UpdatePackageFormat::TarGz, "linux")
+            .is_err()
+    );
+    assert!(
+        !escape_marker.exists(),
+        "tar path traversal must never write outside staging"
+    );
+
+    // 2. Raw tar.gz absolute path (`/etc/evil`)
+    let abs_tar = tmp.join("abs.tar.gz");
+    build_raw_unsafe_tar_gz(
+        &abs_tar,
+        "/tmp/zenkai_abs_evil",
+        tar::EntryType::Regular,
+        None,
+        b"owned",
+    );
+    assert!(extract_and_validate_archive(
+        &abs_tar,
+        &tmp.join("stage2"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    // 3. Raw tar.gz symlink escape (`zenkai-desktop-linux-x64/evil` -> `/etc/passwd`)
+    let sym_tar = tmp.join("sym.tar.gz");
+    build_raw_unsafe_tar_gz(
+        &sym_tar,
+        "zenkai-desktop-linux-x64/evil",
+        tar::EntryType::Symlink,
+        Some("/etc/passwd"),
+        b"",
+    );
+    assert!(extract_and_validate_archive(
+        &sym_tar,
+        &tmp.join("stage3"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    // 4. Zip path traversal (`../pwned.txt`), backslash traversal (`a\..\pwned.txt`), and zip symlink
+    let trav_zip = tmp.join("trav.zip");
+    build_zip_entries(&trav_zip, &[("../pwned.txt", Some(b"owned"), 0o644)]);
+    assert!(extract_and_validate_archive(
+        &trav_zip,
+        &tmp.join("stage4"),
+        UpdatePackageFormat::Zip,
+        "windows"
+    )
+    .is_err());
+    assert!(
+        !escape_marker.exists(),
+        "zip path traversal must never write outside staging"
+    );
+
+    let backslash_zip = tmp.join("bs.zip");
+    build_zip_entries(
+        &backslash_zip,
+        &[(r"a\..\pwned.txt", Some(b"owned"), 0o644)],
+    );
+    assert!(extract_and_validate_archive(
+        &backslash_zip,
+        &tmp.join("stage5"),
+        UpdatePackageFormat::Zip,
+        "windows"
+    )
+    .is_err());
+
+    let sym_zip = tmp.join("sym.zip");
+    build_zip_entries(
+        &sym_zip,
+        &[("zenkai-desktop.exe", Some(b"/etc/passwd"), 0o120777)],
+    );
+    assert!(extract_and_validate_archive(
+        &sym_zip,
+        &tmp.join("stage6"),
+        UpdatePackageFormat::Zip,
+        "windows"
+    )
+    .is_err());
+
+    // 5. Spoofed format / magic mismatch (raw ELF/script handed to tar.gz extractor)
+    let raw_fake = tmp.join("fake.tar.gz");
+    std::fs::write(&raw_fake, b"#!/bin/sh\necho raw\n").unwrap();
+    assert!(extract_and_validate_archive(
+        &raw_fake,
+        &tmp.join("stage7"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    // 6. Unexpected archive layouts: missing renderer/, wrong executable name, stray top-level script
+    let no_renderer_tar = tmp.join("no_renderer.tar.gz");
+    build_tar_gz_entries(
+        &no_renderer_tar,
+        &[
+            ("zenkai-desktop-linux-x64/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/zenkai-desktop",
+                Some(b"exe"),
+                0o755,
+            ),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &no_renderer_tar,
+        &tmp.join("stage8"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    let wrong_exe_tar = tmp.join("wrong_exe.tar.gz");
+    build_tar_gz_entries(
+        &wrong_exe_tar,
+        &[
+            ("zenkai-desktop-linux-x64/", None, 0o755),
+            ("zenkai-desktop-linux-x64/other-binary", Some(b"exe"), 0o755),
+            ("zenkai-desktop-linux-x64/renderer/", None, 0o755),
+            (
+                "zenkai-desktop-linux-x64/renderer/index.html",
+                Some(b"<html/>"),
+                0o644,
+            ),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &wrong_exe_tar,
+        &tmp.join("stage9"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    let stray_win_zip = tmp.join("stray.zip");
+    build_zip_entries(
+        &stray_win_zip,
+        &[
+            ("zenkai-desktop.exe", Some(b"MZ"), 0o755),
+            ("payload.bat", Some(b"calc"), 0o755),
+            ("renderer/", None, 0o755),
+            ("renderer/index.html", Some(b"<html/>"), 0o644),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &stray_win_zip,
+        &tmp.join("stage10"),
+        UpdatePackageFormat::Zip,
+        "windows"
+    )
+    .is_err());
+
+    // Original installation remains completely untouched
+    assert_eq!(std::fs::read(&target_bin).unwrap(), b"untouched-exe");
+    assert_eq!(
+        std::fs::read(app_dir.join("renderer/index.html")).unwrap(),
+        b"<html>untouched</html>"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn ed25519_signed_manifest_rejects_tamper_downgrade_wrong_platform_replay_and_substitution() {
     let tmp = std::env::temp_dir().join("zenkai_p82_ed25519_updater");
@@ -169,6 +705,7 @@ fn ed25519_signed_manifest_rejects_tamper_downgrade_wrong_platform_replay_and_su
         asset_url:
             "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0/zenkai.tar.gz"
                 .into(),
+        package_format: None,
         sha256: artifact_sha.clone(),
         issued_at_unix: 1_700_000_000,
         expires_at_unix: 1_700_600_000,

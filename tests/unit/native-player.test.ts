@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyFrameDimensions,
   isNativePlayerAvailable,
+  NATIVE_FRAME_REQUEST_H,
+  NATIVE_FRAME_REQUEST_W,
   nativeFrameUrl,
   nativePlayableSource,
+  nativePlayerOverlayStatus,
   trackLabel,
 } from "../../src/renderer/src/lib/nativePlayer";
 
@@ -104,5 +108,90 @@ describe("trackLabel", () => {
     expect(trackLabel({ id: 3, lang: "spa", selected: true }, "sub")).toBe(
       "● spa",
     );
+  });
+});
+
+describe("applyFrameDimensions", () => {
+  it("resizes canvas backing buffer from 720p to 1440p on Zenkai Vision and back without altering request dims", () => {
+    const canvas = {
+      width: NATIVE_FRAME_REQUEST_W,
+      height: NATIVE_FRAME_REQUEST_H,
+    };
+    const sdBytes = 1280 * 720 * 4;
+    expect(applyFrameDimensions(canvas, "1280", "720", sdBytes)).toEqual({
+      width: 1280,
+      height: 720,
+    });
+    expect(canvas).toEqual({ width: 1280, height: 720 });
+
+    // Vision upscales 1280x720 -> 2560x1440: canvas MUST resize so ImageData is not cropped
+    const hdBytes = 2560 * 1440 * 4;
+    expect(applyFrameDimensions(canvas, "2560", "1440", hdBytes)).toEqual({
+      width: 2560,
+      height: 1440,
+    });
+    expect(canvas).toEqual({ width: 2560, height: 1440 });
+
+    // Disabling Vision returns headers to 1280x720: canvas MUST shrink back cleanly
+    expect(applyFrameDimensions(canvas, "1280", "720", sdBytes)).toEqual({
+      width: 1280,
+      height: 720,
+    });
+    expect(canvas).toEqual({ width: 1280, height: 720 });
+  });
+
+  it("rejects mismatched buffer sizes without resizing canvas", () => {
+    const canvas = { width: 1280, height: 720 };
+    expect(applyFrameDimensions(canvas, "2560", "1440", 1280 * 720 * 4)).toBeNull();
+    expect(canvas).toEqual({ width: 1280, height: 720 });
+  });
+});
+
+describe("nativePlayerOverlayStatus", () => {
+  it("shows ended/replay on natural EOF and error only on genuine failure", () => {
+    expect(nativePlayerOverlayStatus(null, null)).toBeNull();
+    expect(
+      nativePlayerOverlayStatus(null, {
+        loaded: false,
+        buffering: true,
+        ended: false,
+      }),
+    ).toBeNull();
+    expect(
+      nativePlayerOverlayStatus(null, {
+        loaded: true,
+        buffering: false,
+        ended: false,
+      }),
+    ).toBeNull();
+    expect(
+      nativePlayerOverlayStatus(null, {
+        loaded: false,
+        buffering: false,
+        ended: true,
+      }),
+    ).toBe("ended");
+    expect(
+      nativePlayerOverlayStatus(null, {
+        loaded: false,
+        buffering: false,
+        ended: false,
+      }),
+    ).toBe("error");
+    expect(
+      nativePlayerOverlayStatus(null, {
+        loaded: false,
+        buffering: false,
+        ended: false,
+        error: "mpv playback error code -1",
+      }),
+    ).toBe("error");
+    expect(
+      nativePlayerOverlayStatus("Load failed", {
+        loaded: false,
+        buffering: false,
+        ended: true,
+      }),
+    ).toBe("error");
   });
 });

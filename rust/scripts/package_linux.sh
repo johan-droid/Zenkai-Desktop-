@@ -13,7 +13,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VERSION="${PKG_VERSION:-1.2.0}"
+PKG_VERSION="${PKG_VERSION:-1.3.0}"
 WORK="$(mktemp -d /tmp/zenkai_pkg_84.XXXXXX)"
 PASS=0; FAIL=0
 # Phase 8.5: pinned to a versioned release (1.9.0, git 81ee1db) with a hard
@@ -48,7 +48,7 @@ Version: ${PKG_VERSION}
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: libc6, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libdbus-1-3, libmpv2
+Depends: libc6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
 Maintainer: Zenkai Desktop <noreply@example.com>
 Description: Zenkai Desktop native Rust client
 EOF
@@ -66,7 +66,10 @@ step ".deb metadata verification"
 dpkg-deb --info "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
 grep -q "Architecture: amd64" "$WORK/debinfo.txt" && ok "architecture amd64" || bad "architecture"
 grep -q "Version: ${PKG_VERSION}" "$WORK/debinfo.txt" && ok "version ${PKG_VERSION}" || bad "version"
-grep -q "libmpv2" "$WORK/debinfo.txt" && ok "runtime dependency libmpv2 declared" || bad "deps"
+grep -q "libmpv2" "$WORK/debinfo.txt" && ok "runtime dependency libmpv2 declared" || bad "deps: libmpv2"
+grep -q "libwebkit2gtk-4.1-0" "$WORK/debinfo.txt" && ok "runtime dependency libwebkit2gtk-4.1-0 declared" || bad "deps: libwebkit2gtk-4.1-0"
+grep -q "libgtk-3-0t64" "$WORK/debinfo.txt" && ok "runtime dependency libgtk-3-0t64 declared" || bad "deps: libgtk-3-0t64"
+grep -q "libsoup-3.0-0" "$WORK/debinfo.txt" && ok "runtime dependency libsoup-3.0-0 declared" || bad "deps: libsoup-3.0-0"
 dpkg-deb --contents "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
 grep -q "usr/bin/zenkai-desktop" "$WORK/debcontents.txt" \
   && ok "payload contains usr/bin/zenkai-desktop" || bad "payload"

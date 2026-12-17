@@ -20,6 +20,7 @@ export interface NativePlayerState {
   loaded: boolean
   paused: boolean
   ended: boolean
+  error?: string | null
   position: number
   duration: number
   buffering: boolean
@@ -27,6 +28,49 @@ export interface NativePlayerState {
   audioTracks: NativePlayerTrack[]
   subtitleTracks: NativePlayerTrack[]
   videoTracks: NativePlayerTrack[]
+}
+
+export const NATIVE_FRAME_REQUEST_W = 1280
+export const NATIVE_FRAME_REQUEST_H = 720
+
+export interface FrameCanvasTarget {
+  width: number
+  height: number
+}
+
+/**
+ * Keeps the backing canvas dimensions in lockstep with the actual decoded or
+ * upscaled RGBA frame headers (`x-zenkai-frame-w` / `x-zenkai-frame-h`) while
+ * validating that the byte buffer matches `width * height * 4`.
+ */
+export function applyFrameDimensions(
+  canvas: FrameCanvasTarget,
+  frameWidthHeader: string | null | undefined,
+  frameHeightHeader: string | null | undefined,
+  byteLength: number,
+): { width: number; height: number } | null {
+  const parsedW = Number(frameWidthHeader)
+  const parsedH = Number(frameHeightHeader)
+  const w = Number.isInteger(parsedW) && parsedW > 0 ? parsedW : canvas.width
+  const h = Number.isInteger(parsedH) && parsedH > 0 ? parsedH : canvas.height
+  if (w <= 0 || h <= 0 || byteLength !== w * h * 4) {
+    return null
+  }
+  if (canvas.width !== w) canvas.width = w
+  if (canvas.height !== h) canvas.height = h
+  return { width: w, height: h }
+}
+
+/** Distinguishes normal EOF (`ended`) from genuine startup/decode failures. */
+export function nativePlayerOverlayStatus(
+  error: string | null,
+  state: Pick<NativePlayerState, 'loaded' | 'buffering' | 'ended' | 'error'> | null,
+): 'error' | 'ended' | null {
+  if (error || state?.error) return 'error'
+  if (!state) return null
+  if (state.ended) return 'ended'
+  if (!state.loaded && !state.buffering) return 'error'
+  return null
 }
 
 export interface NativePlayableSource {

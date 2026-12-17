@@ -107,6 +107,15 @@ jobs:
           pnpm typecheck 2>&1 | tee ci-logs/stage1/typecheck.log
           pnpm lint 2>&1 | tee ci-logs/stage1/lint.log
           pnpm test 2>&1 | tee ci-logs/stage1/vitest.log
+          pnpm build
+
+      - name: Upload renderer bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: renderer-dist-${{ github.run_id }}
+          path: out/renderer/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Stage 1 failure diagnostics
         if: failure()
@@ -131,6 +140,12 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
       - uses: taiki-e/install-action@cargo-audit
+
+      - name: Download renderer bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: renderer-dist-${{ github.run_id }}
+          path: out/renderer
 
       - name: Restore Rust cache (bypassable)
         if: ${{ inputs.bypass_cache != true }}
@@ -394,14 +409,44 @@ jobs:
           cargo build --manifest-path rust/Cargo.toml --release --target x86_64-pc-windows-msvc -p zenkai-ui 2>&1 | Tee-Object -FilePath ci-logs/windows/cargo-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = "./rust/target/x86_64-pc-windows-msvc/release/zenkai-ui.exe"
-          & $bin --version | Tee-Object -FilePath ci-logs/windows/probe.log
-          & $bin --probe 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append
+          $bundledDll = "$env:RUNNER_TEMP\libmpv-bin\libmpv-2.dll"
+          if (-not (Test-Path $bundledDll)) { throw "Missing provisioned libmpv-2.dll at $bundledDll" }
           Copy-Item $bin dist/zenkai-desktop-win-x64/zenkai-desktop.exe
+          Copy-Item $bundledDll dist/zenkai-desktop-win-x64/libmpv-2.dll
           Copy-Item -Recurse -Force out/renderer dist/zenkai-desktop-win-x64/renderer
           $zip = "dist/zenkai-desktop-$env:PKG_VERSION-windows-x64-ci.zip"
           Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath $zip -Force
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
           "$hash  zenkai-desktop-$env:PKG_VERSION-windows-x64-ci.zip" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
+
+          # Verify fresh portable extraction with CI-provisioned libmpv / Chocolatey directories removed from PATH.
+          $smokeMp4 = "$env:RUNNER_TEMP\smoke.mp4"
+          & ffmpeg -y -f lavfi -i testsrc=size=320x180:rate=24:duration=2 -f lavfi -i anullsrc=r=48000:cl=stereo:d=2 -c:v libx264 -pix_fmt yuv420p -c:a aac $smokeMp4
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed generating smoke clip" }
+
+          $verifyDir = "$env:RUNNER_TEMP\win-portable-verify"
+          if (Test-Path $verifyDir) { Remove-Item -Recurse -Force $verifyDir }
+          Expand-Archive -Path $zip -DestinationPath $verifyDir -Force
+          if (-not (Test-Path "$verifyDir\libmpv-2.dll")) { throw "Bundled libmpv-2.dll missing after fresh ZIP extraction" }
+          if (-not (Test-Path "$verifyDir\renderer\index.html")) { throw "Bundled renderer/index.html missing after fresh ZIP extraction" }
+
+          $origPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+            & "$verifyDir\zenkai-desktop.exe" --version | Tee-Object -FilePath ci-logs/windows/probe.log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & "$verifyDir\zenkai-desktop.exe" --self-check --data-dir "$env:RUNNER_TEMP\win-verify-data" 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $probeOut = & "$verifyDir\zenkai-desktop.exe" --probe 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append | Out-String
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($probeOut -notmatch 'libmpv_available=true') {
+              throw "Extracted portable build failed to load bundled libmpv-2.dll with CI PATH removed"
+            }
+            & "$verifyDir\zenkai-desktop.exe" --playback-smoke $smokeMp4 2>&1 | Tee-Object -FilePath ci-logs/windows/probe.log -Append
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            $env:PATH = $origPath
+          }
 
       - name: Upload Windows logs & CI artifact
         if: always()

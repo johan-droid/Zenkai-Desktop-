@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  applyFrameDimensions,
+  NATIVE_FRAME_REQUEST_H,
+  NATIVE_FRAME_REQUEST_W,
   nativeFrameUrl,
+  nativePlayerOverlayStatus,
   trackLabel,
   type NativePlayableSource,
   type NativePlayerState,
@@ -19,8 +23,8 @@ import {
  * (HTML5/hls.js) stays paused for the duration of native playback.
  */
 
-const CANVAS_W = 1280
-const CANVAS_H = 720
+const CANVAS_W = NATIVE_FRAME_REQUEST_W
+const CANVAS_H = NATIVE_FRAME_REQUEST_H
 
 const SPEEDS = [0.5, 1, 1.25, 1.5, 2]
 
@@ -114,15 +118,25 @@ export default function NativePlayerView({
     const draw = async () => {
       while (alive) {
         try {
-          const res = await fetch(nativeFrameUrl(canvas.width, canvas.height))
+          const res = await fetch(nativeFrameUrl(CANVAS_W, CANVAS_H))
           if (!alive) return
           if (res.ok) {
-            const w = Number(res.headers.get('x-zenkai-frame-w')) || canvas.width
-            const h = Number(res.headers.get('x-zenkai-frame-h')) || canvas.height
+            const frameWidthHeader = res.headers.get('x-zenkai-frame-w')
+            const frameHeightHeader = res.headers.get('x-zenkai-frame-h')
             const buf = await res.arrayBuffer()
             if (!alive) return
-            if (w > 0 && h > 0 && buf.byteLength === w * h * 4) {
-              ctx.putImageData(new ImageData(new Uint8ClampedArray(buf), w, h), 0, 0)
+            const dims = applyFrameDimensions(
+              canvas,
+              frameWidthHeader,
+              frameHeightHeader,
+              buf.byteLength,
+            )
+            if (dims) {
+              ctx.putImageData(
+                new ImageData(new Uint8ClampedArray(buf), dims.width, dims.height),
+                0,
+                0,
+              )
             }
             await new Promise((r) => requestAnimationFrame(r))
           } else {
@@ -227,8 +241,21 @@ export default function NativePlayerView({
     }
   }
 
+  async function replay() {
+    if (!p) return
+    endedFiredRef.current = false
+    setError(null)
+    try {
+      await p.load(source.url, source.referer, { startPosition: 0 })
+      await p.play()
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e))
+    }
+  }
+
   const pos = state?.position ?? 0
   const dur = state?.duration ?? 0
+  const overlayStatus = nativePlayerOverlayStatus(error, state)
 
   return (
     <div className="fixed inset-0 z-[100] flex flex-col bg-black/95 backdrop-blur-sm" data-native-player-overlay>
@@ -253,12 +280,31 @@ export default function NativePlayerView({
           width={CANVAS_W}
           height={CANVAS_H}
           data-native-player
-          className="max-h-full max-w-full rounded-xl bg-black"
+          className="max-h-full max-w-full rounded-xl bg-black object-contain"
           aria-label={title ? `${title} native video` : 'Native video'}
         />
-        {(error || (state && !state.loaded && !state.buffering)) && (
-          <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 rounded-xl bg-red-950/90 p-4 text-center text-sm text-red-100">
-            {error || 'Playback did not start. The stream URL may be unsupported by the native player.'}
+        {overlayStatus === 'error' && (
+          <div
+            data-native-player-error
+            className="absolute inset-x-8 top-1/2 -translate-y-1/2 rounded-xl bg-red-950/90 p-4 text-center text-sm text-red-100"
+          >
+            {error || state?.error || 'Playback did not start. The stream URL may be unsupported by the native player.'}
+          </div>
+        )}
+        {overlayStatus === 'ended' && (
+          <div
+            data-native-player-ended
+            className="absolute inset-x-8 top-1/2 mx-auto flex max-w-sm -translate-y-1/2 flex-col items-center gap-3 rounded-xl bg-black/85 p-5 text-center text-sm text-white ring-1 ring-white/15"
+          >
+            <span>Playback finished</span>
+            <button
+              type="button"
+              onClick={() => void replay()}
+              data-native-player-replay
+              className="rounded-lg bg-white/15 px-4 py-1.5 text-sm font-medium text-white hover:bg-white/25"
+            >
+              Replay
+            </button>
           </div>
         )}
         {state?.buffering && (

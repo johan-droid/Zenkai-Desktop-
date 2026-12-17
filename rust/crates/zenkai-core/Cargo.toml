@@ -11,6 +11,7 @@ test-local-fixtures = []
 anyhow.workspace = true
 base64.workspace = true
 ed25519-dalek = "3.0"
+flate2.workspace = true
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
 reqwest.workspace = true
 rusqlite.workspace = true
@@ -18,11 +19,13 @@ snap = "1.1"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tar.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
+zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "4.4"

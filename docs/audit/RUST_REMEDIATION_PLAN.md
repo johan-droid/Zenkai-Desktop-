@@ -46,9 +46,26 @@ Severity scale: **Critical** (release blocker, security/corruption) · **High** 
 
 ---
 
+## Implemented in this qualification phase (verified)
+
+### R-6 · High · zenkai-media — `mpv_create()` returns NULL under any GTK-launched session (native player dead on standard Linux desktops)
+- **Found by:** the F-2 interactive Xvfb verification (NATIVE-JOURNEY) — clicking Play showed "mpv_create returned null" in the player error banner despite CI and all engine tests passing.
+- **Root cause:** GTK (`gtk_init`) calls `setlocale(LC_ALL, "")`, switching `LC_NUMERIC` to the user locale (e.g. `en_US.UTF-8`). libmpv refuses to create a client in a non-"C" numeric locale: `mpv_create()` returns NULL ("Non-C locale detected"). Every GUI session on a standard locale therefore failed, while CI (no GTK locale init in engine tests) stayed green.
+- **Reproduction (standalone, no app needed):** `python3 -c "import gi,ctypes; gi.require_version('Gtk','3.0'); from gi.repository import Gtk; Gtk.init([]); lib=ctypes.CDLL('libmpv.so.2'); lib.mpv_create.restype=ctypes.c_void_p; print(hex(lib.mpv_create() or 0))"` → `0x0`. With `locale.setlocale(locale.LC_NUMERIC, "C")` before the call → valid handle, `mpv_initialize` rc=0.
+- **Corrective change:** `rust/crates/zenkai-media/src/mpv.rs` `MpvEngine::open` — declare `extern "C" setlocale` and call `setlocale(LC_NUMERIC, "C")` before loading the library (glibc/POSIX LC_NUMERIC=1; Windows=4). Rust formatting is locale-independent, so the process-wide effect is safe. No new dependencies.
+- **Verification:** standalone repro now returns a valid handle; full interactive playback verified after rebuild (NATIVE-JOURNEY PASS: motion, seek, tracks, mute, Vision toggle, corrupt-file handling); `cargo clippy -p zenkai-media --all-targets -- -D warnings` clean; `cargo test -p zenkai-media` 14/14.
+- **Completion criteria (met).** Note: a pure unit test cannot reproduce this without initializing GTK in-process; the interactive verification is the regression evidence (manual repro one-liner above).
+
+### R-7 · P2 (UX, open) — natural end-of-file shows a spurious error banner
+- **Evidence:** interactive run, reproduced 2×: when a local file reaches normal EOF, mpv goes idle (`file_loaded=false`, no keep-open) and `NativePlayerView` renders the red "Playback did not start. The stream URL may be unsupported by the native player." banner with 0:00/0:00 instead of an ended/replay state.
+- **Minimum fix:** distinguish `ended` from `never-loaded` in `NativePlayerView.tsx` (state already carries `ended`): render a "Playback finished / Replay" affordance when `state.ended` is set, and keep the error banner only for genuine load failures. Verification: interactive EOF on a short file shows the ended state; a corrupt file still shows the error.
+- **Sequencing:** before release if player UX parity is claimed; not a data-loss/security issue.
+
+---
+
 ## Open items (prioritized)
 
-### O-1 · High (product) — native player unreachable from shipped UI — **RESOLVED (bridge + UI wired; interactive capture pending)**
+### O-1 · High (product) — native player unreachable from shipped UI — **RESOLVED (bridge + UI wired; interactive capture captured — see R-6/NATIVE-JOURNEY)**
 - **Location:** `rust/crates/zenkai-ui/src/bridge.rs` (`player:*` methods, lines ~1441–1636) vs. `src/renderer/src/pages/{WatchPage,MovieWatchPage,DownloadsPage}.tsx` and built bundle `out/renderer/assets/*`.
 - **Root cause:** the React renderer was ported from the Electron app unchanged; the Electron app plays via sandboxed `<iframe>` embeds and `window.zenkai.app.openFile`. The Rust-side `zenkai.player.*` bridge (libmpv + GPU enhancement + subtitle/track APIs) has no call sites in any page or built asset (verified by exhaustive grep of `src/renderer/src` and `out/renderer/assets`).
 - **Exact corrective change (when scheduled):** add a `useNativePlayer()` decision helper in the renderer (`src/renderer/src/lib/nativePlayer.ts`) that prefers `window.zenkai?.player.load` when `zenkai.player.state().loaded !== undefined` and the stream URL is a direct HTTPS/file URL; fall back to iframe embeds otherwise. Wire WatchPage/MovieWatchPage "Play with native player" affordance and DownloadsPage in-app playback through `player.load` + `player.renderFrame` canvas pipeline.
@@ -61,7 +78,7 @@ Severity scale: **Critical** (release blocker, security/corruption) · **High** 
   - `src/renderer/src/env.d.ts` — typed optional `window.zenkai.player` namespace; `src/renderer/src/lib/nativePlayer.ts` — capability probe, proxy-wrapper unwrapping, frame-URL builder, track labels; `src/renderer/src/components/NativePlayerView.tsx` — canvas overlay player (fetch→ImageData draw loop, play/pause/seek/mute/speed, audio+subtitle track selects, external subtitles, fail-safe Zenkai Vision toggle, Escape/Space keys).
   - Wired: WatchPage ("Play with native player (libmpv)" under the CinePlayer frame, preserving progress/autoNext callbacks), MovieWatchPage (same), DownloadsPage ("Play" now opens in-app native playback when the bridge is present, OS-launcher fallback otherwise).
   - Gates: Rust fmt/clippy `-D warnings` PASS, workspace **91/91** (incl. 1 new test), renderer typecheck/lint PASS, vitest **332/332** (12 new), `pnpm qa:registry` 59/59 components, renderer bundle built and verified to contain the affordances + frame endpoint, release build + `--self-check` + `--probe` PASS.
-  - **Remaining:** interactive click-through of the full journey in a real Xvfb webview session (recorded evidence) not yet captured; parity rows set to `IMPLEMENTED_UNVERIFIED` accordingly.
+  - **Remaining:** ~~interactive click-through of the full journey in a real Xvfb webview session~~ **DONE** (see RUST_TEST_MATRIX NATIVE-JOURNEY: full click-through captured 2026-12-17 with screenshots; parity rows #8/#9 upgraded to IMPLEMENTED_AND_VERIFIED). Found and fixed R-6 in the process.
 
 ### O-2 · Medium — endurance qualification profiles
 - **Profiles missing:** idle 30 min; 720p/1080p/4K/4K+enhancement 30 min each; repeated switching 30 min; continuous 2 h; extended 6 h.

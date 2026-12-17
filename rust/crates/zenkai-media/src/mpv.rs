@@ -97,6 +97,25 @@ unsafe impl Send for MpvEngine {}
 
 impl MpvEngine {
     pub fn open(hw_decode: bool) -> Result<Self> {
+        // libmpv refuses to create a client in a non-"C" LC_NUMERIC locale:
+        // mpv_create() returns NULL ("Non-C locale detected"). GUI toolkits
+        // (GTK via gtk_init) call setlocale(LC_ALL, "") during app startup and
+        // switch LC_NUMERIC to the user locale (e.g. en_US.UTF-8), which breaks
+        // every subsequent MpvEngine::open in the process. Restore LC_NUMERIC
+        // to "C" before creating the client. Rust's own formatting is
+        // locale-independent, so this is safe for the rest of the process.
+        unsafe {
+            extern "C" {
+                fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+            }
+            // glibc/POSIX LC_NUMERIC is 1; Windows defines it as 4.
+            #[cfg(target_os = "windows")]
+            const LC_NUMERIC_CAT: c_int = 4;
+            #[cfg(not(target_os = "windows"))]
+            const LC_NUMERIC_CAT: c_int = 1;
+            setlocale(LC_NUMERIC_CAT, c"C".as_ptr());
+        }
+
         let candidates: &[&str] = if cfg!(target_os = "windows") {
             &["mpv-2.dll", "libmpv-2.dll"]
         } else if cfg!(target_os = "macos") {

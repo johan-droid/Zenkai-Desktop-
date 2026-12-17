@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.7] - 2026-12-17
+
+### Release
+- **Beta OTA Validation Release:** Subsequent beta pre-release following `v1.2.0-beta.6` to validate live in-app Beta channel discovery, SHA-256/SHA-512 verification, atomic AppImage/NSIS installation, and restart onto `1.2.0-beta.7`.
+
 ## [1.2.0-beta.6] - 2026-12-14
 
 ### Fixed & Verified

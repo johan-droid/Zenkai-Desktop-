@@ -625,6 +625,14 @@ fn live_libmpv_preference_restoration_only_when_compatible_track_exists() {
 
 #[test]
 fn live_libmpv_stremio_stream_referer_subtitles_and_variant_switch() {
+    if !libmpv_available() {
+        // Harness contract (see module header): degrade to a no-op when
+        // libmpv is not installed on the host. Regression: this test was
+        // the only one in the file missing this gate, so it panicked with
+        // `libmpv shared library not found` on hosts without libmpv
+        // (observed on the Windows CI runner).
+        return;
+    }
     let dir = fixture_dir("stremio_e2e");
     let mp4_path = dir.join("v1.mp4");
     let v2_path = dir.join("v2.mp4");

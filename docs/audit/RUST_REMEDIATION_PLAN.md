@@ -34,6 +34,15 @@ Severity scale: **Critical** (release blocker, security/corruption) · **High** 
 - `rust/crates/zenkai-media/examples/endurance.rs` — playback endurance harness with RSS/decoder/drop statistics.
 - Both are `examples/` targets (never compiled into release artifacts) so the measurements remain independently reproducible.
 
+### R-5 · Medium (CI) · Windows native acceptance — ungated live-libmpv tests + silent-fail libmpv provisioning
+- **Evidence:** GitHub Actions run `50015476357` (against `main` @ `78df718`): `live_libmpv_stremio_stream_referer_subtitles_and_variant_switch` panicked at `dynamic_track_regression.rs:652` with `libmpv shared library not found on system`; install-step log shows `Warning: could not fetch mpv-dev libmpv-2.dll:` swallowed. The runner had no `libmpv-2.dll`, so the 6 gated tests in that file no-op'd (passed) while the single ungated test failed; `cargo test --workspace` (no `--no-fail-fast`) then aborted before ever reaching `zenkai-ui`'s — also ungated — `stremio_remote_e2e.rs`.
+- **Root cause:** (a) two live-libmpv tests violated their file's documented harness contract ("degrade to a no-op when libmpv is not installed"); (b) the CI provisioning step silently continued on any fetch failure and never verified the DLL was loadable.
+- **Corrective change:**
+  - `rust/crates/zenkai-media/tests/dynamic_track_regression.rs` and `rust/crates/zenkai-ui/tests/stremio_remote_e2e.rs` — added the `libmpv_available()` gate (no-op on hosts with libmpv; re-verified live PASS on Linux after the change: 7/7 and 2/2).
+  - `.github/workflows/rust-ci.yml` — Windows install step now retries the shinchiro `mpv-dev` fetch 3×, falls back to scanning the 30 most recent releases, and **fails the job loudly** if `libmpv-2.dll` cannot be provisioned; a dedicated `LoadLibrary` verification step (own step, so `GITHUB_PATH` is in effect) confirms the DLL is loadable via the Windows loader search order before tests run — live libmpv tests can no longer be silently skipped on Windows.
+  - Windows and macOS `cargo test --workspace` now run with `--no-fail-fast` so one failing binary cannot hide later suites.
+- **Completion criteria (met locally):** fmt/clippy `-D warnings` on touched crates clean; fixed suites pass live on Linux; workflow YAML parses. Windows-runner confirmation requires the next CI run on the pushed branch (BLOCKED locally by absence of a Windows host).
+
 ---
 
 ## Open items (prioritized)

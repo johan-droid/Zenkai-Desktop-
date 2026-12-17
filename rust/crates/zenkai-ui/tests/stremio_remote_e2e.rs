@@ -3,6 +3,7 @@ use zenkai_api::movies::fetch_opensubtitles;
 use zenkai_api::{
     browse_stremio_catalog, fetch_stremio_manifest, fetch_stremio_meta, fetch_stremio_streams,
 };
+use zenkai_media::libmpv_available;
 use zenkai_media::mpv::MpvEngine;
 use zenkai_media::MediaEngine;
 
@@ -19,6 +20,13 @@ fn wait_until_loaded(mpv: &mut MpvEngine, timeout_secs: u64) -> bool {
 
 #[test]
 fn real_remote_stremio_addon_playback_audio_video_subs_referer_switch_and_errors() {
+    // Live-libmpv harness contract: degrade to a no-op when libmpv is not
+    // installed on the host. Regression: this test was ungated and panicked
+    // with `libmpv shared library not found` on hosts without libmpv
+    // (observed on the Windows CI runner).
+    if !libmpv_available() {
+        return;
+    }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

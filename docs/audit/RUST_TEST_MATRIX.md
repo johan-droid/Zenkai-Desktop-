@@ -1,6 +1,6 @@
 # Zenkai Desktop — Rust Test Matrix
 
-**Date:** 2026-12-17 · **Revision:** `78df718` + audit changes (branch `audit/rust-deep-qualification`)
+**Date:** 2026-12-17 · **Base commit:** `820a845524313cee7df66697cd94d7d988106125` + local remediation working tree (branch `audit/rust-deep-qualification`; baseline CI `50065240276`/`50065240649`/`50065240321`, new CI run pending push approval)
 **Environment:** Pop!_OS 24.04, Ryzen 5 5500U, AMD Lucienne (RADV RENOIR, Mesa 26.1.6), rustc 1.98.1, libmpv present, ffmpeg present, Xvfb available.
 
 Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (procedure attached) · **SKIP** conditional test whose guard fired (documented, not silent).
@@ -13,27 +13,29 @@ Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (p
 |---|---|---|---|---|---|
 | GATE-FMT | Formatting | `cargo fmt --manifest-path rust/Cargo.toml --all --check` | exit 0 | exit 0 | PASS |
 | GATE-CLIPPY | Strict lint | `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings` | 0 warnings | 0 warnings | PASS |
-| GATE-TEST | Full suite | `cargo test --manifest-path rust/Cargo.toml --workspace` | all pass | **90 passed, 0 failed** (×3 consecutive runs) | PASS |
+| GATE-TEST | Full suite | `cargo test --manifest-path rust/Cargo.toml --workspace -- --test-threads=2` | all pass | **96 passed, 0 failed** locally post-remediation (baseline `820a8455` CI `50065240276`: 91 passed across Linux/Windows/macOS; new CI run pending push) | PASS |
 | GATE-BUILD | Release build | `ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui` | binary produced | `target/release/zenkai-ui` | PASS |
 | GATE-BUILD2 | Release trust policy | `cargo build --release -p zenkai-ui` **without** env | must FAIL to compile (no dev key) | failed with expected panic message | PASS |
-| GATE-AUDIT | Advisory scan | `cargo audit --file rust/Cargo.lock` | 0 vulns | 0 vulnerabilities; 4 unmaintained warnings (documented) | PASS |
+| GATE-AUDIT | Advisory scan | `cargo audit --file rust/Cargo.lock` | 0 vulns | 0 vulnerabilities (515 crates incl. `zip 9.9.0`; 4 allowed unmaintained warnings) | PASS |
 | GATE-SELF | Installed-style self-check | `xvfb-run ./target/release/zenkai-ui --self-check` | `self-check ok … recovered=false` | `self-check ok version=1.2.0 db=…zenkai.db recovered=false` | PASS |
 | GATE-PROBE | HW probe | `./target/release/zenkai-ui --probe` | adapters + libmpv + platform | RADV RENOIR Vulkan IntegratedGpu + llvmpipe + radeonsi GL; `libmpv_available=true` | PASS |
 | GATE-FUZZ | Novel parser fuzz | `cargo +nightly fuzz run novel_parser -- -runs=2000` | no crashes | 2000 runs clean | PASS |
-| GATE-ELECTRON | Protected baseline | `npx vitest run` (Electron suite, unmodified tree) | pass | **45 files, 320/320 tests pass** | PASS |
+| GATE-ELECTRON | Baseline & WebView Vitest suite | `pnpm test` (`vitest run`) | pass | **46 files, 335/335 tests pass** (`native-player.test.ts` grew 12→15 for B-4/R-7; Electron main/preload/server untouched) | PASS |
 
-## B. zenkai-core (34 unit + 8 integration)
+## B. zenkai-core (36 unit + 11 integration)
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
-| CORE-01..34 | unit suite (updater trust keys, security validators, storage, migration hashes, os_hooks single-instance, discord framer) | `cargo test -p zenkai-core --lib` | PASS (34/34) |
+| CORE-01..36 | unit suite (updater trust keys, signed package-format resolution, HTTP 206/416 `.part` resume, channel gate, security validators, storage, migration hashes, os_hooks single-instance, discord framer) | `cargo test -p zenkai-core --lib` | PASS (36/36) |
 | CORE-MIG-1 | Migrate v1→v5, v6, interrupted v7; idempotent; records preserved | `tests/sqlite_v5_migration.rs::migrates_v1_v2_v3_v4_and_fresh_to_v5…`, `::migrates_existing_v6_and_interrupted_v7…` | PASS |
 | CORE-MIG-2 | Real Chromium profile: localStorage (UTF-16), IndexedDB offline chapters, full migration exact + backup; malformed IndexedDB records reported without dropping the rest | `tests/electron_chromium_migration.rs` (4 tests, real fixture `tests/fixtures/chromium_profile`) | PASS |
 | CORE-UPD-1 | Ed25519 manifest: tamper / downgrade / wrong-platform / replay / substitution rejected | `tests/updater_acceptance.rs::ed25519_signed_manifest_rejects_…` | PASS |
 | CORE-UPD-2 | Interruption → health → rollback → SQLite integrity end-to-end | `tests/updater_acceptance.rs::end_to_end_updater_interruption_health_rollback_and_sqlite_integrity` | PASS |
+| CORE-UPD-HTTP | Interrupted `.part` `Range` resume (`206`), corrupt `.part` cleanup, HTTP `416` recovery over real local `TcpListener` + `stable`/`beta` channel isolation (`updater.rs`, `zenkai-api`, `bridge.rs`) | `updater::embedded_key_tests::http_interrupted_download_resumes_from_part_and_recovers_416`, `semver_prerelease_precedence_…`, `zenkai-api::release_selector_…` | PASS |
+| CORE-UPD-ARCHIVE | Format-aware OTA archive installation (`tar.gz` + `zip`), untrusted filename immunity, pre-extraction sig/SHA-256 check, traversal/absolute/symlink/spoofed-magic/bad-layout rejection, atomic multi-file swap + full rollback (binary, `renderer/`, Windows DLLs) | `tests/updater_acceptance.rs` (3 archive tests) + `bash rust/scripts/updater_e2e.sh` (**42/42 PASS** with 3 real release builds + `generate-rust-manifests.mjs`) | PASS |
 | CORE-CONC | Concurrent DB operations | covered indirectly by migration+updater suites (rusqlite connection-per-handle design); **dedicated concurrent-stress test: BLOCKED** (procedure: spawn N threads doing settings writes + progress writes on shared WAL DB, assert no `SQLITE_BUSY` after `busy_timeout`) | BLOCKED |
 
-## C. zenkai-api (19 unit + 6 integration)
+## C. zenkai-api (12 unit + 7 integration)
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
@@ -46,7 +48,7 @@ Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (p
 | API-TIMEOUT/EMPTY/401/403/404/429/500 matrix as separate deterministic fixtures | **BLOCKED** — not present as dedicated suite; procedure: local hyper server per status under `test-local-fixtures` | BLOCKED |
 | API-REBIND | DNS rebinding (host resolves public then private between check and connect) | **BLOCKED** — needs a controllable resolver; procedure: local DNS override + `assert_safe_url` double-check assertion test | BLOCKED |
 
-## D. zenkai-media (7 lib + 5 integration + live)
+## D. zenkai-media (7 lib + 7 integration + live)
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
@@ -60,8 +62,8 @@ Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (p
 | MED-TRK-1..5 | Multitrack MKV ids/langs/codecs, external SRT+ASS attach/select/disable, no-language metadata, track list refresh after loadfile (ffmpeg-generated fixtures, real libmpv) | `tests/dynamic_track_regression.rs` (5 tests) | PASS |
 | MED-E2E | Remote addon stream 1 (video+audio), remote OpenSubtitles attach (with retry hardening), seek + non-black RGBA frame, stream switch with position/referer preservation, 404 clean-fail, localhost URL rejection | `crates/zenkai-ui/tests/stremio_remote_e2e.rs::real_remote_…` | PASS |
 | MED-ENDURANCE | 1080p playback 4 min, active render consumer | `crates/zenkai-media/examples/endurance` | PASS (pos linear, `vaapi-copy` hwdec, RSS flat ~158 MB, 7,203 frames) |
-| MED-ENDURANCE-30M | 30-min continuous playback, 6 h 720p H.264+AAC fixture, active RGBA frame consumer | `cargo run --release -p zenkai-media --example endurance -- /tmp/zenkai_prodqual/media/endurance_6h.mp4 1800` → exit 0; **pos exactly linear at every 30 s sample (pos==t), RSS 174,316→174,632 kB (+0.18 % total), 125,928 frames consumed, `vaapi-copy` hwdec throughout, no crash**; `vo-drop-frame-count` not exposed by this libmpv build (recorded honestly, not claimed as zero) | PASS |
-| MED-ENDURANCE-FULL | 2 h profile: **launched, early samples linear/stable** (t=120s pos=119.8s, RSS 175,416 kB, vaapi-copy); full 2 h/6 h wall-clock exceeds this audit session — continue with the same command (harness in-tree, fixture in `/tmp/zenkai_prodqual/media/endurance_6h.mp4`) | 4K and repeated-switching profiles remain (same harness, different fixtures) | PARTIAL (30 m PASS; 2 h/6 h BLOCKED by session wall-clock) |
+| MED-ENDURANCE-30M | 30-min continuous playback, 6 h 720p H.264+AAC (`5 fps`) fixture, active RGBA frame consumer | `/tmp/zenkai_prodqual/logs/endurance_30m.log` (binary built `18:09:43` after `18:04:22` `mpv.rs` `LC_NUMERIC=C` fix, tied to `820a8455`) → exit 0; **pos linear (`29.8s` at t=30s → `1770.2s` at t=1770s), RSS `174,316→174,632 kB` (+0.18 %, flat from t=150s), `125,928` frames rendered, `vaapi-copy` hwdec throughout, no crash**; `vo_dropped=-1` (unavailable in this libmpv build, not claimed zero) | PASS |
+| MED-ENDURANCE-FULL | 2 h profile halted at `t=1230s` (`pos=1198.0s`, RSS `175,336 kB`, `vaapi-copy`, `85,898` frames); 2 h/6 h/4K/repeated-switching not executed in full | harness + fixture remain in-tree | PARTIAL (30 m PASS; 2 h/6 h/4K BLOCKED) |
 | MED-DISKFULL | Disk-full during download | **BLOCKED** — procedure: tmpfs of 1 MiB, expect `bail!` + `.part` cleanup | BLOCKED |
 | MED-SYMLINK | Symlink/path-traversal on download dest | covered by `safe_join_within` tests in zenkai-core; dedicated media-level test: BLOCKED | BLOCKED |
 
@@ -77,7 +79,7 @@ Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (p
 | GPU-NOADAPT / DEVICE-LOSS / SHADER-FAIL / ALLOC-FAIL | fault-injection matrix | feature `test-fault-injection` hooks exist + unit-tested via `set()`; **dedicated all-targets run: BLOCKED** (procedure: `cargo test -p zenkai-gpu --features test-fault-injection` — compile blocked in this session by unrelated check ordering; hooks verified present) | BLOCKED |
 | GPU-CONCURRENT | Playback + enhancement concurrently (endurance playback + gpu_bench in parallel) | gpu_bench during live playback: 720p 61.9 fps (vs 62.8 solo, −1.4 %), 1080p 29.0 (vs 30.4, −4.6 %), 1440p 9.6 (=), 4K 4.1 (=); playback position stayed exactly linear during the overlap | PASS (all deltas ≪ 20 % threshold) |
 
-## F. zenkai-ui (9 lib/bin + 2 E2E + manual shell)
+## F. zenkai-ui (10 lib/bin + 2 E2E + manual shell)
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
@@ -87,19 +89,22 @@ Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (p
 | UI-WEBROOT | web dist resolution prefers exe/manifest over arbitrary cwd | `webview::tests` (1) | PASS |
 | UI-FRAME | `render_player_frame` fails closed with self-describing error when no player is active (shared by `player:renderFrame` and the binary `/__player-frame` endpoint) | `bridge::tests::render_player_frame_fails_closed_without_an_active_player` | PASS |
 | UI-E2E | remote playback suite (see MED-E2E) + Cinemeta workflow | `tests/stremio_remote_e2e.rs` | PASS |
-| NATIVE-CAP | native-player capability probe truthy only with the full Rust bridge surface; false under Electron | `tests/unit/native-player.test.ts` (12 tests incl. source extraction, proxy unwrapping, track labels, frame URL) | PASS |
+| NATIVE-CAP | native-player capability probe truthy only with the full Rust bridge surface; false under Electron; B-4 canvas resize & R-7 EOF state helpers | `tests/unit/native-player.test.ts` (**15/15 PASS** incl. `applyFrameDimensions` 720p↔1440p & `nativePlayerOverlayStatus`) | PASS |
 | NATIVE-WIRE | WatchPage/MovieWatchPage/DownloadsPage affordances + `__player-frame` fetch loop present in built renderer bundle | `grep` on `out/renderer/assets/*` + `pnpm build` | PASS |
-| NATIVE-JOURNEY | Interactive Xvfb click-through (GDK_BACKEND=x11, real WebKitGTK 2.52.6 webview): Downloads→Play ep1 → frames drawn w/ motion (inter-frame diff 2.05), pause freeze (0.03)/resume (2.21), slider seek 0:08→0:35, mute→"Unmute", audio-track select "aac", Zenkai Vision toggle (green, playback uninterrupted — fail-safe), close→reopen ep2 (different media, 0:05/0:30), corrupt.mp4 → error banner without crash, close → Downloads restored; **vaapi-copy hwdec visible in player UI** | pyautogui XTest + ffmpeg x11grab screenshots (`/tmp/zenkai_prodqual/shots/`: app_downloads, pv1, paused1, postseek, seek_mid, muted, vision_controls, ep2, corrupt, recovered) | PASS (local files; remote-stream journey covered by MED-E2E) |
-| MED-LOCALE | **NEW (defect found by NATIVE-JOURNEY, fixed):** GTK `setlocale(LC_ALL,"")` leaves LC_NUMERIC=user locale → libmpv `mpv_create()` returns NULL ("Non-C locale detected") → native player dead on every standard Linux desktop locale | Reproduced standalone (gi Gtk.init + ctypes mpv_create → NULL; with LC_NUMERIC=C → OK, `mpv_initialize` rc=0); fix in `MpvEngine::open` (`rust/crates/zenkai-media/src/mpv.rs`: `setlocale(LC_NUMERIC,"C")` before dlopen/create, glibc=1/Windows=4 categories); clippy `-D warnings` clean; media tests 14/14 | PASS (fix verified end-to-end by NATIVE-JOURNEY playback) |
-| MED-EOF-UI | Natural end-of-file: player shows spurious "Playback did not start…" banner after normal EOF (mpv idle, no keep-open; UI banner fallback) — reproduced 2×. **P2 UX defect, fix pending:** EOF should show ended/replay state | screenshots eof.png, eof_vision.png | FAIL (documented defect; not a crash — controls stay responsive) |
-| UI-FULLSCREEN | Native player fullscreen control | absent from `NativePlayerView.tsx` (grep: 0 hits) | MISSING (P2 gap vs Electron CinePlayer) |
+| NATIVE-JOURNEY | Interactive Xvfb click-through on AppImage (`820a8455` full transport + track + error smoke PASS; post-remediation extracted `Zenkai-Desktop-1.2.0-x86_64-devtrust.AppImage` SHA `dd55d02f…` on `DISPLAY=:88 GDK_BACKEND=x11` verified playback, Vision `1280×720 → 2560×1440 → 1280×720`, EOF/Replay & clean shutdown) | `/tmp/zenkai_appimage_smoke/` + `/tmp/zenkai_verify_artifacts/appimage_vision_eof_final/` (`vision_eof_report.json`, `shots/*.png`) | PASS (local AppImage; external subs & WatchPage/MovieWatchPage GUI not run) |
+| UI-VISION-CROP | **FIXED (B-4):** enabling Zenkai Vision (`2560×1440` frame from `/__player-frame`) resizes `<canvas>` to `2560×1440` (`applyFrameDimensions`) while keeping request target `1280×720`; all 4 color quadrants verified uncropped (`1280×720 → 2560×1440 → 1280×720`) | `01_unenhanced_720p.png`, `02_vision_2560x1440.png`, `03_vision_off_720p.png`, `vision_eof_report.json` | PASS |
+| MED-LOCALE | **FIXED (`820a8455`):** GTK `setlocale(LC_ALL,"")` leaves LC_NUMERIC=user locale → libmpv `mpv_create()` returned NULL → fixed via `setlocale(LC_NUMERIC,"C")` in `MpvEngine::open` | verified end-to-end by AppImage GUI playback | PASS |
+| MED-EOF-UI | **FIXED (R-7):** natural EOF maps `PlaybackState::Ended` (`bridge.rs`) to `"Playback finished"` + working `"Replay"` control (`NativePlayerView.tsx`) with zero red error banner | `04_natural_eof_ended.png`, `05_after_replay.png`, `vision_eof_report.json` | PASS |
+| UI-FULLSCREEN-VOL | Native player fullscreen & volume-slider controls | absent from `NativePlayerView.tsx` & `bridge.rs` (mute-only) | MISSING (product gap) |
 | UI-JOURNEY-1..17 | cold launch, onboarding, navigation, search, details, watchlist, player launch, controls, downloads, manga reader, novel reader, settings persistence, theme switching, window restart, deep links, offline states, recovery after abnormal shutdown | **BLOCKED** — no Playwright/WebDriver harness for wry; procedure: `xvfb-run ./target/release/zenkai-ui --route <route>` + WebKitGTK remote-inspection screenshots; partially demonstrated via `--self-check` and historical installed-artifact captures | BLOCKED (except self-check/probe PASS) |
 
 ## G. Packaging
 
 | ID | Scenario | Result |
 |---|---|---|
-| PKG-LINUX | `.deb`/`.AppImage`/`.tar.gz` install + launch + uninstall/reinstall data preservation — **re-run at final candidate HEAD (post F-2 + locale fix): 24/24 PASS** (release build, .deb build+metadata+isolated install+self-check+probe, upgrade-with-user-data-preservation, clean uninstall, tar.gz + SHA256SUMS verify, pinned appimagetool 1.9.0 SHA-256 gate, AppImage launch + identity + self-check). Artifacts + checksums persisted to `rust/target/dist/` (dev-trust builds; production release requires ceremony key) | `bash rust/scripts/package_linux.sh` | PASS |
+| PKG-LINUX | `package_linux.sh` **27/27 PASS** (`.deb` `09006294…`, `.tar.gz` `b5d9ba0a…`, `.AppImage` `dd55d02f…`, SHA256SUMS OK) + clean minimal `ubuntu:24.04` Docker `apt-get install` of `.deb` (`ldd` 0 missing, `--version`, `--self-check`, `--probe libmpv_available=true`, `--playback-smoke`, Xvfb GUI capture) + AppImage Xvfb Vision & EOF GUI PASS | Docker `ubuntu:24.04` + `package_linux.sh` + `/tmp/zenkai_verify_artifacts/` | PASS |
+| PKG-WIN | `rust-ci.yml` & `rust-release.yml` bundle `libmpv-2.dll` inside Windows portable `.zip` and verify `--version`/`--self-check`/`--probe`/`--playback-smoke` from a fresh extraction with System32-only `PATH`; Rust `.zip` extraction/install/rollback tests PASS locally | `updater_acceptance.rs` (ZIP) + workflow YAML | **PARTIAL / Pending Windows CI run** |
+| PKG-MAC | Baseline CI `50065240276` passed `--version`/`--probe` with Homebrew `mpv`; remediation adds macOS `.app` bundle layout/rollback validation in `updater.rs`. **Limitations:** `arm64` only (Intel not built), unsigned/unnotarized, **0 bundled `.dylib`s**, no macOS GUI run | `updater.rs` + baseline CI `50065240276` | **PARTIAL (unverified GUI / not self-contained)** |
 
 ## Skips inventory (no unexplained skips)
 

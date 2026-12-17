@@ -127,6 +127,7 @@ async fn fetch_and_verify_manifest(
     manifest_url: &str,
     signature_url: &str,
     data_dir: &std::path::Path,
+    channel: &str,
 ) -> anyhow::Result<SignedReleaseManifest> {
     let manifest_bytes = fetch_url_bounded(manifest_url, 256 * 1024).await?;
     let sig_bytes = fetch_url_bounded(signature_url, 8 * 1024).await?;
@@ -138,7 +139,7 @@ async fn fetch_and_verify_manifest(
         .unwrap_or(0);
     std::fs::create_dir_all(data_dir)?;
     let last_seq = crate::read_update_state_seq(data_dir)?;
-    verify_signed_manifest_with_keys(
+    let manifest = verify_signed_manifest_with_keys(
         &manifest_bytes,
         sig_text.trim(),
         &crate::update_trust_keyring(),
@@ -147,7 +148,15 @@ async fn fetch_and_verify_manifest(
         std::env::consts::ARCH,
         now_unix,
         last_seq,
-    )
+    )?;
+    if !zenkai_core::updater::is_version_allowed_for_channel(&manifest.version, channel) {
+        anyhow::bail!(
+            "Update version {} is rejected on '{}' update channel",
+            manifest.version,
+            channel
+        );
+    }
+    Ok(manifest)
 }
 
 pub struct BridgeState {
@@ -309,7 +318,13 @@ impl BridgeState {
             }
         }
         let paused = mpv.get_prop("pause").as_deref() == Some("yes");
-        let ended = mpv.get_prop("eof-reached").as_deref() == Some("yes");
+        let loading = matches!(mpv.state(), zenkai_media::PlaybackState::Loading);
+        let ended = matches!(mpv.state(), zenkai_media::PlaybackState::Ended)
+            || mpv.get_prop("eof-reached").as_deref() == Some("yes");
+        let playback_error = match mpv.state() {
+            zenkai_media::PlaybackState::Error(msg) => Value::String(msg.clone()),
+            _ => Value::Null,
+        };
         let hwdec = mpv.hwdec_current();
         if let Ok(mut p) = self.is_playing.lock() {
             *p = loaded && !paused && !ended;
@@ -318,9 +333,10 @@ impl BridgeState {
             "loaded": loaded,
             "paused": paused,
             "ended": ended,
+            "error": playback_error,
             "position": mpv.time_pos().unwrap_or(0.0),
             "duration": mpv.duration().unwrap_or(0.0),
-            "buffering": mpv.is_buffering(),
+            "buffering": mpv.is_buffering() || loading,
             "hwdec": hwdec,
             "audioTracks": mpv.audio_tracks(),
             "subtitleTracks": mpv.subtitle_tracks(),
@@ -994,7 +1010,7 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                     up.signature_url = Some(s_url.clone());
                     up.last_check_time = Some(now_iso_unix());
                 }
-                match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir).await {
+                match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir, &channel).await {
                     Ok(manifest) => {
                         let mut up = lock_or_err(&state.updater, "updater")?;
                         up.update_available = true;
@@ -1046,7 +1062,14 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                         if let (Some(m_url), Some(s_url)) =
                             (info.manifest_url.clone(), info.signature_url.clone())
                         {
-                            match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir).await {
+                            match fetch_and_verify_manifest(
+                                &m_url,
+                                &s_url,
+                                &state.data_dir,
+                                &channel,
+                            )
+                            .await
+                            {
                                 Ok(manifest) => {
                                     let mut up = lock_or_err(&state.updater, "updater")?;
                                     up.last_check_time = Some(now_iso_unix());
@@ -1145,7 +1168,13 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             }
         }
         "app:startUpdateDownload" => {
-            let (m_url_opt, s_url_opt, existing_manifest) = {
+            let (m_url_opt, s_url_opt, existing_manifest, channel) = {
+                let channel = {
+                    let st = lock_or_err(&state.storage, "storage")?;
+                    st.load_settings()
+                        .map(|s| s.channel)
+                        .unwrap_or_else(|_| "stable".into())
+                };
                 let up = lock_or_err(&state.updater, "updater")?;
                 (
                     p.get("manifestUrl")
@@ -1167,13 +1196,26 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                                 .filter(|s| !s.trim().is_empty())
                         }),
                     up.verified_manifest.clone(),
+                    channel,
                 )
             };
 
             let manifest = if let Some(m) = existing_manifest {
+                if !zenkai_core::updater::is_version_allowed_for_channel(&m.version, &channel) {
+                    let msg = format!(
+                        "Update version {} is rejected on '{}' update channel",
+                        m.version, channel
+                    );
+                    if let Ok(mut up) = state.updater.lock() {
+                        up.download_state = "failed".into();
+                        up.verification_state = "failed".into();
+                        up.last_failure_reason = Some(msg.clone());
+                    }
+                    return Ok(json!({ "success": false, "message": msg }));
+                }
                 m
             } else if let (Some(m_url), Some(s_url)) = (m_url_opt, s_url_opt) {
-                match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir).await {
+                match fetch_and_verify_manifest(&m_url, &s_url, &state.data_dir, &channel).await {
                     Ok(m) => m,
                     Err(e) => {
                         let msg = e.to_string();
@@ -1279,6 +1321,12 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
             if let Err(reason) = can_install_update_now(playing) {
                 anyhow::bail!("{reason}");
             }
+            let channel = {
+                let st = lock_or_err(&state.storage, "storage")?;
+                st.load_settings()
+                    .map(|s| s.channel)
+                    .unwrap_or_else(|_| "stable".into())
+            };
             let (manifest, staged_file) = {
                 let mut up = lock_or_err(&state.updater, "updater")?;
                 let m = up
@@ -1292,6 +1340,17 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
                 up.installation_state = "in_progress".into();
                 (m, s)
             };
+            if !zenkai_core::updater::is_version_allowed_for_channel(&manifest.version, &channel) {
+                let msg = format!(
+                    "Update version {} is rejected on '{}' update channel",
+                    manifest.version, channel
+                );
+                if let Ok(mut up) = state.updater.lock() {
+                    up.installation_state = "failed".into();
+                    up.last_failure_reason = Some(msg.clone());
+                }
+                anyhow::bail!("{msg}");
+            }
 
             let target = p
                 .get("targetPath")

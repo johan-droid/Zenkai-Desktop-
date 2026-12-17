@@ -143,11 +143,27 @@ pub(crate) fn install_verified_update_to_target(
     db_dir: &Path,
     target: &Path,
 ) -> anyhow::Result<SignedUpdateInstallOutcome> {
-    use zenkai_core::updater::{run_staged_update_with_health_check, verify_staged_binary_sha256};
+    use zenkai_core::updater::{
+        resolve_manifest_package_format, run_staged_archive_update_with_health_check,
+        run_staged_update_with_health_check, verify_staged_binary_sha256, UpdatePackageFormat,
+    };
+
+    let format = resolve_manifest_package_format(manifest)?;
     verify_staged_binary_sha256(staged_file, &manifest.sha256)?;
 
     let health_db = db_dir.to_path_buf();
     let health_check = move |active: &Path| -> bool {
+        if matches!(
+            format,
+            UpdatePackageFormat::TarGz | UpdatePackageFormat::Zip
+        ) {
+            let Some(dir) = active.parent() else {
+                return false;
+            };
+            if !dir.join("renderer").join("index.html").is_file() {
+                return false;
+            }
+        }
         std::process::Command::new(active)
             .arg("--self-check")
             .arg("--data-dir")
@@ -156,8 +172,22 @@ pub(crate) fn install_verified_update_to_target(
             .map(|s| s.success())
             .unwrap_or(false)
     };
-    let healthy =
-        run_staged_update_with_health_check(staged_file, target, &manifest.version, health_check)?;
+    let healthy = match format {
+        UpdatePackageFormat::TarGz | UpdatePackageFormat::Zip => {
+            run_staged_archive_update_with_health_check(
+                staged_file,
+                manifest,
+                target,
+                health_check,
+            )?
+        }
+        UpdatePackageFormat::RawBinary => run_staged_update_with_health_check(
+            staged_file,
+            target,
+            &manifest.version,
+            health_check,
+        )?,
+    };
     if !healthy {
         return Ok(SignedUpdateInstallOutcome::RolledBack {
             version: manifest.version.clone(),
@@ -303,6 +333,54 @@ fn main() -> anyhow::Result<()> {
         println!(
             "self-check ok version={APP_VERSION} db={} recovered={recovered}",
             db.display()
+        );
+        return Ok(());
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--playback-smoke") {
+        let media_path = args
+            .get(pos + 1)
+            .ok_or_else(|| anyhow::anyhow!("--playback-smoke requires a media file path"))?;
+        let mut mpv = MpvEngine::open(false)?;
+        mpv.set_prop("ao", "null")?;
+        mpv.load(media_path)?;
+        let load_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !mpv.is_file_loaded() && std::time::Instant::now() < load_deadline {
+            mpv.poll_events(0.05);
+            if let zenkai_media::PlaybackState::Error(msg) = mpv.state() {
+                anyhow::bail!("native playback smoke error: {msg}");
+            }
+        }
+        anyhow::ensure!(
+            mpv.is_file_loaded(),
+            "native playback smoke timed out waiting for file load"
+        );
+        let mut rendered = Vec::new();
+        let mut non_black = false;
+        let render_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < render_deadline {
+            mpv.poll_events(0.025);
+            if let Ok(rgba) = mpv.render_rgba_frame(320, 180) {
+                if rgba.len() == 320 * 180 * 4
+                    && rgba
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0)
+                {
+                    rendered = rgba;
+                    non_black = true;
+                    break;
+                }
+            }
+        }
+        anyhow::ensure!(
+            non_black,
+            "native playback smoke did not produce a non-black decoded frame"
+        );
+        println!(
+            "playback-smoke ok width=320 height=180 bytes={} hwdec={:?}",
+            rendered.len(),
+            mpv.hwdec_current()
         );
         return Ok(());
     }

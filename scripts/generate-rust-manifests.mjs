@@ -3,7 +3,7 @@
  * Generates platform SignedReleaseManifest JSON files for bundled Rust release archives.
  *
  * Output schema matches `zenkai_core::updater::SignedReleaseManifest` exactly:
- *   { version, target_os, target_arch, asset_name, asset_url, sha256, issued_at_unix, expires_at_unix, manifest_seq }
+ *   { version, target_os, target_arch, asset_name, asset_url, package_format, sha256, issued_at_unix, expires_at_unix, manifest_seq }
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -48,16 +48,19 @@ const targets = [
   {
     target_os: "linux",
     target_arch: "x86_64",
+    package_format: "tar.gz",
     match: (f) => f.includes("linux") && f.endsWith(".tar.gz"),
   },
   {
     target_os: "windows",
     target_arch: "x86_64",
+    package_format: "zip",
     match: (f) => f.includes("windows") && f.endsWith(".zip"),
   },
   {
     target_os: "macos",
     target_arch: "aarch64",
+    package_format: "tar.gz",
     match: (f) => f.includes("macos") && f.endsWith(".tar.gz"),
   },
 ];
@@ -75,6 +78,7 @@ for (const target of targets) {
     target_arch: target.target_arch,
     asset_name: assetName,
     asset_url: `https://github.com/${repo}/releases/download/${tag}/${assetName}`,
+    package_format: target.package_format,
     sha256,
     issued_at_unix: nowUnix,
     expires_at_unix: expiresUnix,

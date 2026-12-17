@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **Coming Soon Movie Filter & Watch Order (`WatchPage`, `MoviesHomePage`):** Unreleased/Coming Soon movie filtering with URL-synced state and deduplicated pagination, plus Recommended, Release, and Chronological watch-order modes and partial Spoiler-Free episode masking (`spoilerFree`).
+- **Offline Download Metadata Persistence:** Persists `title`, `format`, `thumbnail`, `mediaType`, `season`, `episode`, `overview`, `provider`, and `mediaId` across restarts in Electron (`downloads.json`) and Rust SQLite (`kv_settings`).
+- **Cover Image & Native Rust Desktop Foundation:** Added cover image model support and completed Rust desktop shell bridge parity (`downloads:list` `path`, settings parity, TMDB credentials, Discord RPC, and signed-updater readiness).
+
+### Fixed & Hardened
+- **Electron & Rust OTA Updater:** Full SemVer 2.0 prerelease/stable precedence, strict channel isolation, paginated GitHub discovery with explicit error banners (never masking errors as up-to-date or leaving missing-asset popups looping), HTTP `Range` `.part` download resumption, fail-closed SHA-256 / SHA-512 verification, and atomic Linux AppImage swap with `.old` rollback.
+
 ## [1.2.0-beta.7] - 2026-12-17
 
 ### Release

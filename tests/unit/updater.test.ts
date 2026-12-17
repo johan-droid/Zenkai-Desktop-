@@ -618,4 +618,46 @@ describe("auto-updater decisions (T14)", () => {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it("broadcasts error status when startUpdateDownload has no compatible downloadable asset", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const os = await import("node:os");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "zenkai-upd-empty-"));
+    const sent: unknown[] = [];
+    h.BrowserWindow.getAllWindows.mockReturnValue([
+      { isDestroyed: () => false, webContents: { send: (_ch: string, payload: unknown) => sent.push(payload) } },
+    ] as any);
+    try {
+      h.app.getPath.mockImplementation(() => dataDir);
+      h.app.getVersion.mockReturnValue("1.1.1");
+      h.fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => [
+          {
+            tag_name: "v1.2.0",
+            prerelease: false,
+            draft: false,
+            body: "Empty manual release",
+            published_at: "2026-12-17T08:16:45Z",
+            html_url: "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0",
+            assets: [],
+          },
+        ],
+      });
+      const mod = await freshSetup();
+      const chk = await mod.checkForUpdatesClient();
+      expect(chk.updateAvailable).toBe(true);
+      const dlRes = await mod.startUpdateDownload();
+      expect(dlRes.success).toBe(false);
+      expect(dlRes.message).toMatch(/no compatible downloadable installer/i);
+      expect(sent.some((s: any) => s?.status === "error" && String(s?.error).includes("1.2.0"))).toBe(true);
+      expect(mod.getUpdateDiagnostics().downloadState).toBe("failed");
+    } finally {
+      h.BrowserWindow.getAllWindows.mockReturnValue([]);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

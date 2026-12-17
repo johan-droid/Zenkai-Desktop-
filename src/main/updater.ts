@@ -1009,7 +1009,18 @@ export async function startUpdateDownload(): Promise<{ success: boolean; message
       }
     }
 
-    return { success: false, message: "No compatible downloadable update asset found." };
+    const msg = latestUpdateResult?.updateAvailable
+      ? `Release v${latestUpdateResult.version} has no compatible downloadable installer for ${process.platform} (${process.arch}).`
+      : "No compatible downloadable update asset found.";
+    currentDiagnostics.downloadState = "failed";
+    currentDiagnostics.lastFailureReason = msg;
+    persistDiagnostics();
+    broadcastToWindows("updater:status", {
+      status: "error",
+      version: latestUpdateResult?.version,
+      error: msg,
+    });
+    return { success: false, message: msg };
   } finally {
     isDownloading = false;
   }

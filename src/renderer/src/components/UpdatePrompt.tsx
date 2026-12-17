@@ -11,6 +11,7 @@ import {
 import type { IpcEvents } from '../../../shared/ipc-contract'
 
 const RELEASES_URL = 'https://github.com/johan-droid/Zenkai-Desktop-/releases/latest'
+let hasCheckedOnStartup = false
 
 export function UpdatePrompt() {
   const [status, setStatus] = useState<IpcEvents['updater:status']>({ status: 'idle' })
@@ -35,26 +36,43 @@ export function UpdatePrompt() {
     //    and 'available' cannot clobber an in-progress download state.
     const unbind = window.zenkai.app.onStatus((s) => {
       setStatus((prev) => {
-        if (s.status === 'available' && prev.status === 'downloading') return prev
+        if (
+          s.status === 'available' &&
+          (prev.status === 'downloading' ||
+            prev.status === 'downloaded' ||
+            (prev.status === 'error' && prev.version && s.version === prev.version))
+        ) {
+          return prev
+        }
         return s
       })
     })
 
-    // 2. Proactively check GitHub releases on launch (mirrors the main-process check).
+    // 2. Proactively check GitHub releases once per session on launch (mirrors main-process check).
     //    Suppressed in E2E runs so controlled status fixtures are deterministic.
-    if (!window.zenkai.app.flags?.disableStartupUpdateCheck) {
+    if (!hasCheckedOnStartup && !window.zenkai.app.flags?.disableStartupUpdateCheck) {
+      hasCheckedOnStartup = true
       void window.zenkai.app
         .checkUpdate()
         .then((res) => {
           if (res?.updateAvailable && res.version) {
-            setStatus((prev) => ({
-              ...prev,
-              status: 'available',
-              version: res.version,
-              notes: res.notes,
-              releaseDate: res.releaseDate,
-              releaseUrl: res.releaseUrl,
-            }))
+            setStatus((prev) => {
+              if (
+                prev.status === 'downloading' ||
+                prev.status === 'downloaded' ||
+                (prev.status === 'error' && prev.version === res.version)
+              ) {
+                return prev
+              }
+              return {
+                ...prev,
+                status: 'available',
+                version: res.version,
+                notes: res.notes,
+                releaseDate: res.releaseDate,
+                releaseUrl: res.releaseUrl,
+              }
+            })
           }
         })
         .catch(() => {})
@@ -114,9 +132,26 @@ export function UpdatePrompt() {
     // from stacking renderer-side requests while the first is still in flight.
     setDownloadRequested(true)
     try {
-      await window.zenkai.app.startUpdateDownload()
+      const res = await window.zenkai.app.startUpdateDownload()
+      if (res && res.success === false) {
+        const cur = statusRef.current
+        if (cur.status !== 'downloading' && cur.status !== 'downloaded') {
+          setStatus({
+            status: 'error',
+            version: cur.version,
+            error: res.message || 'Failed to download update.',
+          })
+        }
+      }
     } catch {
-      // failure surfaces via updater:status
+      const cur = statusRef.current
+      if (cur.status !== 'downloading' && cur.status !== 'downloaded') {
+        setStatus({
+          status: 'error',
+          version: cur.version,
+          error: 'Failed to start update download.',
+        })
+      }
     } finally {
       setDownloadRequested(false)
     }

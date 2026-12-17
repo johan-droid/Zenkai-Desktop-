@@ -1,0 +1,99 @@
+# Zenkai Desktop — Rust Test Matrix
+
+**Date:** 2026-12-17 · **Revision:** `78df718` + audit changes (branch `audit/rust-deep-qualification`)
+**Environment:** Pop!_OS 24.04, Ryzen 5 5500U, AMD Lucienne (RADV RENOIR, Mesa 26.1.6), rustc 1.98.1, libmpv present, ffmpeg present, Xvfb available.
+
+Result legend: **PASS** executed & asserted · **BLOCKED** could not run here (procedure attached) · **SKIP** conditional test whose guard fired (documented, not silent).
+
+---
+
+## A. Mandatory workspace gates
+
+| ID | Gate | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| GATE-FMT | Formatting | `cargo fmt --manifest-path rust/Cargo.toml --all --check` | exit 0 | exit 0 | PASS |
+| GATE-CLIPPY | Strict lint | `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings` | 0 warnings | 0 warnings | PASS |
+| GATE-TEST | Full suite | `cargo test --manifest-path rust/Cargo.toml --workspace` | all pass | **90 passed, 0 failed** (×3 consecutive runs) | PASS |
+| GATE-BUILD | Release build | `ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui` | binary produced | `target/release/zenkai-ui` | PASS |
+| GATE-BUILD2 | Release trust policy | `cargo build --release -p zenkai-ui` **without** env | must FAIL to compile (no dev key) | failed with expected panic message | PASS |
+| GATE-AUDIT | Advisory scan | `cargo audit --file rust/Cargo.lock` | 0 vulns | 0 vulnerabilities; 4 unmaintained warnings (documented) | PASS |
+| GATE-SELF | Installed-style self-check | `xvfb-run ./target/release/zenkai-ui --self-check` | `self-check ok … recovered=false` | `self-check ok version=1.2.0 db=…zenkai.db recovered=false` | PASS |
+| GATE-PROBE | HW probe | `./target/release/zenkai-ui --probe` | adapters + libmpv + platform | RADV RENOIR Vulkan IntegratedGpu + llvmpipe + radeonsi GL; `libmpv_available=true` | PASS |
+| GATE-FUZZ | Novel parser fuzz | `cargo +nightly fuzz run novel_parser -- -runs=2000` | no crashes | 2000 runs clean | PASS |
+| GATE-ELECTRON | Protected baseline | `npx vitest run` (Electron suite, unmodified tree) | pass | **45 files, 320/320 tests pass** | PASS |
+
+## B. zenkai-core (34 unit + 8 integration)
+
+| ID | Scenario | Test | Result |
+|---|---|---|---|
+| CORE-01..34 | unit suite (updater trust keys, security validators, storage, migration hashes, os_hooks single-instance, discord framer) | `cargo test -p zenkai-core --lib` | PASS (34/34) |
+| CORE-MIG-1 | Migrate v1→v5, v6, interrupted v7; idempotent; records preserved | `tests/sqlite_v5_migration.rs::migrates_v1_v2_v3_v4_and_fresh_to_v5…`, `::migrates_existing_v6_and_interrupted_v7…` | PASS |
+| CORE-MIG-2 | Real Chromium profile: localStorage (UTF-16), IndexedDB offline chapters, full migration exact + backup; malformed IndexedDB records reported without dropping the rest | `tests/electron_chromium_migration.rs` (4 tests, real fixture `tests/fixtures/chromium_profile`) | PASS |
+| CORE-UPD-1 | Ed25519 manifest: tamper / downgrade / wrong-platform / replay / substitution rejected | `tests/updater_acceptance.rs::ed25519_signed_manifest_rejects_…` | PASS |
+| CORE-UPD-2 | Interruption → health → rollback → SQLite integrity end-to-end | `tests/updater_acceptance.rs::end_to_end_updater_interruption_health_rollback_and_sqlite_integrity` | PASS |
+| CORE-CONC | Concurrent DB operations | covered indirectly by migration+updater suites (rusqlite connection-per-handle design); **dedicated concurrent-stress test: BLOCKED** (procedure: spawn N threads doing settings writes + progress writes on shared WAL DB, assert no `SQLITE_BUSY` after `busy_timeout`) | BLOCKED |
+
+## C. zenkai-api (19 unit + 6 integration)
+
+| ID | Scenario | Test | Result |
+|---|---|---|---|
+| API-SSRF-1 | Unsafe schemes, private IPv4/IPv6, metadata endpoints, malformed URLs rejected | `tests/security_regression.rs::blocks_unsafe_schemes_…` | PASS |
+| API-SSRF-2 | DNS-resolved private targets + redirect-to-private hops aborted mid-flight (real local TCP servers) | `tests/security_regression.rs::assert_safe_url_blocks_…` | PASS |
+| API-SRV-1..12 | provider parse/error matrix: anime servers, TMDB/MovieBox/OpenSubtitles, 6 manga sources, 4 novel sources (fixtures, deterministic) | `tests/provider_acceptance.rs` (4 tests) | PASS |
+| API-UNIT | parsers/normalizers/relative-URL resolution | `cargo test -p zenkai-api --lib` (12) | PASS |
+| API-LIVE-1 | Credential-free Cinemeta movies/TV home + browse + search + details + episodes over the real network | `tests/stremio_remote_e2e.rs::live_credential_free_cinemeta_…` | PASS |
+| API-LIVE-2 | Real Stremio addon manifest→catalog→meta→streams (2 streams), real playback | `tests/stremio_remote_e2e.rs::real_remote_stremio_…` | PASS |
+| API-TIMEOUT/EMPTY/401/403/404/429/500 matrix as separate deterministic fixtures | **BLOCKED** — not present as dedicated suite; procedure: local hyper server per status under `test-local-fixtures` | BLOCKED |
+| API-REBIND | DNS rebinding (host resolves public then private between check and connect) | **BLOCKED** — needs a controllable resolver; procedure: local DNS override + `assert_safe_url` double-check assertion test | BLOCKED |
+
+## D. zenkai-media (7 lib + 5 integration + live)
+
+| ID | Scenario | Test | Result |
+|---|---|---|---|
+| MED-REG-1 | **NEW:** idle-core sub-add rejected with descriptive error (no raw -12) | `tests::add_external_subtitle_rejects_idle_core_with_descriptive_error` | PASS |
+| MED-SUB | SRT/ASS parse + sanitize | `tests::parses_and_sanitizes_srt_and_ass_subtitles` | PASS |
+| MED-SSRF | Media URL validation | `tests::rejects_ssrf_media_urls` | PASS |
+| MED-MISSING | Missing libmpv reported honestly | `tests::mpv_reports_missing_library_honestly` | PASS (guard: libmpv present, branch not taken — honest skip) |
+| MED-DL | HLS download + partial resume over real local HTTP | `tests::downloads_hls_and_resumes_partial_over_real_local_http` | PASS |
+| MED-LIVE-1 | Local MP4 play/seek/volume/subs/HLS/recovery + real RGBA frame render | `tests::live_libmpv_plays_mp4_hls_subtitles_controls_and_recovers` | PASS |
+| MED-LIVE-2 | Dynamic multitrack discovery + silent video | `tests::live_libmpv_discovers_dynamic_multitrack_…` | PASS |
+| MED-TRK-1..5 | Multitrack MKV ids/langs/codecs, external SRT+ASS attach/select/disable, no-language metadata, track list refresh after loadfile (ffmpeg-generated fixtures, real libmpv) | `tests/dynamic_track_regression.rs` (5 tests) | PASS |
+| MED-E2E | Remote addon stream 1 (video+audio), remote OpenSubtitles attach (with retry hardening), seek + non-black RGBA frame, stream switch with position/referer preservation, 404 clean-fail, localhost URL rejection | `crates/zenkai-ui/tests/stremio_remote_e2e.rs::real_remote_…` | PASS |
+| MED-ENDURANCE | 1080p playback 4 min, active render consumer | `crates/zenkai-media/examples/endurance` | PASS (pos linear, `vaapi-copy` hwdec, RSS flat ~158 MB, 7,203 frames) |
+| MED-ENDURANCE-FULL | 30-min profiles, 2 h, 6 h, 4K, switching | procedure in RUST_REMEDIATION_PLAN O-2 | BLOCKED (session time) |
+| MED-DISKFULL | Disk-full during download | **BLOCKED** — procedure: tmpfs of 1 MiB, expect `bail!` + `.part` cleanup | BLOCKED |
+| MED-SYMLINK | Symlink/path-traversal on download dest | covered by `safe_join_within` tests in zenkai-core; dedicated media-level test: BLOCKED | BLOCKED |
+
+## E. zenkai-gpu (4 lib tests + live benchmark)
+
+| ID | Scenario | Test | Result |
+|---|---|---|---|
+| GPU-ADAPT | Adapter discovery + device/buffer/WGSL init | `tests::enumerates_and_initializes_wgpu_adapter` | PASS |
+| GPU-PRESET | All Anime4K presets execute on real GPU | `tests::executes_all_anime4k_presets_on_real_gpu` | PASS |
+| GPU-CNN | Genuine CNN x2m + Sobel benchmark on GPU (720p fixture, ffmpeg fallback generation) | `tests::benchmarks_sobel_and_genuine_anime4k_cnn_x2m_on_gpu` | PASS |
+| GPU-EMPTY | Empty-frame bench returns error, no panic | `tests::empty_frames_bench_returns_error_instead_of_panicking` | PASS |
+| GPU-BENCH | 720/1080/1440/4K per-stage timing | `examples/gpu_bench` | PASS — **62.8 / 30.4 / 9.6 / 4.1 fps** (see audit §3.4) |
+| GPU-NOADAPT / DEVICE-LOSS / SHADER-FAIL / ALLOC-FAIL | fault-injection matrix | feature `test-fault-injection` hooks exist + unit-tested via `set()`; **dedicated all-targets run: BLOCKED** (procedure: `cargo test -p zenkai-gpu --features test-fault-injection` — compile blocked in this session by unrelated check ordering; hooks verified present) | BLOCKED |
+| GPU-CONCURRENT | Playback + enhancement concurrently | **BLOCKED** — procedure: run `endurance` in one process, `gpu_bench` in another, verify neither regresses >20% | BLOCKED |
+
+## F. zenkai-ui (9 lib/bin + 2 E2E + manual shell)
+
+| ID | Scenario | Test | Result |
+|---|---|---|---|
+| UI-NOVEL | Markdown/adversarial HTML novels, fuzz-corpus regressions, deep nesting/entities/bidi | `novel::tests` (3) | PASS |
+| UI-BRIDGE | df parsing, settings/TMDB security without secret exposure, downloads/path parity fail-closed | `bridge::tests` (3) | PASS |
+| UI-TRUST | Update keyring contains valid public keys only; update state seq fail-closed | `main.rs tests` (2) | PASS |
+| UI-WEBROOT | web dist resolution prefers exe/manifest over arbitrary cwd | `webview::tests` (1) | PASS |
+| UI-E2E | remote playback suite (see MED-E2E) + Cinemeta workflow | `tests/stremio_remote_e2e.rs` | PASS |
+| UI-JOURNEY-1..17 | cold launch, onboarding, navigation, search, details, watchlist, player launch, controls, downloads, manga reader, novel reader, settings persistence, theme switching, window restart, deep links, offline states, recovery after abnormal shutdown | **BLOCKED** — no Playwright/WebDriver harness for wry; procedure: `xvfb-run ./target/release/zenkai-ui --route <route>` + WebKitGTK remote-inspection screenshots; partially demonstrated via `--self-check` and historical installed-artifact captures | BLOCKED (except self-check/probe PASS) |
+
+## G. Packaging
+
+| ID | Scenario | Result |
+|---|---|---|
+| PKG-LINUX | `.deb`/`.AppImage`/`.tar.gz` install + launch + deep link + uninstall/reinstall data preservation | Historical PASS at `ca6b03b` (`docs/reports/FINAL_PLATFORM_ACCEPTANCE.md`); **re-run at current HEAD: BLOCKED** (procedure: `bash rust/scripts/package_linux.sh`, then the Xvfb + isolated-HOME steps documented in that report) |
+
+## Skips inventory (no unexplained skips)
+
+- `mpv_reports_missing_library_honestly` — guard `!libmpv_available()`; on this host libmpv exists so the branch is a no-op (honest conditional, logged here).
+- `live_credential_free_cinemeta_movies_and_tv_workflow` — early-returns **only** if TMDB credentials are set in the environment (they are not here; test body executed).

@@ -477,8 +477,21 @@ impl MpvEngine {
         self.set_prop("speed", &format!("{:.2}", speed.clamp(0.25, 4.0)))
     }
 
+    /// Attaches an external subtitle track (local path or validated remote URL).
+    ///
+    /// mpv rejects `sub-add` with `MPV_ERROR_COMMAND` (-12) while no file is
+    /// active: the command targets the current playback core, which does not
+    /// exist in the idle state. Previously this surfaced as a raw `-12` API
+    /// error (observed on the live Stremio E2E path when a remote stream had
+    /// not yet reached `file-loaded`); the failure mode is now an explicit,
+    /// self-describing error and the caller can retry after load completes.
     pub fn add_external_subtitle(&mut self, url_or_path: &str) -> Result<()> {
         validate_media_url(url_or_path)?;
+        if !self.file_loaded {
+            return Err(anyhow::anyhow!(
+                "cannot add external subtitle: no media file is loaded (mpv sub-add requires an active playback core); load media first, then retry"
+            ));
+        }
         self.cmd(&["sub-add", url_or_path, "select"])
     }
 

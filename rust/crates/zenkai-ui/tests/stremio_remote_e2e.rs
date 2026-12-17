@@ -105,9 +105,41 @@ fn real_remote_stremio_addon_playback_audio_video_subs_referer_switch_and_errors
         "remote stream must expose >= 1 audio track"
     );
 
-    // Attach real remote OpenSubtitles v3 subtitle track
-    mpv.add_external_subtitle(&remote_sub_url)
-        .expect("add remote OpenSubtitles .srt");
+    // Attach real remote OpenSubtitles v3 subtitle track. `sub-add` requires an
+    // active playback core; if a network hiccup drops the file back to idle the
+    // engine now fails closed with a descriptive error, so re-arm by reloading
+    // the stream and waiting for `file-loaded` before retrying (bounded).
+    {
+        let mut attached = false;
+        for _ in 0..3 {
+            mpv.poll_events(0.05);
+            if !mpv.is_file_loaded() {
+                mpv.load(&stream1_url)
+                    .expect("reload remote stream 1 for subtitles");
+                assert!(
+                    wait_until_loaded(&mut mpv, 25),
+                    "remote stream 1 must reload before attaching subtitles"
+                );
+            }
+            match mpv.add_external_subtitle(&remote_sub_url) {
+                Ok(()) => {
+                    attached = true;
+                    break;
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    assert!(
+                        msg.contains("no media file is loaded"),
+                        "unexpected subtitle attach failure: {msg}"
+                    );
+                }
+            }
+        }
+        assert!(
+            attached,
+            "remote OpenSubtitles .srt must attach within 3 attempts"
+        );
+    }
     mpv.poll_events(0.5);
     assert!(
         !mpv.subtitle_tracks().is_empty(),

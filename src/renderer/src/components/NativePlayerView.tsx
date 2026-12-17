@@ -1,0 +1,396 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  nativeFrameUrl,
+  trackLabel,
+  type NativePlayableSource,
+  type NativePlayerState,
+} from '../lib/nativePlayer'
+
+/**
+ * Native libmpv playback overlay (Rust desktop app only).
+ *
+ * Audio is played by mpv itself; video frames are fetched as raw RGBA from
+ * the binary zenkai-app://localhost/__player-frame endpoint and drawn to a
+ * canvas. When the user enables Zenkai Vision, the bridge applies the Anime4K
+ * GPU upscale before readback (fail-safe: on GPU failure frames fall back to
+ * the normal render and playback continues).
+ *
+ * This component owns its own transport controls; the underlying CinePlayer
+ * (HTML5/hls.js) stays paused for the duration of native playback.
+ */
+
+const CANVAS_W = 1280
+const CANVAS_H = 720
+
+const SPEEDS = [0.5, 1, 1.25, 1.5, 2]
+
+export interface NativePlayerViewProps {
+  source: NativePlayableSource
+  title?: string
+  subtitle?: string
+  startPosition?: number
+  directSubtitles?: { id: string; label: string; url: string }[]
+  onProgress?: (pos: number, dur: number) => void
+  onEnded?: () => void
+  onClose: () => void
+}
+
+function fmtTime(s: number): string {
+  if (!Number.isFinite(s) || s < 0) return '0:00'
+  const m = Math.floor(s / 60)
+  const sec = Math.floor(s % 60)
+  return `${m}:${String(sec).padStart(2, '0')}`
+}
+
+export default function NativePlayerView({
+  source,
+  title,
+  subtitle,
+  startPosition,
+  directSubtitles,
+  onProgress,
+  onEnded,
+  onClose,
+}: NativePlayerViewProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const endedFiredRef = useRef(false)
+  const lastReportRef = useRef(0)
+  const [state, setState] = useState<NativePlayerState | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [upscale, setUpscale] = useState(false)
+  const [upscaleWarn, setUpscaleWarn] = useState<string | null>(null)
+  const [muted, setMuted] = useState(false)
+  const [speed, setSpeed] = useState(1)
+
+  // Lifecycle: load, subscribe to state, pause any underlying HTML5 playback,
+  // and tear the native engine down on close.
+  useEffect(() => {
+    const p = window.zenkai?.player
+    if (!p) {
+      setError('Native player bridge is unavailable in this build.')
+      return
+    }
+    let cancelled = false
+    // Avoid double audio: the HTML5 player underneath must stay silent.
+    document.querySelectorAll('video').forEach((v) => {
+      try {
+        v.pause()
+      } catch {
+        /* ignore */
+      }
+    })
+    void (async () => {
+      try {
+        await p.load(source.url, source.referer, { startPosition })
+        if (cancelled) return
+        await p.play()
+      } catch (e) {
+        if (!cancelled) setError(String((e as Error)?.message ?? e))
+      }
+    })()
+    const unsub = p.onState((s) => {
+      setState(s)
+      if (s.ended && !endedFiredRef.current) {
+        endedFiredRef.current = true
+        onEnded?.()
+      }
+    })
+    return () => {
+      cancelled = true
+      unsub?.()
+      void p.close()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Frame loop: fetch raw RGBA and paint it. The bridge returns 503 while no
+  // player is loaded (startup / seeks / buffering gaps) — back off and retry.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    let alive = true
+    const draw = async () => {
+      while (alive) {
+        try {
+          const res = await fetch(nativeFrameUrl(canvas.width, canvas.height))
+          if (!alive) return
+          if (res.ok) {
+            const w = Number(res.headers.get('x-zenkai-frame-w')) || canvas.width
+            const h = Number(res.headers.get('x-zenkai-frame-h')) || canvas.height
+            const buf = await res.arrayBuffer()
+            if (!alive) return
+            if (w > 0 && h > 0 && buf.byteLength === w * h * 4) {
+              ctx.putImageData(new ImageData(new Uint8ClampedArray(buf), w, h), 0, 0)
+            }
+            await new Promise((r) => requestAnimationFrame(r))
+          } else {
+            await new Promise((r) => setTimeout(r, 150))
+          }
+        } catch {
+          await new Promise((r) => setTimeout(r, 200))
+        }
+      }
+    }
+    void draw()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // Progress reporting (throttled to 1s steps, mirrors CinePlayer cadence).
+  useEffect(() => {
+    if (!state || !onProgress) return
+    if (Math.abs(state.position - lastReportRef.current) >= 1) {
+      lastReportRef.current = state.position
+      onProgress(state.position, state.duration)
+    }
+  }, [state, onProgress])
+
+  // Escape closes; space toggles playback.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+      } else if (e.key === ' ' || e.key === 'k') {
+        e.preventDefault()
+        void togglePlay()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state])
+
+  const p = window.zenkai?.player
+
+  async function togglePlay() {
+    if (!p || !state) return
+    try {
+      if (state.paused) await p.play()
+      else await p.pause()
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e))
+    }
+  }
+
+  async function toggleMute() {
+    if (!p) return
+    const next = !muted
+    setMuted(next)
+    try {
+      await p.setMuted(next)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function changeSpeed(next: number) {
+    if (!p) return
+    setSpeed(next)
+    try {
+      await p.setSpeed(next)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function toggleUpscale() {
+    if (!p) return
+    const next = !upscale
+    try {
+      const res = await p.setUpscale(next)
+      setUpscale(res.aiUpscale)
+      setUpscaleWarn(res.aiUpscale && !res.gpuInitialized ? 'GPU unavailable — enhancement off' : null)
+    } catch (e) {
+      setUpscaleWarn(String((e as Error)?.message ?? e))
+    }
+  }
+
+  async function selectTrack(kind: 'audio' | 'sub', pref: string) {
+    if (!p) return
+    try {
+      await p.selectTrack(kind, pref)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function attachExternalSubtitle(url: string) {
+    if (!p) return
+    try {
+      await p.addSubtitle(url)
+    } catch (e) {
+      setUpscaleWarn(String((e as Error)?.message ?? e))
+    }
+  }
+
+  const pos = state?.position ?? 0
+  const dur = state?.duration ?? 0
+
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col bg-black/95 backdrop-blur-sm" data-native-player-overlay>
+      <div className="flex items-center justify-between gap-4 px-4 py-3 text-white">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold">{title || 'Native player'}</div>
+          {subtitle && <div className="truncate text-xs text-white/60">{subtitle}</div>}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20"
+          aria-label="Close native player"
+        >
+          Close
+        </button>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-4">
+        <canvas
+          ref={canvasRef}
+          width={CANVAS_W}
+          height={CANVAS_H}
+          data-native-player
+          className="max-h-full max-w-full rounded-xl bg-black"
+          aria-label={title ? `${title} native video` : 'Native video'}
+        />
+        {(error || (state && !state.loaded && !state.buffering)) && (
+          <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 rounded-xl bg-red-950/90 p-4 text-center text-sm text-red-100">
+            {error || 'Playback did not start. The stream URL may be unsupported by the native player.'}
+          </div>
+        )}
+        {state?.buffering && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs text-white/80">
+            Buffering…
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-white">
+        <button
+          type="button"
+          onClick={() => void togglePlay()}
+          data-native-player-toggle
+          className="rounded-lg bg-white/10 px-4 py-1.5 text-sm hover:bg-white/20"
+          aria-label={state?.paused ? 'Play' : 'Pause'}
+        >
+          {state?.paused ? 'Play' : 'Pause'}
+        </button>
+        <span className="min-w-[90px] text-xs tabular-nums text-white/70">
+          {fmtTime(pos)} / {fmtTime(dur)}
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(dur, 0.1)}
+          step={0.5}
+          value={Math.min(pos, dur || 0.1)}
+          onChange={(e) => void p?.seek(Number(e.target.value))}
+          data-native-player-seek
+          className="h-1 min-w-[160px] flex-1 accent-white"
+          aria-label="Seek"
+        />
+        <button
+          type="button"
+          onClick={() => void toggleMute()}
+          className="rounded-lg bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20"
+          aria-label={muted ? 'Unmute' : 'Mute'}
+        >
+          {muted ? 'Unmute' : 'Mute'}
+        </button>
+        <select
+          value={speed}
+          onChange={(e) => void changeSpeed(Number(e.target.value))}
+          className="rounded-lg bg-white/10 px-2 py-1.5 text-sm"
+          aria-label="Playback speed"
+        >
+          {SPEEDS.map((s) => (
+            <option key={s} value={s} className="text-black">
+              {s}×
+            </option>
+          ))}
+        </select>
+        {state && state.audioTracks.length > 0 && (
+          <select
+            value={String(state.audioTracks.find((t) => t.selected)?.id ?? '')}
+            onChange={(e) => {
+              const t = state.audioTracks.find((x) => String(x.id) === e.target.value)
+              if (t) void selectTrack('audio', t.lang || `#${t.id}`)
+            }}
+            className="max-w-[180px] rounded-lg bg-white/10 px-2 py-1.5 text-sm"
+            aria-label="Audio track"
+          >
+            {state.audioTracks.map((t) => (
+              <option key={t.id} value={String(t.id)} className="text-black">
+                {trackLabel(t, 'audio')}
+              </option>
+            ))}
+          </select>
+        )}
+        {(state?.subtitleTracks?.length ?? 0) > 0 && (
+          <select
+            value={String(state?.subtitleTracks.find((t) => t.selected)?.id ?? 'off')}
+            onChange={(e) => {
+              if (e.target.value === 'off') void selectTrack('sub', 'Off')
+              else {
+                const t = state?.subtitleTracks.find((x) => String(x.id) === e.target.value)
+                if (t) void selectTrack('sub', t.lang || `#${t.id}`)
+              }
+            }}
+            className="max-w-[180px] rounded-lg bg-white/10 px-2 py-1.5 text-sm"
+            aria-label="Subtitle track"
+          >
+            <option value="off" className="text-black">
+              Subtitles off
+            </option>
+            {state?.subtitleTracks.map((t) => (
+              <option key={t.id} value={String(t.id)} className="text-black">
+                {trackLabel(t, 'sub')}
+              </option>
+            ))}
+          </select>
+        )}
+        {directSubtitles && directSubtitles.length > 0 && (
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              const s = directSubtitles.find((x) => x.id === e.target.value)
+              if (s) void attachExternalSubtitle(s.url)
+            }}
+            className="max-w-[200px] rounded-lg bg-white/10 px-2 py-1.5 text-sm"
+            aria-label="External subtitles"
+          >
+            <option value="" className="text-black">
+              Load subtitles…
+            </option>
+            {directSubtitles.map((s) => (
+              <option key={s.id} value={s.id} className="text-black">
+                {s.label}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          onClick={() => void toggleUpscale()}
+          data-native-player-upscale
+          className={`rounded-lg px-3 py-1.5 text-sm ${
+            upscale ? 'bg-emerald-500/80 hover:bg-emerald-500' : 'bg-white/10 hover:bg-white/20'
+          }`}
+          aria-pressed={upscale}
+          aria-label="Toggle Zenkai Vision enhancement"
+        >
+          Zenkai Vision
+        </button>
+        {upscaleWarn && <span className="text-xs text-amber-300">{upscaleWarn}</span>}
+        {state?.hwdec && (
+          <span className="ml-auto text-xs text-white/40" title="Active hardware decoder">
+            {state.hwdec}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}

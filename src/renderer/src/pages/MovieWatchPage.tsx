@@ -28,6 +28,8 @@ import {
 } from '../services/movies'
 import { useShieldVerified, useShield, getToken, isDesktopApp } from '../lib/shield'
 import CinePlayer from '../components/CinePlayer'
+import NativePlayerView from '../components/NativePlayerView'
+import { isNativePlayerAvailable, nativePlayableSource } from '../lib/nativePlayer'
 import { PartyChatPanel } from '../components/PartyChatPanel'
 import { WatchTogetherModal } from '../components/WatchTogetherModal'
 import { LiveReactionsOverlay } from '../components/LiveReactionsOverlay'
@@ -85,6 +87,7 @@ export default function MovieWatchPage() {
 
   const [selectedDub, setSelectedDub] = useState<string | null>(params.get('dub')?.replace(/^-/, '') || null)
   const [selectedQuality, setSelectedQuality] = useState<string | null>(null)
+  const [nativePlayback, setNativePlayback] = useState<{ source: NonNullable<ReturnType<typeof nativePlayableSource>>; title: string } | null>(null)
   const [playerAudio, setPlayerAudio] = useState<{ tracks: { i: number; label: string; lang: string }[]; active: number }>({
     tracks: [],
     active: 0,
@@ -484,6 +487,30 @@ export default function MovieWatchPage() {
                         ? eps.data?.find((e) => e.n === episode)?.runtime || details.data?.runtime
                         : details.data?.runtime) || null
                 }
+              />
+            )}
+            {isNativePlayerAvailable() && !nativePlayback && (() => {
+              const src = nativePlayableSource(activeStreamUrl) || nativePlayableSource(fallbackStreamUrl)
+              return src ? (
+                <div className="flex justify-center pb-2">
+                  <button
+                    type="button"
+                    data-testid="movie-native-player"
+                    onClick={() => setNativePlayback({ source: src, title: rawTitle })}
+                    className="rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
+                  >
+                    Play with native player (libmpv)
+                  </button>
+                </div>
+              ) : null
+            })()}
+            {nativePlayback && (
+              <NativePlayerView
+                source={nativePlayback.source}
+                title={nativePlayback.title}
+                directSubtitles={(mbStream.data?.subtitles || []).map((s: { id?: string; label: string; url: string }, idx: number) => ({ id: s.id || `sub-${idx}`, label: s.label, url: s.url }))}
+                onProgress={(pos, dur) => { if (dur > 0 && pos / dur >= 0.8) awardWatch() }}
+                onClose={() => setNativePlayback(null)}
               />
             )}
             {(details.loading || mbStream.loading) && !mbStream.data && !mbStream.error && (

@@ -247,6 +247,19 @@
     "status": "AUTOMATED PASS"
   },
   {
+    "id": "COMP-NATIVE-PLAYBACK",
+    "name": "Native libmpv Player Overlay",
+    "role": "dialog",
+    "location": "src/renderer/src/components/NativePlayerView.tsx",
+    "selector": "canvas[data-native-player], [data-native-player-overlay]",
+    "interaction": "Open via 'Play with native player (libmpv)' (WatchPage/MovieWatchPage) or downloads 'Play' (DownloadsPage); transport controls drive window.zenkai.player.*",
+    "expectedStateChange": "Loads stream through player:load, draws RGBA frames from zenkai-app://localhost/__player-frame to canvas, exposes play/pause/seek/mute/speed/track selects and Zenkai Vision toggle; close tears the engine down via player:close",
+    "testFile": "tests/unit/native-player.test.ts",
+    "testCase": "native player capability probe / nativePlayableSource / trackLabel",
+    "gate": "GATE-MEDIA",
+    "status": "AUTOMATED PASS"
+  },
+  {
     "id": "COMP-PLAYER-TIMELINE",
     "name": "Seek Slider",
     "role": "slider",
@@ -526,7 +539,7 @@
     "location": "src/renderer/src/pages/DownloadsPage.tsx",
     "selector": "button:has-text('Play')",
     "interaction": "Click",
-    "expectedStateChange": "Launches local video player using offline file:// protocol",
+    "expectedStateChange": "Opens in-app native libmpv playback when the Rust bridge exposes window.zenkai.player; otherwise launches the local video player using offline file:// protocol",
     "testFile": "tests/unit/downloads-page-and-rpc.test.ts",
     "testCase": "downloads page interactions and state updates",
     "gate": "GATE-DOWNLOAD",

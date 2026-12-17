@@ -14,6 +14,8 @@ import {
 import type { DownloadItem } from '../../../shared/ipc-contract'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
+import { isNativePlayerAvailable, nativePlayableSource } from '../lib/nativePlayer'
+import NativePlayerView from '../components/NativePlayerView'
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B'
@@ -28,6 +30,7 @@ export default function DownloadsPage() {
   const [downloadDir, setDownloadDir] = useState<string>('')
   const [freeBytes, setFreeBytes] = useState<number>(0)
   const [filter, setFilter] = useState<'all' | 'active' | 'done'>('all')
+  const [nativePlayback, setNativePlayback] = useState<{ source: ReturnType<typeof nativePlayableSource>; title: string } | null>(null)
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({})
 
   const fetchList = useCallback(async () => {
@@ -89,8 +92,18 @@ export default function DownloadsPage() {
     })
   }
 
-  const handlePlayFile = (filePath?: string) => {
-    if (!filePath || !window.zenkai?.app.openFile) return
+  const handlePlayFile = (filePath?: string, fileName?: string) => {
+    if (!filePath) return
+    // Prefer in-app native libmpv playback (Rust desktop app); fall back to
+    // handing the file to the OS player.
+    if (isNativePlayerAvailable()) {
+      const src = nativePlayableSource(filePath)
+      if (src) {
+        setNativePlayback({ source: src, title: fileName || filePath })
+        return
+      }
+    }
+    if (!window.zenkai?.app.openFile) return
     window.zenkai.app.openFile(filePath).catch(() => {
       toast('Failed to open video file', 'error')
     })
@@ -424,7 +437,8 @@ export default function DownloadsPage() {
                     <>
                       <button
                         type="button"
-                        onClick={() => handlePlayFile(item.path)}
+                        onClick={() => handlePlayFile(item.path, item.name || undefined)}
+                        data-testid="downloads-play-in-app"
                         className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-bold text-accent-fg shadow-lg shadow-accent/25 transition hover:brightness-110 active:scale-95"
                       >
                         <Play className="size-3.5 fill-current" />
@@ -454,6 +468,13 @@ export default function DownloadsPage() {
             )
           })}
         </div>
+      )}
+      {nativePlayback?.source && (
+        <NativePlayerView
+          source={nativePlayback.source}
+          title={nativePlayback.title}
+          onClose={() => setNativePlayback(null)}
+        />
       )}
     </main>
   )

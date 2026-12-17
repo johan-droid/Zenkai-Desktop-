@@ -80,6 +80,8 @@ import { ListButton } from '../components/ListButton'
 import { cn, formatLabel, formatStatus, pickTitle, stripHtml } from '../lib/utils'
 import { requestMicrophoneStream } from '../lib/microphone'
 import CinePlayer from '../components/CinePlayer'
+import NativePlayerView from '../components/NativePlayerView'
+import { isNativePlayerAvailable, nativePlayableSource } from '../lib/nativePlayer'
 import { EpisodeList } from '../components/EpisodeList'
 import { MoreLikeThis } from '../components/MoreLikeThis'
 import type { CardItem } from '../types/anime'
@@ -156,6 +158,7 @@ export default function WatchPage() {
   const noticeTimer = useRef<number | null>(null)
   const navigate = useNavigate()
   const [hideEmojiOverlay, setHideEmojiOverlay] = useState(false)
+  const [nativePlayback, setNativePlayback] = useState<{ source: NonNullable<ReturnType<typeof nativePlayableSource>>; title: string; subtitle?: string } | null>(null)
   const [hostTab, setHostTab] = useState<'chat' | 'episodes' | 'servers'>('chat')
   const [changeShowOpen, setChangeShowOpen] = useState(false)
   const [inlineChatText, setInlineChatText] = useState('')
@@ -1186,6 +1189,35 @@ export default function WatchPage() {
                   onDownload={handleDownloadCurrentEpisode}
                 />
                 <LiveReactionsOverlay reactions={reactions} syncNotice={syncNotice} enabled={!hideEmojiOverlay} />
+                {isNativePlayerAvailable() && !nativePlayback && (() => {
+                  const src = nativePlayableSource(cur.d.streamUrl) || nativePlayableSource((cur.d as any).fallbackStreamUrl)
+                  return src ? (
+                    <div className="flex justify-center pb-2">
+                      <button
+                        type="button"
+                        data-testid="watch-native-player"
+                        onClick={() => setNativePlayback({ source: src, title, subtitle: `Episode ${cur.ep}` })}
+                        className="rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
+                      >
+                        Play with native player (libmpv)
+                      </button>
+                    </div>
+                  ) : null
+                })()}
+                {nativePlayback && (
+                  <NativePlayerView
+                    source={nativePlayback.source}
+                    title={nativePlayback.title}
+                    subtitle={nativePlayback.subtitle}
+                    directSubtitles={cur.d.subtitles.map((s: { label: string; file: string }, i: number) => ({ id: `s${i}`, label: s.label, url: s.file }))}
+                    onProgress={(pos, dur) => touchHistory(mediaToCard(a), { ep: cur.ep, server: server.id, audio, pos, dur })}
+                    onEnded={() => {
+                      finishEpisode(mediaToCard(a), ep, hasNext)
+                      if (autoNext && next) go({ ep: next }, false)
+                    }}
+                    onClose={() => setNativePlayback(null)}
+                  />
+                )}
               </Frame>
             )
           ) : server.kind === 'animesalt' ? (

@@ -1,5 +1,6 @@
-import { API_BASE, API_FALLBACK_BASE, BARRIER_TOKEN } from "../../shared/config";
+import { API_BASE, API_FALLBACK_BASE } from "../../shared/config";
 import { log } from "../logger";
+import { getShieldToken } from "./shield";
 
 export class ApiError extends Error {
   constructor(
@@ -91,11 +92,12 @@ async function executeWithRetry<T>(
         const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
 
         const headers = new Headers(init.headers);
-        if (!headers.has("X-Zenkai-Barrier")) {
-          headers.set("X-Zenkai-Barrier", BARRIER_TOKEN);
-        }
-        if (!headers.has("X-Zenkai-Embed")) {
-          headers.set("X-Zenkai-Embed", "1");
+        const parsedUrl = new URL(url);
+        const protectedApi =
+          (parsedUrl.pathname.startsWith("/api/") || parsedUrl.pathname === "/proxy") &&
+          !parsedUrl.pathname.startsWith("/api/shield/");
+        if (protectedApi) {
+          headers.set("X-Zenkai-Shield", await getShieldToken(base));
         }
         if (!headers.has("Referer")) {
           headers.set("Referer", `${API_BASE.replace(/\/+$/, "")}/`);
@@ -111,6 +113,7 @@ async function executeWithRetry<T>(
         const res = await fetch(url, {
           ...init,
           headers,
+          ...(protectedApi ? { redirect: "error" as const } : {}),
           signal: controller.signal,
         });
         clearTimeout(timer);

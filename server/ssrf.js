@@ -20,8 +20,12 @@ const PRIVATE_V4 = [
   { min: "169.254.0.0", max: "169.254.255.255" }, // link-local + cloud metadata
   { min: "172.16.0.0", max: "172.31.255.255" }, // RFC1918
   { min: "192.0.0.0", max: "192.0.0.255" }, // IETF protocol assignments
+  { min: "192.0.2.0", max: "192.0.2.255" }, // documentation
   { min: "192.168.0.0", max: "192.168.255.255" }, // RFC1918
   { min: "198.18.0.0", max: "198.19.255.255" }, // benchmarking
+  { min: "198.51.100.0", max: "198.51.100.255" }, // documentation
+  { min: "203.0.113.0", max: "203.0.113.255" }, // documentation
+  { min: "192.88.99.0", max: "192.88.99.255" }, // deprecated 6to4 relay
   { min: "224.0.0.0", max: "239.255.255.255" }, // multicast
   { min: "240.0.0.0", max: "255.255.255.255" }, // reserved + broadcast
 ];
@@ -44,17 +48,23 @@ export function isPrivateAddress(ip) {
   if (version === 6) {
     const lower = ip.toLowerCase();
     if (lower === "::1" || lower === "::") return true;
+    const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mappedHex) {
+      const hi = Number.parseInt(mappedHex[1], 16);
+      const lo = Number.parseInt(mappedHex[2], 16);
+      return isPrivateAddress(`${hi >>> 8}.${hi & 255}.${lo >>> 8}.${lo & 255}`);
+    }
+    const mappedDotted = lower.match(/^::ffff:(?:0:)?(\d+\.\d+\.\d+\.\d+)$/);
+    if (mappedDotted) return isPrivateAddress(mappedDotted[1]);
+    const compatible = lower.match(/^::(\d+\.\d+\.\d+\.\d+)$/);
+    if (compatible) return isPrivateAddress(compatible[1]);
+    // Only IPv6 global-unicast 2000::/3 is routable for this proxy.
+    if (!/^2[0-9a-f]{3}:/i.test(lower)) return true;
     // Unique-local (fc00::/7) and link-local / site-local (fe80::/10, fec0::/10)
     if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true;
     if (/^fe[89a-f][0-9a-f]:/.test(lower)) return true;
-    // Discard (100::/64) and documentation / benchmarking (2001:db8::/32, 2001:2::/48)
-    if (/^100::/.test(lower) || /^2001:db8:/i.test(lower) || /^2001:2:/i.test(lower)) return true;
-    // IPv4-mapped (::ffff:a.b.c.d or ::ffff:0:a.b.c.d)
-    const mapped = lower.match(/^::ffff:(?:0:)?(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    // IPv4-compatible (::a.b.c.d)
-    const compatible = lower.match(/^::(\d+\.\d+\.\d+\.\d+)$/);
-    if (compatible) return isPrivateAddress(compatible[1]);
+    // Documentation and benchmarking allocations inside global-unicast space.
+    if (/^2001:(?:db8|2):/i.test(lower)) return true;
     return false;
   }
 
@@ -116,8 +126,7 @@ export const ALLOWED_STREAM_DOMAINS = [
   "fallencdn.com",
   "fallencdn.top",
   "akamaized.net",
-  "cloudflare.com",
-  "workers.dev",
+  "brhgxkmnoken-mud-a7f7nyroxx.ammhfoo.workers.dev",
   "opensubtitles.org",
   "opensubtitles-v3.strem.io",
   "strem.io",
@@ -182,6 +191,10 @@ export async function assertSafeUrl(rawUrl, options = {}) {
     }
   }
 
+  if (url.port && !["80", "443"].includes(url.port)) {
+    throw new BlockedUrlError(`non-standard port blocked: ${url.port}`);
+  }
+
   const literal = isIP(host);
   if (literal) {
     if (isPrivateAddress(host)) throw new BlockedUrlError(`private address blocked: ${host}`);
@@ -190,7 +203,8 @@ export async function assertSafeUrl(rawUrl, options = {}) {
 
   let records;
   try {
-    records = await lookup(host, { all: true });
+    const resolve = options.resolve ?? lookup;
+    records = await resolve(host, { all: true });
   } catch {
     throw new BlockedUrlError(`DNS resolution failed: ${host}`);
   }
@@ -205,7 +219,10 @@ export async function assertSafeUrl(rawUrl, options = {}) {
     }
   }
 
-  return { url, address: records[0].address };
+  // The address is returned for callers that can pin their transport. The
+  // shared Worker-compatible fetch path currently uses the hostname URL, so
+  // this DNS check narrows but cannot eliminate resolver TOCTOU/rebinding.
+  return { url, address: records[0].address, family: records[0].family };
 }
 
 export function validateProxyUrl(rawUrl) {
@@ -249,16 +266,12 @@ export function validateProxyUrl(rawUrl) {
     return { valid: false, error: "Internal network targets prohibited" };
   }
 
-  // 3. Domain validation: Host must match allowed streaming domains or media patterns
-  const isMediaPattern =
-    /\.(m3u8|ts|m4s|m3u|mp4|vtt|srt|key|jpg|jpeg|png|webp|avif|gif)(\?.*)?$/i.test(parsed.pathname) ||
-    /cdn|stream|video|m3u8|hls|media|chunk|segment|seg-|sub|caption|fetch|anime|harbor|drift|frontier|vertex|space|sora/i.test(hostname) ||
-    /stream|anime|subtitles|sora/i.test(parsed.pathname) ||
-    /^as-cdn\d*\.top$/i.test(hostname); // ACDN players (as-cdn26.top, ...)
-
+  // 3. Domain validation: only declared provider/CDN hosts are accepted.
+  // URL paths and hostnames containing words like "cdn" or "stream" are not
+  // authority to proxy an otherwise arbitrary public host.
   const isAllowed = ALLOWED_STREAM_DOMAINS.some(domain =>
     hostname === domain || hostname.endsWith("." + domain)
-  ) || isMediaPattern;
+  ) || /^as-cdn\d*\.top$/i.test(hostname); // Declared ACDN host family.
 
   if (!isAllowed) {
     return { valid: false, error: "Target host not in permitted media streaming list" };

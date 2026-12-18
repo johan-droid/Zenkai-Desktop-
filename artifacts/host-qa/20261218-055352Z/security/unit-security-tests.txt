@@ -1,0 +1,15 @@
+$ ./node_modules/.bin/vitest run tests/unit/ipc-validation.test.ts tests/unit/logger.test.ts tests/unit/protocol.test.ts tests/unit/sanitize.test.ts tests/unit/security-hardening-fixes.test.ts
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.0 /home/ashutoshsahoo/Downloads/Zenkai Desktop
+
+
+ Test Files  5 passed (5)
+      Tests  34 passed (34)
+   Start at  11:39:23
+   Duration  541ms (import 46%, transform 35%, tests 16%, worker 3%)
+
+
+EXIT_STATUS=0

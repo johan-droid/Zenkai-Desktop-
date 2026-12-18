@@ -1492,13 +1492,22 @@ pub struct LiveGpuUpscaler {
 
 impl LiveGpuUpscaler {
     pub fn init_sync() -> Result<Self> {
+        Self::init_sync_with_preference("high-performance")
+    }
+
+    pub fn init_sync_with_preference(pref: &str) -> Result<Self> {
         #[cfg(feature = "test-fault-injection")]
         if test_hooks::init_fails() {
             anyhow::bail!("injected GPU shader initialization failure");
         }
+        let power_preference = match pref.trim().to_ascii_lowercase().as_str() {
+            "power-saving" | "low-power" => wgpu::PowerPreference::LowPower,
+            "auto" => wgpu::PowerPreference::None,
+            _ => wgpu::PowerPreference::HighPerformance,
+        };
         let instance = wgpu::Instance::default();
         let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
+            power_preference,
             compatible_surface: None,
             force_fallback_adapter: false,
         }))
@@ -1530,6 +1539,10 @@ impl LiveGpuUpscaler {
         if test_hooks::render_fails() {
             anyhow::bail!("injected GPU shader rendering failure");
         }
+        anyhow::ensure!(
+            (1..=3840).contains(&src_w) && (1..=2160).contains(&src_h),
+            "input dimensions out of bounds: {src_w}x{src_h}"
+        );
         anyhow::ensure!(
             rgba.len() == (src_w as usize) * (src_h as usize) * 4,
             "input RGBA length mismatch"
@@ -1724,10 +1737,18 @@ fn pollster_block_on<F: std::future::Future>(fut: F) -> F::Output {
     let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
     let mut cx = Context::from_waker(&waker);
     let mut fut = std::pin::pin!(fut);
+    let mut spins: u32 = 0;
     loop {
         match fut.as_mut().poll(&mut cx) {
             Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
+            Poll::Pending => {
+                spins = spins.saturating_add(1);
+                if spins < 64 {
+                    std::thread::yield_now();
+                } else {
+                    std::thread::sleep(std::time::Duration::from_micros(50));
+                }
+            }
         }
     }
 }

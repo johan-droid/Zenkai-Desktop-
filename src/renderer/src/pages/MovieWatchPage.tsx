@@ -26,7 +26,7 @@ import {
   type MediaType,
   type MovieDub,
 } from '../services/movies'
-import { useShieldVerified, useShield, getToken, isDesktopApp } from '../lib/shield'
+import { useShieldVerified, useShield, getToken, isDesktopApp, withProxyCapability } from '../lib/shield'
 import CinePlayer from '../components/CinePlayer'
 import NativePlayerView from '../components/NativePlayerView'
 import { isNativePlayerAvailable, nativePlayableSource } from '../lib/nativePlayer'
@@ -87,7 +87,12 @@ export default function MovieWatchPage() {
 
   const [selectedDub, setSelectedDub] = useState<string | null>(params.get('dub')?.replace(/^-/, '') || null)
   const [selectedQuality, setSelectedQuality] = useState<string | null>(null)
-  const [nativePlayback, setNativePlayback] = useState<{ source: NonNullable<ReturnType<typeof nativePlayableSource>>; title: string } | null>(null)
+  const [nativePlayback, setNativePlayback] = useState<{
+    source: NonNullable<ReturnType<typeof nativePlayableSource>>
+    title: string
+    subtitle?: string
+    startPosition?: number
+  } | null>(null)
   const [playerAudio, setPlayerAudio] = useState<{ tracks: { i: number; label: string; lang: string }[]; active: number }>({
     tracks: [],
     active: 0,
@@ -101,6 +106,7 @@ export default function MovieWatchPage() {
   useEffect(() => {
     setSelectedQuality(null)
     setAudioSel(null)
+    setNativePlayback(null)
   }, [id, season, episode, selectedDub, providerId])
 
   const [frameLoaded, setFrameLoaded] = useState(false)
@@ -198,6 +204,17 @@ export default function MovieWatchPage() {
     ? (activeStream?.rawStreamUrl || activeStream?.url || activeStream?.streamUrl || '')
     : (activeStream?.proxyStreamUrl || activeStream?.streamUrl || mbStream.data?.streamUrl || '')
   const fallbackStreamUrl = activeStream?.proxyStreamUrl || mbStream.data?.proxyStreamUrl || ''
+  const [authorizedStreams, setAuthorizedStreams] = useState({ source: '', fallback: '' })
+  useEffect(() => {
+    let active = true
+    void Promise.all([
+      withProxyCapability(activeStreamUrl),
+      withProxyCapability(fallbackStreamUrl),
+    ]).then(([source, fallback]) => {
+      if (active) setAuthorizedStreams({ source, fallback })
+    })
+    return () => { active = false }
+  }, [activeStreamUrl, fallbackStreamUrl])
   
   const isMovie = type === 'movie'
   const rawTitle = details.data?.title || mbStream.data?.title || 'Movie'
@@ -415,8 +432,8 @@ export default function MovieWatchPage() {
           <>
             {mbStream.data && (mbStream.data.streams?.length || 0) > 0 && (
               <CinePlayer
-                streamUrl={activeStreamUrl}
-                fallbackStreamUrl={fallbackStreamUrl}
+                streamUrl={authorizedStreams.source}
+                fallbackStreamUrl={authorizedStreams.fallback}
                 title={title}
                 episode={type === 'tv' ? episode : 1}
                 episodeTitle={type === 'tv' ? epName : undefined}
@@ -487,30 +504,6 @@ export default function MovieWatchPage() {
                         ? eps.data?.find((e) => e.n === episode)?.runtime || details.data?.runtime
                         : details.data?.runtime) || null
                 }
-              />
-            )}
-            {isNativePlayerAvailable() && !nativePlayback && (() => {
-              const src = nativePlayableSource(activeStreamUrl) || nativePlayableSource(fallbackStreamUrl)
-              return src ? (
-                <div className="flex justify-center pb-2">
-                  <button
-                    type="button"
-                    data-testid="movie-native-player"
-                    onClick={() => setNativePlayback({ source: src, title: rawTitle })}
-                    className="rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
-                  >
-                    Play with native player (libmpv)
-                  </button>
-                </div>
-              ) : null
-            })()}
-            {nativePlayback && (
-              <NativePlayerView
-                source={nativePlayback.source}
-                title={nativePlayback.title}
-                directSubtitles={(mbStream.data?.subtitles || []).map((s: { id?: string; label: string; url: string }, idx: number) => ({ id: s.id || `sub-${idx}`, label: s.label, url: s.url }))}
-                onProgress={(pos, dur) => { if (dur > 0 && pos / dur >= 0.8) awardWatch() }}
-                onClose={() => setNativePlayback(null)}
               />
             )}
             {(details.loading || mbStream.loading) && !mbStream.data && !mbStream.error && (
@@ -619,6 +612,91 @@ export default function MovieWatchPage() {
         )}
         <LiveReactionsOverlay reactions={party.reactions} syncNotice={party.notice} />
       </div>
+      {isMovieBox && isNativePlayerAvailable() && !nativePlayback && (() => {
+        const rawSrc =
+          nativePlayableSource(activeStreamUrl) ||
+          nativePlayableSource(fallbackStreamUrl) ||
+          nativePlayableSource(activeRawUrl)
+        if (!rawSrc) return null
+        const epNum = type === 'tv' ? episode : 1
+        const enrichedSrc = {
+          ...rawSrc,
+          referer: rawSrc.referer || mbStream.data?.referer || undefined,
+          audioTracks: playerAudio.tracks.map((t) => ({
+            id: t.i,
+            title: t.label,
+            lang: t.lang,
+            selected: t.i === playerAudio.active,
+          })),
+          subtitleTracks: (mbStream.data?.subtitles || []).map((s, idx) => ({
+            id: idx + 1,
+            title: s.label,
+            lang: s.language || s.lang,
+          })),
+        }
+        const savedPos = (() => {
+          try {
+            const ls = Number(localStorage.getItem(`zk:pos:${id}:${epNum}`) || 0)
+            if (ls > 3) return ls
+          } catch {}
+          return undefined
+        })()
+        const subLabel =
+          type === 'tv'
+            ? epName
+              ? `S${season} E${episode} · ${epName}`
+              : `S${season} E${episode}`
+            : releaseYear || undefined
+        return (
+          <div className="mt-2.5 flex justify-center">
+            <button
+              type="button"
+              data-testid="movie-native-player"
+              onClick={() =>
+                setNativePlayback({
+                  source: enrichedSrc,
+                  title: rawTitle,
+                  subtitle: subLabel,
+                  startPosition: savedPos,
+                })
+              }
+              className="rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
+            >
+              Play with native player (libmpv)
+            </button>
+          </div>
+        )
+      })()}
+      {nativePlayback && (() => {
+        const epNum = type === 'tv' ? episode : 1
+        return (
+          <NativePlayerView
+            key={`${type}:${id}:${epNum}:${nativePlayback.source.url}`}
+            source={nativePlayback.source}
+            title={nativePlayback.title}
+            subtitle={nativePlayback.subtitle}
+            startPosition={nativePlayback.startPosition}
+            directSubtitles={(mbStream.data?.subtitles || []).map((s: { id?: string; label: string; url: string }, idx: number) => ({
+              id: s.id || `sub-${idx}`,
+              label: s.label,
+              url: s.url,
+            }))}
+            onProgress={(pos, dur) => {
+              if (dur > 0 && pos / dur >= 0.8) awardWatch()
+              try {
+                if (dur > 0 && pos > 3 && pos < dur - 45) localStorage.setItem(`zk:pos:${id}:${epNum}`, String(Math.floor(pos)))
+                else if (dur > 0 && pos >= dur - 45) localStorage.removeItem(`zk:pos:${id}:${epNum}`)
+              } catch {}
+            }}
+            onEnded={() => {
+              try { localStorage.removeItem(`zk:pos:${id}:${epNum}`) } catch {}
+              awardWatch()
+              if (type === 'tv' && nextTarget) go({ s: nextTarget.s, e: nextTarget.e })
+            }}
+            onClose={() => setNativePlayback(null)}
+          />
+        )
+      })()}
       </div>
       {watchPanel}
       </div>

@@ -1,0 +1,92 @@
+diff --git a/server/shield.js b/server/shield.js
+index e524847..9f275af 100644
+--- a/server/shield.js
++++ b/server/shield.js
+@@ -7,7 +7,6 @@ const CHALLENGE_TTL = 90;
+ const DIFFICULTY = 3; // leading hex zeros (~4k hashes, a few ms in the browser)
+ 
+ // Barrier Secret Token shared with the Zenkai APK
+-const DEFAULT_BARRIER_TOKEN = "zenkai-barrier-apk-2026-v1";
+ 
+ // [max requests, per 60s]
+ const LIMITS = { shield: [30, 60], proxy: [180, 60], stream: [30, 60], subtitles: [40, 60], novel: [60, 60], manga: [60, 60], default: [120, 60] };
+@@ -138,17 +137,10 @@ function isAllowedDomain(urlStr) {
+ }
+ 
+ function isApkAuthorized(request, env) {
+-  const barrierToken = env?.ZENKAI_BARRIER || DEFAULT_BARRIER_TOKEN;
++  const barrierToken = env?.ZENKAI_BARRIER;
++  if (typeof barrierToken !== "string" || barrierToken.length === 0) return false;
+   const reqBarrier = request.headers.get("X-Zenkai-Barrier");
+-  if (reqBarrier && (reqBarrier === barrierToken || reqBarrier === DEFAULT_BARRIER_TOKEN)) {
+-    return true;
+-  }
+-  const clientHeader = request.headers.get("X-Zenkai-Client") || "";
+-  const ua = request.headers.get("User-Agent") || "";
+-  if (clientHeader.startsWith("Zenkai-Android") && (/Zenkai/i.test(ua) || /Aniverse/i.test(ua))) {
+-    return true;
+-  }
+-  return false;
++  return Boolean(reqBarrier && reqBarrier === barrierToken);
+ }
+ 
+ /**
+@@ -157,7 +149,11 @@ function isApkAuthorized(request, env) {
+  */
+ export async function shield(request, env, path, json) {
+   if (env?.IS_DEV) return null;
+-  const secret = env?.SHIELD_SECRET || "zenkai-shield-v1-secret-2026";
++  if (request.method !== "OPTIONS" && (path.startsWith("/api/") || path === "/proxy") &&
++      (typeof env?.SHIELD_SECRET !== "string" || env.SHIELD_SECRET.length === 0)) {
++    return json({ error: "Shield configuration unavailable", code: "SHIELD_CONFIG_UNAVAILABLE" }, 503);
++  }
++  const secret = env?.SHIELD_SECRET;
+ 
+   const origin = request.headers.get("Origin");
+   const referer = request.headers.get("Referer");
+diff --git a/server/ssrf.js b/server/ssrf.js
+index 380b1bc..fdbac1d 100644
+--- a/server/ssrf.js
++++ b/server/ssrf.js
+@@ -249,16 +249,12 @@ export function validateProxyUrl(rawUrl) {
+     return { valid: false, error: "Internal network targets prohibited" };
+   }
+ 
+-  // 3. Domain validation: Host must match allowed streaming domains or media patterns
+-  const isMediaPattern =
+-    /\.(m3u8|ts|m4s|m3u|mp4|vtt|srt|key|jpg|jpeg|png|webp|avif|gif)(\?.*)?$/i.test(parsed.pathname) ||
+-    /cdn|stream|video|m3u8|hls|media|chunk|segment|seg-|sub|caption|fetch|anime|harbor|drift|frontier|vertex|space|sora/i.test(hostname) ||
+-    /stream|anime|subtitles|sora/i.test(parsed.pathname) ||
+-    /^as-cdn\d*\.top$/i.test(hostname); // ACDN players (as-cdn26.top, ...)
+-
++  // 3. Domain validation: only declared provider/CDN hosts are accepted.
++  // URL paths and hostnames containing words like "cdn" or "stream" are not
++  // authority to proxy an otherwise arbitrary public host.
+   const isAllowed = ALLOWED_STREAM_DOMAINS.some(domain =>
+     hostname === domain || hostname.endsWith("." + domain)
+-  ) || isMediaPattern;
++  ) || /^as-cdn\d*\.top$/i.test(hostname); // Declared ACDN host family.
+ 
+   if (!isAllowed) {
+     return { valid: false, error: "Target host not in permitted media streaming list" };
+diff --git a/tests/unit/ssrf-maturity.test.ts b/tests/unit/ssrf-maturity.test.ts
+index 7cdbeac..c4980cf 100644
+--- a/tests/unit/ssrf-maturity.test.ts
++++ b/tests/unit/ssrf-maturity.test.ts
+@@ -47,6 +47,16 @@ describe("SSRF proxy validation — maturity gate", () => {
+     expect(r.valid).toBe(false);
+   });
+ 
++  it("does not trust arbitrary hosts or paths that merely resemble media CDNs", () => {
++    for (const url of [
++      "https://cdn.attacker.example/anything",
++      "https://example.com/stream.m3u8",
++      "https://video.example.invalid/subtitles/1.vtt",
++    ]) {
++      expect(validateProxyUrl(url).valid).toBe(false);
++    }
++  });
++
+   it("validates URL object is returned on success", () => {
+     const r = validateProxyUrl("https://megaplay.buzz/stream.m3u8");
+     expect(r.valid).toBe(true);

@@ -906,7 +906,7 @@ pub async fn resolve_movie_stream(
     let base = zenkai_api_base();
     let url = format!("{base}/api/movies/stream");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(25)?;
+    let client = crate::safe_zenkai_http_client(25).await?;
     let mut q = vec![
         ("id", id.to_string()),
         ("type", media_type.to_string()),
@@ -923,8 +923,6 @@ pub async fn resolve_movie_stream(
     }
     let resp = client
         .get(&url)
-        .header("X-Zenkai-Embed", "1")
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&q)
         .send()
         .await?;

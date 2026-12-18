@@ -1,0 +1,508 @@
+{
+  "decode_1440p_hw_auto_safe": {
+    "path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/tests/e2e/fixtures/test-1440p.mp4",
+    "hw_requested": true,
+    "loaded": true,
+    "hwdec_current": "vaapi-copy",
+    "hwdec_active": null,
+    "duration_s": 5.0,
+    "frame_w_h": [
+      "2560",
+      "1440"
+    ],
+    "pix_fmt": "h264",
+    "render_ok_frames": 91,
+    "render_fail_frames": 0,
+    "loop_frames": 91,
+    "loop_elapsed_s": 3.02,
+    "fps": 30.13,
+    "avg_ms": 33.079,
+    "p99_ms": 35.241,
+    "max_ms": 35.241,
+    "time_pos_start": 0.066667,
+    "time_pos_end": 3.066667,
+    "pos_advance_s": 3.0,
+    "cpu_percent": 98.7,
+    "rss_kb": 525724,
+    "rss_delta_kb": 355680,
+    "avg_gpu_busy_percent": 15.1,
+    "temps_c": {
+      "amdgpu": 46.0,
+      "k10temp": 50.5,
+      "nvme": 21.85,
+      "acpitz": 46.0
+    },
+    "drop_frame_count": "1",
+    "decoder_drop_count": "0",
+    "label": "",
+    "_wall_s": 3.562
+  },
+  "decode_1440p_sw_forced": {
+    "path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/tests/e2e/fixtures/test-1440p.mp4",
+    "hw_requested": false,
+    "loaded": true,
+    "hwdec_current": "no",
+    "hwdec_active": null,
+    "duration_s": 5.0,
+    "frame_w_h": [
+      "2560",
+      "1440"
+    ],
+    "pix_fmt": "h264",
+    "render_ok_frames": 91,
+    "render_fail_frames": 0,
+    "loop_frames": 91,
+    "loop_elapsed_s": 3.002,
+    "fps": 30.31,
+    "avg_ms": 32.907,
+    "p99_ms": 35.168,
+    "max_ms": 35.168,
+    "time_pos_start": 0.033333,
+    "time_pos_end": 3.033333,
+    "pos_advance_s": 3.0,
+    "cpu_percent": 85.3,
+    "rss_kb": 1056828,
+    "rss_delta_kb": 382072,
+    "avg_gpu_busy_percent": 16.2,
+    "temps_c": {
+      "amdgpu": 47.0,
+      "k10temp": 55.875,
+      "nvme": 21.85,
+      "acpitz": 47.0
+    },
+    "drop_frame_count": "1",
+    "decoder_drop_count": "0",
+    "label": "",
+    "_wall_s": 3.545
+  },
+  "decode_multi_mkv_hw_auto_safe": {
+    "path": "/tmp/hostqa-agent5-fixtures/multi.mkv",
+    "hw_requested": true,
+    "loaded": true,
+    "hwdec_current": "vaapi-copy",
+    "hwdec_active": null,
+    "duration_s": 6.023,
+    "frame_w_h": [
+      "640",
+      "360"
+    ],
+    "pix_fmt": "h264",
+    "render_ok_frames": 73,
+    "render_fail_frames": 0,
+    "loop_frames": 73,
+    "loop_elapsed_s": 3.0,
+    "fps": 24.33,
+    "avg_ms": 40.941,
+    "p99_ms": 44.438,
+    "max_ms": 44.438,
+    "time_pos_start": 0.0,
+    "time_pos_end": 3.042,
+    "pos_advance_s": 3.042,
+    "cpu_percent": 38.7,
+    "rss_kb": 1139784,
+    "rss_delta_kb": 105652,
+    "avg_gpu_busy_percent": 10.6,
+    "temps_c": {
+      "amdgpu": 47.0,
+      "k10temp": 54.125,
+      "nvme": 21.85,
+      "acpitz": 47.0
+    },
+    "drop_frame_count": "1",
+    "decoder_drop_count": "0",
+    "label": "",
+    "_wall_s": 3.493
+  },
+  "decode_multi_mkv_sw_forced": {
+    "path": "/tmp/hostqa-agent5-fixtures/multi.mkv",
+    "hw_requested": false,
+    "loaded": true,
+    "hwdec_current": "no",
+    "hwdec_active": null,
+    "duration_s": 6.023,
+    "frame_w_h": [
+      "640",
+      "360"
+    ],
+    "pix_fmt": "h264",
+    "render_ok_frames": 73,
+    "render_fail_frames": 0,
+    "loop_frames": 73,
+    "loop_elapsed_s": 3.001,
+    "fps": 24.33,
+    "avg_ms": 41.015,
+    "p99_ms": 42.46,
+    "max_ms": 42.46,
+    "time_pos_start": 0.0,
+    "time_pos_end": 3.042,
+    "pos_advance_s": 3.042,
+    "cpu_percent": 32.7,
+    "rss_kb": 1129780,
+    "rss_delta_kb": 1080,
+    "avg_gpu_busy_percent": 12.7,
+    "temps_c": {
+      "amdgpu": 46.0,
+      "k10temp": 53.125,
+      "nvme": 21.85,
+      "acpitz": 47.0
+    },
+    "drop_frame_count": "1",
+    "decoder_drop_count": "0",
+    "label": "",
+    "_wall_s": 3.478
+  },
+  "control_tracks_seek_eof": {
+    "load_state_before_events": "loading",
+    "loaded": true,
+    "state_after_file_loaded": "playing",
+    "duration": 6.023,
+    "hwdec_current": "vaapi-copy",
+    "tracks": [
+      {
+        "index": 0,
+        "id": 1,
+        "kind": "video",
+        "lang": null,
+        "title": null,
+        "codec": "h264",
+        "selected": true,
+        "external": false,
+        "demux_w": "640",
+        "demux_h": "360"
+      },
+      {
+        "index": 1,
+        "id": 1,
+        "kind": "audio",
+        "lang": "eng",
+        "title": "English Main",
+        "codec": "aac",
+        "selected": true,
+        "external": false,
+        "demux_w": null,
+        "demux_h": null
+      },
+      {
+        "index": 2,
+        "id": 2,
+        "kind": "audio",
+        "lang": "jpn",
+        "title": "Japanese Commentary",
+        "codec": "aac",
+        "selected": false,
+        "external": false,
+        "demux_w": null,
+        "demux_h": null
+      },
+      {
+        "index": 3,
+        "id": 1,
+        "kind": "sub",
+        "lang": "eng",
+        "title": "English Signs",
+        "codec": "subrip",
+        "selected": true,
+        "external": false,
+        "demux_w": null,
+        "demux_h": null
+      },
+      {
+        "index": 4,
+        "id": 2,
+        "kind": "sub",
+        "lang": "eng",
+        "title": "English Full",
+        "codec": "subrip",
+        "selected": false,
+        "external": false,
+        "demux_w": null,
+        "demux_h": null
+      }
+    ],
+    "aid": "1",
+    "sid": "1",
+    "vid": "1",
+    "first_frame_nonblack_sampled_px": 57467,
+    "first_frame_bytes": 921600,
+    "pause_play": {
+      "progression_before_pause_s": 0.041,
+      "pause_rc": 0,
+      "paused_prop": "no",
+      "paused_pos_start": 0.083,
+      "paused_pos_end": 0.083,
+      "drift_while_paused_s": 0.0,
+      "play_rc": 0,
+      "resumed_pos": 1.625,
+      "advance_after_resume_s": 1.542
+    },
+    "seek_forward_4_5": {
+      "target": 4.5,
+      "rc": 0,
+      "arrived_s": 0.007,
+      "pos": 4.5,
+      "elapsed": 0.007
+    },
+    "seek_forward_frame_nonblack_px": 57469,
+    "seek_backward_1_0": {
+      "target": 1.0,
+      "rc": 0,
+      "arrived_s": 0.218,
+      "pos": 1.0,
+      "elapsed": 0.218
+    },
+    "scrub": [
+      {
+        "target": 2.5,
+        "rc": 0,
+        "arrived_s": 0.204,
+        "pos": 2.5,
+        "elapsed": 0.204
+      },
+      {
+        "target": 4.0,
+        "rc": 0,
+        "arrived_s": 0.232,
+        "pos": 4.0,
+        "elapsed": 0.232
+      },
+      {
+        "target": 1.5,
+        "rc": 0,
+        "arrived_s": 0.218,
+        "pos": 1.5,
+        "elapsed": 0.218
+      },
+      {
+        "target": 3.0,
+        "rc": 0,
+        "arrived_s": 0.234,
+        "pos": 3.0,
+        "elapsed": 0.234
+      }
+    ],
+    "seek_beyond_duration": {
+      "target": 999.0,
+      "rc": 0,
+      "arrived_s": 0.204,
+      "pos": 999.0,
+      "elapsed": 0.204
+    },
+    "seek_negative_raw": {
+      "rc": 0
+    },
+    "seek_nan_raw": {
+      "rc": -4
+    },
+    "state_after_malformed": "playing",
+    "track_selection": {
+      "aid_set_2_rc": 0,
+      "aid_after": "2",
+      "audio_selected_after": [
+        [
+          1,
+          false,
+          "English Main",
+          "eng"
+        ],
+        [
+          2,
+          true,
+          "Japanese Commentary",
+          "jpn"
+        ]
+      ],
+      "sid_set_1_rc": 0,
+      "sid_after": "1",
+      "sub_selected_after": [
+        [
+          1,
+          true,
+          "English Signs",
+          "eng"
+        ],
+        [
+          2,
+          false,
+          "English Full",
+          "eng"
+        ]
+      ],
+      "sid_no_rc": 0,
+      "sid_1_rc": 0,
+      "subtitle_on_vs_off_diff_sampled": 3488,
+      "subtitle_on_nonblack_px": 57467,
+      "subtitle_off_nonblack_px": 57600
+    },
+    "external_subtitles": {
+      "sub_add_good_rc": 0,
+      "tracks_after_ext": [
+        [
+          1,
+          "video",
+          false,
+          null,
+          true
+        ],
+        [
+          1,
+          "audio",
+          false,
+          "English Main",
+          false
+        ],
+        [
+          2,
+          "audio",
+          false,
+          "Japanese Commentary",
+          true
+        ],
+        [
+          1,
+          "sub",
+          false,
+          "English Signs",
+          false
+        ],
+        [
+          2,
+          "sub",
+          false,
+          "English Full",
+          false
+        ],
+        [
+          3,
+          "sub",
+          true,
+          "ext_good.srt",
+          true
+        ]
+      ],
+      "sid_after_ext": "3",
+      "ext_sub_vs_off_diff_sampled": 3461,
+      "sub_add_bad_content_rc": -12,
+      "sub_add_missing_file_rc": -12,
+      "sub_add_http_loopback_rc": -12
+    },
+    "props": {
+      "speed_set_1_5_rc": 0,
+      "speed": "1.500000",
+      "mute_rc": 0,
+      "mute": "yes",
+      "volume_rc": 0,
+      "volume": "80.000000"
+    },
+    "eof": {
+      "reached": true,
+      "after_s": 0.8,
+      "state": "ended",
+      "eof_reached_prop": null,
+      "loaded_flag": false,
+      "file_loaded_after_eof": false
+    },
+    "play_after_eof": {
+      "set_pause_rc": 0,
+      "state": "ended"
+    },
+    "render_after_eof_ok": true,
+    "closed": true,
+    "_wall_s": 6.075
+  },
+  "error_missing_file": {
+    "path": "/tmp/hostqa-agent5-fixtures/missing.mp4",
+    "load_rc": 0,
+    "loaded": false,
+    "state_after": "error:code -13",
+    "error_codes": [
+      -13
+    ],
+    "time_to_error_s": 0.0,
+    "render_ok": true,
+    "duration": null,
+    "set_pause_rc": 0,
+    "closed": true,
+    "_wall_s": 0.012
+  },
+  "error_corrupt_file": {
+    "path": "/tmp/hostqa-agent5-fixtures/corrupt.mp4",
+    "load_rc": 0,
+    "loaded": false,
+    "state_after": "error:code -17",
+    "error_codes": [
+      -17
+    ],
+    "time_to_error_s": 0.038,
+    "render_ok": true,
+    "duration": null,
+    "set_pause_rc": 0,
+    "closed": true,
+    "_wall_s": 0.047
+  },
+  "error_text_file": {
+    "path": "/tmp/hostqa-agent5-fixtures/notmedia.txt",
+    "load_rc": 0,
+    "loaded": false,
+    "state_after": "error:code -17",
+    "error_codes": [
+      -17
+    ],
+    "time_to_error_s": 0.004,
+    "render_ok": true,
+    "duration": null,
+    "set_pause_rc": 0,
+    "closed": true,
+    "_wall_s": 0.013
+  },
+  "error_directory": {
+    "path": "/tmp/hostqa-agent5-fixtures",
+    "load_rc": 0,
+    "loaded": false,
+    "state_after": "error:code -17",
+    "error_codes": [
+      -17
+    ],
+    "time_to_error_s": 0.041,
+    "render_ok": true,
+    "duration": null,
+    "set_pause_rc": 0,
+    "closed": true,
+    "_wall_s": 0.05
+  },
+  "mid_playback_failure_and_recovery": {
+    "initial_loaded": true,
+    "initial_nonblack_px": 0,
+    "pos_before": 0.0,
+    "load_corrupt_rc": 0,
+    "state_after_corrupt": "error:code -17",
+    "error_codes": [
+      -17
+    ],
+    "loaded_flag": false,
+    "render_after_error_ok": true,
+    "recovered_load": true,
+    "recovered_state": "playing",
+    "closed": true,
+    "_wall_s": 0.316
+  },
+  "sub_add_before_load": {
+    "raw_sub_add_before_load_rc": -12,
+    "_wall_s": 0.009
+  },
+  "natural_playback_eof_simple_mp4": {
+    "loaded": true,
+    "duration": 5.02322,
+    "hwdec": "vaapi-copy",
+    "eof_reached": true,
+    "eof_wall_s": 5.24,
+    "sampled_positions": [
+      0.0,
+      0.92,
+      1.83,
+      2.75,
+      3.67,
+      4.58
+    ],
+    "_wall_s": 5.272
+  }
+}

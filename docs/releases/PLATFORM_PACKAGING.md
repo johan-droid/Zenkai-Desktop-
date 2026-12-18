@@ -54,3 +54,15 @@ Every release build executes `scripts/verify-artifacts.mjs`:
 3. Checks PE32+ portable executable headers on Windows installers.
 4. Generates an authoritative `dist/SHA256SUMS.txt` cryptographic manifest.
 
+---
+
+## 6. Native Rust Track Packaging (`.github/workflows/rust-release.yml`)
+
+In addition to the legacy Electron targets above, Zenkai Desktop ships native Rust (`zenkai-ui`) release artifacts:
+
+| Target OS | Target Arch | Package Format | Runtime & Updater Status |
+|---|---|---|---|
+| **Linux** | `x86_64` | `.deb` (`zenkai-desktop-rust_<ver>_amd64.deb`), portable `.tar.gz` (`zenkai-desktop-rust-<ver>-linux-x86_64.tar.gz`) | Targets **Ubuntu 24.04+ / Pop!_OS 24.04+** (`glibc >= 2.39`, `libmpv2`, `libwebkit2gtk-4.1-0`). Portable `.tar.gz` supports Ed25519-signed archive OTA; `.deb` fails closed for OTA and upgrades manually via `sudo apt install`. |
+| **Windows** | `x64` | Portable `.zip` (`zenkai-desktop-rust-<ver>-windows-x64.zip`) | Bundles `zenkai-desktop.exe`, `renderer/`, and `libmpv-2.dll`. Portable `.zip` supports Ed25519-signed archive OTA. *(Windows VM interactive qualification pending.)* |
+| **macOS** | `arm64` only | Experimental `.tar.gz` (`zenkai-desktop-rust-<ver>-macos-arm64.tar.gz`) | **Experimental, unsigned/unnotarized, arm64-only, requires external Homebrew `mpv` (`0` bundled `.dylib`s).** See [MACOS_RELEASE_READINESS.md](MACOS_RELEASE_READINESS.md). |
+

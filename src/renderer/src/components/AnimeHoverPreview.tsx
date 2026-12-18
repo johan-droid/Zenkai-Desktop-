@@ -7,6 +7,7 @@ import type { CardItem } from '../types/anime'
 import { cn, humanize } from '../lib/utils'
 import {
   useListItem,
+  addToList,
   toggleFavorite,
   isFavorite,
   setStatus,
@@ -84,7 +85,11 @@ export function AnimeHoverPreview({ item, anchorRect, onClose, onKeepOpen }: Ani
   }
 
   const handleSelectStatus = (s: ListStatus) => {
-    setStatus(item.id, s)
+    if (isSaved) {
+      setStatus(item.id, s)
+    } else {
+      addToList(toMeta(item as any), s)
+    }
     setShowListPicker(false)
     toast(`Added to ${STATUS_LABEL[s]}`)
   }
@@ -122,10 +127,22 @@ export function AnimeHoverPreview({ item, anchorRect, onClose, onKeepOpen }: Ani
   const watchUrl = `/watch/${item.id}`
   const backdropImage = tmdbBackdrop || item.bannerImage || item.image
   const isLandscape = Boolean(tmdbBackdrop || item.bannerImage)
-  const formatText = item.format === 'MOVIE' ? 'Movie' : (item.format === 'OVA' || item.format === 'ONA' || item.format === 'SPECIAL' || item.format === 'TV_SHORT') ? 'Extra' : 'Show'
-  const seasonText = item.season ? `${humanize(item.season)} ${item.year || ''}`.trim() : (item.year ? String(item.year) : 'Fall 2026')
-  const scoreText = item.score ? `${item.score}% liked` : '85% liked'
-  const genresList = (item.genres && item.genres.length > 0) ? item.genres.slice(0, 3).join(', ') : 'Anime, Action, Drama'
+  const formatText =
+    item.format === 'MOVIE'
+      ? 'Movie'
+      : item.format === 'OVA' || item.format === 'ONA' || item.format === 'SPECIAL' || item.format === 'TV_SHORT'
+        ? 'Extra'
+        : item.format
+          ? 'Show'
+          : null
+  const seasonText = item.season
+    ? `${humanize(item.season)} ${item.year || ''}`.trim()
+    : item.year
+      ? String(item.year)
+      : null
+  const scoreText = item.score ? `${item.score}% liked` : null
+  const metaLine = [formatText, seasonText, scoreText].filter(Boolean).join(' · ')
+  const genresList = item.genres && item.genres.length > 0 ? item.genres.slice(0, 3).join(', ') : null
 
   return createPortal(
     <div
@@ -258,13 +275,17 @@ export function AnimeHoverPreview({ item, anchorRect, onClose, onKeepOpen }: Ani
             </h4>
           </Link>
 
-          <p className="text-xs text-muted font-medium font-sans">
-            {formatText} · {seasonText} · {scoreText}
-          </p>
+          {metaLine && (
+            <p className="text-xs text-muted font-medium font-sans">
+              {metaLine}
+            </p>
+          )}
 
-          <p className="text-[11.5px] text-muted/70 truncate font-light">
-            {genresList}
-          </p>
+          {genresList && (
+            <p className="text-[11.5px] text-muted/70 truncate font-light">
+              {genresList}
+            </p>
+          )}
         </div>
 
         {/* Which list picker overlay */}

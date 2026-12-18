@@ -556,15 +556,107 @@ pub async fn fetch_url_bounded(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     Ok(read_response_bytes_bounded(resp, max_bytes).await?)
 }
 
-async fn download_and_verify_with_sender<F, Fut>(
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InstallPackageKind {
+    Portable,
+    Deb,
+    AppImage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfUpdateCapability {
+    pub supported: bool,
+    pub install_kind: InstallPackageKind,
+    pub reason: Option<String>,
+    pub manual_upgrade_hint: Option<String>,
+}
+
+fn has_system_share_renderer(exe_dir: &Path) -> bool {
+    exe_dir
+        .parent()
+        .is_some_and(|p| p.join("share/zenkai-desktop/renderer/index.html").is_file())
+}
+
+fn is_system_managed_bin_dir(exe_dir: &Path) -> bool {
+    let s = exe_dir.to_string_lossy();
+    s == "/usr/bin" || s == "/usr/local/bin" || s == "/bin"
+}
+
+/// Detects whether the current installation layout supports in-place signed
+/// archive OTA self-update (`portable` binary + sibling `renderer/`).
+///
+/// `.deb` installations (`/usr/bin/zenkai-desktop` +
+/// `/usr/share/zenkai-desktop/renderer`) and AppImage mounts (`$APPIMAGE` /
+/// `/tmp/.mount_*`) fail closed with an explicit manual upgrade path.
+pub fn detect_self_update_capability(
+    exe_path: &Path,
+    appimage_env: Option<&str>,
+) -> SelfUpdateCapability {
+    let appimage = appimage_env.map(str::trim).filter(|s| !s.is_empty());
+    let exe_str = exe_path.to_string_lossy();
+    if appimage.is_some() || exe_str.contains("/.mount_") {
+        return SelfUpdateCapability {
+            supported: false,
+            install_kind: InstallPackageKind::AppImage,
+            reason: Some(
+                "AppImage builds run from a read-only mounted bundle and cannot self-update via archive OTA."
+                    .into(),
+            ),
+            manual_upgrade_hint: Some(
+                "Download the latest Zenkai-Desktop-*.AppImage from GitHub Releases and replace your AppImage file."
+                    .into(),
+            ),
+        };
+    }
+
+    let exe_dir = exe_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let has_sibling_renderer = exe_dir.join("renderer").join("index.html").is_file();
+    if !has_sibling_renderer
+        && (has_system_share_renderer(exe_dir) || is_system_managed_bin_dir(exe_dir))
+    {
+        return SelfUpdateCapability {
+            supported: false,
+            install_kind: InstallPackageKind::Deb,
+            reason: Some(
+                "System package (.deb) installations cannot self-update via portable archive OTA because binaries and renderer assets are managed under /usr/."
+                    .into(),
+            ),
+            manual_upgrade_hint: Some(
+                "Download the latest zenkai-desktop-rust_<version>_amd64.deb from GitHub Releases and upgrade with: sudo apt install ./zenkai-desktop-rust_<version>_amd64.deb"
+                    .into(),
+            ),
+        };
+    }
+
+    SelfUpdateCapability {
+        supported: true,
+        install_kind: InstallPackageKind::Portable,
+        reason: None,
+        manual_upgrade_hint: None,
+    }
+}
+
+pub fn current_self_update_capability() -> SelfUpdateCapability {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("zenkai-ui"));
+    let appimage_env = std::env::var("APPIMAGE").ok();
+    detect_self_update_capability(&exe, appimage_env.as_deref())
+}
+
+async fn download_and_verify_with_sender_progress<F, Fut, P>(
     dest_file: &Path,
     expected_sha256: Option<&str>,
     expected_sha512_b64: Option<&str>,
     mut send_get: F,
+    mut on_progress: Option<P>,
 ) -> Result<()>
 where
     F: FnMut(Option<String>) -> Fut,
     Fut: std::future::Future<Output = Result<reqwest::Response>>,
+    P: FnMut(u64, Option<u64>),
 {
     if expected_sha256.is_none() && expected_sha512_b64.is_none() {
         anyhow::bail!(
@@ -584,7 +676,7 @@ where
         let _ = std::fs::remove_file(&part);
         resp = send_get(None).await?;
     }
-    let resp = resp.error_for_status()?;
+    let mut resp = resp.error_for_status()?;
     let is_partial = existing_len > 0
         && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT
         && resp
@@ -592,7 +684,26 @@ where
             .get(reqwest::header::CONTENT_RANGE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|cr| cr.starts_with(&format!("bytes {existing_len}-")));
-    let bytes = read_response_bytes_bounded(resp, MAX_UPDATE_BYTES).await?;
+    let base_offset = if is_partial { existing_len } else { 0 };
+    let total_bytes = resp
+        .content_length()
+        .map(|len| base_offset.saturating_add(len));
+    if let Some(len) = resp.content_length() {
+        if len > MAX_UPDATE_BYTES as u64 {
+            anyhow::bail!("update asset exceeds max allowed size ({MAX_UPDATE_BYTES} bytes)");
+        }
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_UPDATE_BYTES {
+            anyhow::bail!("update asset exceeds max allowed size ({MAX_UPDATE_BYTES} bytes)");
+        }
+        bytes.extend_from_slice(&chunk);
+        if let Some(cb) = on_progress.as_mut() {
+            cb(base_offset.saturating_add(bytes.len() as u64), total_bytes);
+        }
+    }
 
     if is_partial {
         use std::io::Write as _;
@@ -621,14 +732,55 @@ where
     Ok(())
 }
 
+#[cfg(test)]
+async fn download_and_verify_with_sender<F, Fut>(
+    dest_file: &Path,
+    expected_sha256: Option<&str>,
+    expected_sha512_b64: Option<&str>,
+    send_get: F,
+) -> Result<()>
+where
+    F: FnMut(Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<reqwest::Response>>,
+{
+    download_and_verify_with_sender_progress(
+        dest_file,
+        expected_sha256,
+        expected_sha512_b64,
+        send_get,
+        None::<fn(u64, Option<u64>)>,
+    )
+    .await
+}
+
 pub async fn download_and_verify_update(
     asset_url: &str,
     dest_file: &Path,
     expected_sha256: Option<&str>,
     expected_sha512_b64: Option<&str>,
 ) -> Result<()> {
+    download_and_verify_update_with_progress(
+        asset_url,
+        dest_file,
+        expected_sha256,
+        expected_sha512_b64,
+        None::<fn(u64, Option<u64>)>,
+    )
+    .await
+}
+
+pub async fn download_and_verify_update_with_progress<P>(
+    asset_url: &str,
+    dest_file: &Path,
+    expected_sha256: Option<&str>,
+    expected_sha512_b64: Option<&str>,
+    on_progress: Option<P>,
+) -> Result<()>
+where
+    P: FnMut(u64, Option<u64>),
+{
     let client = build_ssrf_safe_client(60)?;
-    download_and_verify_with_sender(
+    download_and_verify_with_sender_progress(
         dest_file,
         expected_sha256,
         expected_sha512_b64,
@@ -637,6 +789,7 @@ pub async fn download_and_verify_update(
             let url = asset_url.to_string();
             async move { Ok(send_ssrf_safe_get(&client, &url, range_hdr.as_deref()).await?) }
         },
+        on_progress,
     )
     .await
 }
@@ -1529,6 +1682,18 @@ where
         anyhow::bail!("Manifest does not specify an archive package format");
     }
 
+    let cap = detect_self_update_capability(target_bin, None);
+    if !cap.supported {
+        let reason = cap
+            .reason
+            .unwrap_or_else(|| "This installation layout does not support archive OTA".into());
+        let hint = cap.manual_upgrade_hint.unwrap_or_default();
+        if hint.is_empty() {
+            anyhow::bail!("{reason}");
+        }
+        anyhow::bail!("{reason} {hint}");
+    }
+
     let target_dir = target_bin
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -2096,5 +2261,77 @@ mod embedded_key_tests {
             srv.await.unwrap();
             let _ = std::fs::remove_dir_all(&dir);
         });
+    }
+
+    #[test]
+    fn deb_and_appimage_layouts_fail_closed_for_archive_ota() {
+        let dir = std::env::temp_dir().join(format!("zenkai_deb_cap_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // .deb layout: /usr/bin/zenkai-desktop + /usr/share/zenkai-desktop/renderer/index.html
+        let deb_bin_dir = dir.join("usr/bin");
+        let deb_share_renderer = dir.join("usr/share/zenkai-desktop/renderer");
+        std::fs::create_dir_all(&deb_bin_dir).unwrap();
+        std::fs::create_dir_all(&deb_share_renderer).unwrap();
+        let deb_bin = deb_bin_dir.join("zenkai-desktop");
+        std::fs::write(&deb_bin, b"deb-bin").unwrap();
+        std::fs::write(deb_share_renderer.join("index.html"), b"<html></html>").unwrap();
+
+        let deb_cap = detect_self_update_capability(&deb_bin, None);
+        assert!(!deb_cap.supported);
+        assert_eq!(deb_cap.install_kind, InstallPackageKind::Deb);
+        assert!(deb_cap
+            .manual_upgrade_hint
+            .as_deref()
+            .unwrap_or("")
+            .contains("apt install"));
+
+        // AppImage runtime detection via $APPIMAGE or mount path
+        let appimage_cap = detect_self_update_capability(
+            Path::new("/tmp/.mount_Zenkai123/usr/bin/zenkai-desktop"),
+            Some("/home/user/Zenkai-Desktop.AppImage"),
+        );
+        assert!(!appimage_cap.supported);
+        assert_eq!(appimage_cap.install_kind, InstallPackageKind::AppImage);
+
+        // Portable layout: sibling renderer/index.html exists -> supported
+        let port_dir = dir.join("portable");
+        std::fs::create_dir_all(port_dir.join("renderer")).unwrap();
+        let port_bin = port_dir.join("zenkai-desktop");
+        std::fs::write(&port_bin, b"port-bin").unwrap();
+        std::fs::write(port_dir.join("renderer/index.html"), b"<html></html>").unwrap();
+        let port_cap = detect_self_update_capability(&port_bin, None);
+        assert!(port_cap.supported);
+        assert_eq!(port_cap.install_kind, InstallPackageKind::Portable);
+
+        // Staged archive update refuses .deb layout before writing anything
+        let manifest = SignedReleaseManifest {
+            version: "1.3.1".into(),
+            target_os: "linux".into(),
+            target_arch: "x86_64".into(),
+            asset_name: "zenkai-desktop-rust-1.3.1-linux-x86_64.tar.gz".into(),
+            asset_url:
+                "https://releases.example.com/v1.3.1/zenkai-desktop-rust-1.3.1-linux-x86_64.tar.gz"
+                    .into(),
+            package_format: Some("tar.gz".into()),
+            sha256: "0".repeat(64),
+            issued_at_unix: 100,
+            expires_at_unix: 200,
+            manifest_seq: 1,
+        };
+        let dummy_archive = dir.join("dummy.tar.gz");
+        std::fs::write(&dummy_archive, b"not-even-read").unwrap();
+        let err = run_staged_archive_update_with_health_check(
+            &dummy_archive,
+            &manifest,
+            &deb_bin,
+            |_| true,
+        )
+        .expect_err(".deb layout must fail closed before locking/extracting");
+        assert!(err.to_string().contains(".deb"), "err was: {err}");
+        assert!(!deb_bin_dir.join("renderer").exists());
+        assert!(!deb_bin.with_extension("update.lock").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

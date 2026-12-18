@@ -1,13 +1,47 @@
 pub mod anime_stream;
+pub mod auth;
 pub mod extensions;
+pub mod home;
+pub mod library;
 pub mod manga;
 pub mod movies;
 pub mod novel;
+pub mod progress;
+pub mod schedule;
+pub mod shield;
 pub mod social;
 pub use anime_stream::{
     default_anime_servers, fetch_anime_servers, fetch_episode_subtitles, fetch_filler_episodes,
     fetch_jikan_anime_search, fetch_kitsu_anime_search, forward_zenkai_api_json, proxy_fetch_asset,
     resolve_anime_stream, ResolvedStream, ServerOption, SkipRange, SubtitleTrack,
+    zenkai_api_base,
+};
+
+pub use auth::{
+    get_me, login, logout, register, LoginRequest, LoginResponse, RegisterRequest,
+    RegisterResponse, UserProfile as AuthUserProfile,
+};
+
+pub use library::{
+    batch_sync_library, get_library, remove_library_entry, upsert_library_entry, LibraryEntry,
+    LibraryFilters, LibraryResponse,
+};
+
+pub use progress::{
+    clear_progress, get_continue_watching, get_progress, remove_progress, save_progress,
+    user_sync, ProgressEntry, ProgressFilters, ProgressResponse, UserSyncRequest, UserSyncResponse,
+};
+
+pub use home::{
+    fetch_anime_catalog as fetch_v1_anime_catalog, fetch_genres as fetch_v1_genres,
+    fetch_home as fetch_v1_home, AnimeCatalogFilters, AnimeCatalogResponse,
+};
+
+pub use schedule::{
+    fetch_recent as fetch_v1_schedule_recent, fetch_schedule as fetch_v1_schedule,
+    fetch_today as fetch_v1_schedule_today, fetch_upcoming as fetch_v1_schedule_upcoming,
+    fetch_week as fetch_v1_schedule_week, sync_anime as sync_v1_schedule_anime, ScheduleFilters,
+    ScheduleItem, ScheduleResponse,
 };
 pub use extensions::{
     browse_stremio_catalog, curated_stremio_addons, fetch_stremio_manifest, fetch_stremio_meta,
@@ -127,9 +161,46 @@ fn summary_from_anilist_json(m: &serde_json::Value, media_type: &str) -> AnimeSu
     }
 }
 
-/// Builds a reqwest client with bounded timeout and per-hop SSRF redirect validation.
-pub fn safe_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
-    let policy = Policy::custom(|attempt| {
+/// Builds an API URL safely by validating and percent-encoding each path segment.
+pub(crate) fn build_api_url(base: &str, segments: &[&str]) -> Result<String> {
+    let clean_base = base.trim().trim_end_matches('/');
+    let mut url = reqwest::Url::parse(clean_base)?;
+    {
+        let mut path_mut = url
+            .path_segments_mut()
+            .map_err(|_| anyhow::anyhow!("API base URL cannot be a base"))?;
+        path_mut.pop_if_empty();
+        for seg in segments {
+            let trimmed = seg.trim();
+            anyhow::ensure!(
+                !trimmed.is_empty()
+                    && trimmed != "."
+                    && trimmed != ".."
+                    && !trimmed.contains('/')
+                    && !trimmed.contains('\\')
+                    && !trimmed.contains('?')
+                    && !trimmed.contains('#')
+                    && !trimmed.chars().any(char::is_control),
+                "invalid API path segment"
+            );
+            path_mut.push(trimmed);
+        }
+    }
+    Ok(url.into())
+}
+
+/// Sanitizes and bounds upstream error text so logs/errors do not leak oversized payloads or control chars.
+pub(crate) fn redact_error_snippet(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control() || *c == ' ')
+        .take(200)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn safe_redirect_policy() -> Policy {
+    Policy::custom(|attempt| {
         if attempt.previous().len() >= 5 {
             return attempt.error("too many redirects (max 5)");
         }
@@ -138,12 +209,55 @@ pub fn safe_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
             return attempt.error(format!("blocked SSRF redirect target: {err}"));
         }
         attempt.follow()
-    });
+    })
+}
 
+fn safe_zenkai_redirect_policy(expected_host: String) -> Policy {
+    Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects (max 5)");
+        }
+        if attempt.url().host_str() != Some(expected_host.as_str()) {
+            return attempt.error("blocked Shield token redirect to another host");
+        }
+        if let Err(err) = validate_external_url(attempt.url().as_str()) {
+            return attempt.error(format!("blocked SSRF redirect target: {err}"));
+        }
+        attempt.follow()
+    })
+}
+
+/// Builds a reqwest client with bounded timeout and per-hop SSRF redirect validation.
+pub fn safe_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
-        .redirect(policy)
+        .redirect(safe_redirect_policy())
         .user_agent("ZenkaiDesktop-Rust/0.2")
+        .build()?)
+}
+
+/// Builds a safe client carrying the current short-lived Shield proof token.
+pub async fn safe_zenkai_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
+    let token = shield::get_token().await?;
+    let base = anime_stream::zenkai_api_base();
+    let expected_host = reqwest::Url::parse(&base)?
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("Zenkai API base is missing a host"))?
+        .to_owned();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::HeaderName::from_static("x-zenkai-shield"),
+        reqwest::header::HeaderValue::from_str(&token)?,
+    );
+    headers.insert(
+        reqwest::header::ACCEPT_LANGUAGE,
+        reqwest::header::HeaderValue::from_static("en-US,en;q=0.9"),
+    );
+    Ok(reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .redirect(safe_zenkai_redirect_policy(expected_host))
+        .user_agent("ZenkaiDesktop-Rust/0.2")
+        .default_headers(headers)
         .build()?)
 }
 

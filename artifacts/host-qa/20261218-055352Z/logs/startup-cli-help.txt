@@ -1,0 +1,13 @@
+zenkai-ui 1.3.0
+Usage: zenkai-ui [OPTIONS]
+
+Options:
+--help, -h                  Print this help message and exit
+--version                   Print version and exit
+--probe                     Probe GPU adapters, libmpv, and platform capabilities
+--self-check [--data-dir D] Verify SQLite storage integrity and exit
+--playback-smoke <path|url> Decode and verify a non-black video frame via libmpv
+--apply-update --manifest M --signature S --asset A [--data-dir D]
+--route <path>              Start GUI on an initial app route
+--data-dir <dir>            Use an isolated application data directory
+--gpu-bench | --realtime-bench [secs] | --playback-matrix [secs] | --soak-720p [secs]

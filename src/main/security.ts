@@ -1,7 +1,7 @@
 import { app, session, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ALLOWED_ORIGINS } from "../shared/config";
 import { getActiveRendererPath } from "./renderer-updater";
 import { log } from "./logger";
@@ -18,12 +18,131 @@ const CSP =
   "connect-src 'self' https: blob: data:; font-src 'self' data: https://fonts.gstatic.com; " +
   "frame-src 'self' blob: https:; object-src 'none'; base-uri 'none';";
 
-function isAllowedOrigin(url: string): boolean {
+const ALLOWED_SUBFRAME_EMBED_DOMAINS = [
+  "youtube.com",
+  "youtube-nocookie.com",
+  "cdn.4animo.xyz",
+  "flixera.co",
+  "zangetsu.cc",
+  "megacloud.tv",
+  "rapid-cloud.ru",
+  "rabbitstream.net",
+  "animesalt.cc",
+  "animesalt.to",
+  "animesalt.cx",
+  "animesalt.ro",
+  "animesalt.ac",
+  "novuscloud.buzz",
+  "megaplay.buzz",
+  "vidnest.fun",
+  "yumezone.qzz.io",
+  "videasy.net",
+  "vidzee.net",
+  "moviebox.ph",
+  "movieboxonline.net",
+  "rozgarlelo.modiplay.xyz",
+  "vidbolt.xyz",
+  "vidout.pages.dev",
+  "vidlink.pro",
+  "player.smashystream.com",
+  "vidsrc.pm",
+] as const;
+
+export function isAllowedOrigin(
+  url: string,
+  isPackaged = app.isPackaged,
+): boolean {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === "file:" || parsed.protocol === "data:") return true;
-    if (!app.isPackaged && parsed.origin === "http://localhost:5173") return true;
+    if (parsed.protocol === "file:") {
+      // Treat only the active packaged renderer document as trusted. Arbitrary
+      // local HTML must not inherit the preload bridge or privileged IPC.
+      return path.resolve(fileURLToPath(parsed)) === path.resolve(getActiveRendererPath());
+    }
+    if (!isPackaged && parsed.origin === "http://localhost:5173") return true;
     return (ALLOWED_ORIGINS as readonly string[]).includes(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
+export function isTrustedCorsInitiator(
+  initiator: string | undefined,
+  isPackaged = app.isPackaged,
+): { trusted: boolean; allowOrigin?: string; allowCredentials: boolean } {
+  if (!initiator || initiator === "null") {
+    return { trusted: false, allowCredentials: false };
+  }
+  if (initiator === "file://" || initiator.startsWith("file:///")) {
+    // Non-credentialed wildcard allows local file:// renderer fetches without exposing
+    // credentialed responses to opaque/null origins.
+    return { trusted: true, allowOrigin: "*", allowCredentials: false };
+  }
+  try {
+    const parsed = new URL(initiator);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { trusted: false, allowCredentials: false };
+    }
+    if (!isPackaged && parsed.origin === "http://localhost:5173") {
+      return {
+        trusted: true,
+        allowOrigin: parsed.origin,
+        allowCredentials: true,
+      };
+    }
+    if ((ALLOWED_ORIGINS as readonly string[]).includes(parsed.origin)) {
+      return {
+        trusted: true,
+        allowOrigin: parsed.origin,
+        allowCredentials: true,
+      };
+    }
+  } catch {
+    return { trusted: false, allowCredentials: false };
+  }
+  return { trusted: false, allowCredentials: false };
+}
+
+export function applyCorsHeadersForInitiator(
+  headers: Record<string, string[]>,
+  initiator: string | undefined,
+  isPackaged = app.isPackaged,
+): boolean {
+  const policy = isTrustedCorsInitiator(initiator, isPackaged);
+  if (!policy.trusted || !policy.allowOrigin) {
+    return false;
+  }
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase().startsWith("access-control-allow-")) {
+      delete headers[key];
+    }
+  }
+  headers["Access-Control-Allow-Origin"] = [policy.allowOrigin];
+  if (policy.allowCredentials) {
+    headers["Access-Control-Allow-Credentials"] = ["true"];
+  }
+  headers["Access-Control-Allow-Methods"] = [
+    "GET, POST, PUT, DELETE, OPTIONS, HEAD, PATCH",
+  ];
+  headers["Access-Control-Allow-Headers"] = ["*"];
+  headers["Access-Control-Expose-Headers"] = ["*"];
+  return true;
+}
+
+function isAllowedSubFrameTarget(
+  url: string,
+  isPackaged = app.isPackaged,
+): boolean {
+  if (isAllowedOrigin(url, isPackaged)) return true;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_SUBFRAME_EMBED_DOMAINS.some(
+      (d) => host === d || host.endsWith(`.${d}`),
+    );
   } catch {
     return false;
   }
@@ -49,12 +168,14 @@ function openExternalSafe(url: string): void {
 // requested by our own UI (app origin or no referrer) may reach the system browser.
 function isAppReferrer(
   referrer: string | { url: string } | undefined,
+  isPackaged = app.isPackaged,
 ): boolean {
   const raw = typeof referrer === "string" ? referrer : referrer?.url;
   if (!raw) return true;
   try {
     const u = new URL(raw);
-    if (u.protocol === "file:" || u.protocol === "data:") return true;
+    if (u.protocol === "file:") return true;
+    if (!isPackaged && u.origin === "http://localhost:5173") return true;
     return (ALLOWED_ORIGINS as readonly string[]).includes(u.origin);
   } catch {
     return false;
@@ -137,11 +258,10 @@ export function registerSecurity(): void {
       if (isZenkai) {
         requestHeaders["Origin"] = "https://zenkaii.pages.dev";
         requestHeaders["Referer"] = "https://zenkaii.pages.dev/";
-        requestHeaders["X-Zenkai-Barrier"] = "zenkai-barrier-apk-2026-v1";
       }
       requestHeaders["User-Agent"] =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
-      log.security.debug(`Injected barrier & origin headers -> ${details.url}`);
+      log.security.debug(`Injected trusted app origin headers -> ${details.url}`);
       callback({ requestHeaders });
     },
   );
@@ -174,12 +294,7 @@ export function registerSecurity(): void {
     const headers = { ...details.responseHeaders };
     let changed = false;
 
-    const isAppOrigin =
-      details.url.startsWith("file:") ||
-      (!app.isPackaged && details.url.startsWith("http://localhost:5173")) ||
-      (ALLOWED_ORIGINS as readonly string[]).some((o) =>
-        details.url.startsWith(o),
-      );
+    const isAppOrigin = isAllowedOrigin(details.url);
 
     if (
       isAppOrigin &&
@@ -194,8 +309,11 @@ export function registerSecurity(): void {
       changed = true;
     }
 
-    // Allow iframes (trailers, embed players) to render without being blocked by X-Frame-Options or frame-ancestors
-    if (details.resourceType === "subFrame") {
+    // Allow approved player/trailer iframes to render without being blocked by X-Frame-Options or frame-ancestors
+    if (
+      details.resourceType === "subFrame" &&
+      isAllowedSubFrameTarget(details.url)
+    ) {
       for (const key of Object.keys(headers)) {
         const lk = key.toLowerCase();
         if (lk === "x-frame-options") {
@@ -213,22 +331,16 @@ export function registerSecurity(): void {
       }
     }
 
-    // Normalize CORS for renderer API / XHR / fetch requests so Chromium never blocks internal app data fetches
-    const isFetch = details.resourceType === "xhr" || (details.resourceType as string) === "fetch";
+    // Restrict CORS normalization strictly to trusted app initiators; untrusted origins/iframes
+    // must never receive reflected Access-Control-Allow-Origin + Allow-Credentials: true.
+    const isFetch =
+      details.resourceType === "xhr" ||
+      (details.resourceType as string) === "fetch";
     if (isFetch) {
       const initiator = (details as { initiator?: string }).initiator;
-      const allowedOrigin = initiator || (!app.isPackaged ? "http://localhost:5173" : "*");
-      for (const key of Object.keys(headers)) {
-        if (key.toLowerCase().startsWith("access-control-allow-")) {
-          delete headers[key];
-        }
+      if (applyCorsHeadersForInitiator(headers, initiator, app.isPackaged)) {
+        changed = true;
       }
-      headers["Access-Control-Allow-Origin"] = [allowedOrigin];
-      headers["Access-Control-Allow-Credentials"] = ["true"];
-      headers["Access-Control-Allow-Methods"] = ["GET, POST, PUT, DELETE, OPTIONS, HEAD, PATCH"];
-      headers["Access-Control-Allow-Headers"] = ["*"];
-      headers["Access-Control-Expose-Headers"] = ["*"];
-      changed = true;
     }
 
     callback(changed ? { responseHeaders: headers } : {});

@@ -36,6 +36,7 @@ export function UpdatePrompt() {
     //    and 'available' cannot clobber an in-progress download state.
     const unbind = window.zenkai.app.onStatus((s) => {
       setStatus((prev) => {
+        if (s.status === 'restarting') return prev
         if (
           s.status === 'available' &&
           (prev.status === 'downloading' ||
@@ -71,6 +72,13 @@ export function UpdatePrompt() {
                 notes: res.notes,
                 releaseDate: res.releaseDate,
                 releaseUrl: res.releaseUrl,
+                currentVersion: res.currentVersion ?? prev.currentVersion,
+                selfUpdateSupported: res.selfUpdateSupported ?? prev.selfUpdateSupported,
+                installKind: res.installKind ?? prev.installKind,
+                selfUpdateReason:
+                  res.selfUpdateReason !== undefined ? res.selfUpdateReason : prev.selfUpdateReason,
+                manualUpgradeHint:
+                  res.manualUpgradeHint !== undefined ? res.manualUpgradeHint : prev.manualUpgradeHint,
               }
             })
           }
@@ -110,6 +118,11 @@ export function UpdatePrompt() {
           notes: res.notes,
           releaseDate: res.releaseDate,
           releaseUrl: res.releaseUrl,
+          currentVersion: res.currentVersion,
+          selfUpdateSupported: res.selfUpdateSupported,
+          installKind: res.installKind,
+          selfUpdateReason: res.selfUpdateReason,
+          manualUpgradeHint: res.manualUpgradeHint,
         })
       } else {
         setStatus({ status: 'not-available' })
@@ -237,32 +250,61 @@ export function UpdatePrompt() {
               </div>
             )}
 
-            <div className="mt-1 flex gap-2">
-              <button
-                type="button"
-                onClick={handleDownload}
-                disabled={downloadRequested}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg shadow-lg shadow-accent/20 transition-transform hover:brightness-110 active:scale-95 disabled:opacity-60"
-              >
-                <ArrowDownToLine className="size-3.5" />
-                <span>{downloadRequested ? 'Starting…' : 'Update Now'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleLater}
-                className="rounded-xl border border-border bg-white/[0.04] px-3 py-2 text-xs font-semibold text-muted transition hover:bg-white/[0.08] hover:text-foreground active:scale-95"
-              >
-                Later
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={handleReleaseNotes}
-              className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-muted transition hover:bg-white/[0.06] hover:text-foreground active:scale-95"
-            >
-              <ExternalLink className="size-3" />
-              <span>View Release Notes</span>
-            </button>
+            {status.selfUpdateSupported === false ? (
+              <div className="space-y-2">
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-200">
+                  {status.manualUpgradeHint ||
+                    status.selfUpdateReason ||
+                    'Automatic in-app updates are disabled for this package format. Please upgrade manually.'}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleReleaseNotes}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg shadow-lg shadow-accent/20 transition-transform hover:brightness-110 active:scale-95"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>Download Update</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLater}
+                    className="rounded-xl border border-border bg-white/[0.04] px-3 py-2 text-xs font-semibold text-muted transition hover:bg-white/[0.08] hover:text-foreground active:scale-95"
+                  >
+                    Later
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mt-1 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    disabled={downloadRequested}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg shadow-lg shadow-accent/20 transition-transform hover:brightness-110 active:scale-95 disabled:opacity-60"
+                  >
+                    <ArrowDownToLine className="size-3.5" />
+                    <span>{downloadRequested ? 'Starting…' : 'Update Now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLater}
+                    className="rounded-xl border border-border bg-white/[0.04] px-3 py-2 text-xs font-semibold text-muted transition hover:bg-white/[0.08] hover:text-foreground active:scale-95"
+                  >
+                    Later
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleReleaseNotes}
+                  className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-muted transition hover:bg-white/[0.06] hover:text-foreground active:scale-95"
+                >
+                  <ExternalLink className="size-3" />
+                  <span>View Release Notes</span>
+                </button>
+              </>
+            )}
           </>
         )}
 

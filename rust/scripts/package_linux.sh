@@ -31,7 +31,7 @@ bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL+1)); }
 check() { if [ "$1" -eq 0 ]; then ok "$2"; else bad "$2"; fi; }
 
 step "Release build (dev trust key explicitly opted in — development artifact)"
-( cd "$ROOT" && ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui )
+( cd "$ROOT" && ZENKAI_BUILD_VERSION="${PKG_VERSION}" ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui )
 BIN="$ROOT/target/release/zenkai-ui"
 
 step ".deb package build (mirrors CI)"
@@ -55,9 +55,12 @@ EOF
 cat > "$DEBROOT/usr/share/applications/zenkai-desktop.desktop" <<'EOF'
 [Desktop Entry]
 Name=Zenkai Desktop
-Exec=/usr/bin/zenkai-desktop
+Exec=/usr/bin/zenkai-desktop %u
 Type=Application
+Terminal=false
 Categories=AudioVideo;Video;
+StartupWMClass=zenkai-ui
+MimeType=x-scheme-handler/zenkai;
 EOF
 dpkg-deb --build "$DEBROOT" "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > /dev/null
 check $? ".deb built"
@@ -163,10 +166,13 @@ Categories=AudioVideo;Video;
 Icon=zenkai-desktop
 EOF
 cp "$APPDIR/zenkai-desktop.desktop" "$APPDIR/usr/share/applications/zenkai-desktop.desktop"
-# Tiny placeholder icon (valid PNG) so appimagetool's desktop-file validation
-# passes. The pinned 1.9.0 release requires it BOTH at the AppDir root and in
-# the hicolor theme path.
-python3 - "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" <<'PY'
+# Copy real repository icon if available, otherwise generate a valid fallback PNG
+# so appimagetool's desktop-file validation passes (required at both AppDir root
+# and hicolor theme path).
+if [ -f "$ROOT/../resources/icon.png" ]; then
+  cp "$ROOT/../resources/icon.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png"
+else
+  python3 - "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" <<'PY'
 import struct, zlib, sys
 w = h = 32
 raw = b''.join(b'\x00' + b'\x33\x66\x99' * w for _ in range(h))
@@ -176,6 +182,7 @@ def chunk(t, d):
 ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
 open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 PY
+fi
 cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" "$APPDIR/zenkai-desktop.png"
 DIST="$ROOT/target/dist"
 mkdir -p "$DIST"
@@ -199,6 +206,9 @@ check $? "AppImage launches and reports version"
 grep -q "zenkai-ui ${PKG_VERSION}" "$WORK/appimage_ver.txt" && ok "AppImage identity verified" || bad "AppImage identity"
 "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --self-check --data-dir "$WORK/appimage_data" > "$WORK/appimage_check.txt" 2>&1
 check $? "AppImage self-check (isolated data dir)"
+"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --probe > "$WORK/appimage_probe.txt" 2>&1
+check $? "AppImage --probe"
+grep -q "libmpv_available" "$WORK/appimage_probe.txt" && ok "AppImage probe reports libmpv status" || bad "AppImage probe output"
 
 step "Checksums of produced artifacts"
 ( cd "$WORK" && sha256sum "Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" >> SHA256SUMS.txt && cat SHA256SUMS.txt )

@@ -8,6 +8,7 @@ import { DEFAULT_MANGA, getReading, loadPrefs, savePrefs, saveReading, type Mang
 import { cn } from '../lib/utils'
 import { fetchMangaChapters, fetchMangaPages, proxiedImage, type MangaChapterRef } from '../services/manga'
 import { saveMangaChapterOffline, getOfflineChapter } from '../lib/offline/chapter-cache'
+import { withProxyCapability } from '../lib/shield'
 import { ErrorState } from '../components/ErrorState'
 import { Skeleton } from '../components/Skeleton'
 import NotFoundPage from './NotFoundPage'
@@ -35,6 +36,13 @@ function PageImg({ src, alt, source, eager, className, onReady }: { src: string;
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const url = attempt === 1 ? proxiedImage(src, source) : attempt >= 2 ? `${src}${src.includes('?') ? '&' : '?'}r=${attempt}` : src
+  const [authorizedUrl, setAuthorizedUrl] = useState(url)
+  useEffect(() => {
+    let active = true
+    const resolve = attempt === 1 ? withProxyCapability(url) : Promise.resolve(url)
+    void resolve.then((next) => { if (active) setAuthorizedUrl(next) })
+    return () => { active = false }
+  }, [attempt, url])
   const failed = attempt >= 3
 
   if (failed)
@@ -60,7 +68,7 @@ function PageImg({ src, alt, source, eager, className, onReady }: { src: string;
     <div className={cn('relative w-full', !loaded && 'aspect-[2/3]')}>
       {!loaded && <Skeleton className="absolute inset-0 rounded-none" />}
       <img
-        src={url}
+        src={authorizedUrl}
         alt={alt}
         referrerPolicy="no-referrer"
         loading={eager ? 'eager' : 'lazy'}

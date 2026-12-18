@@ -5,14 +5,14 @@ use std::sync::Arc;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::WindowBuilder;
+use tao::window::{Fullscreen, WindowBuilder};
 use wry::http::{header::CONTENT_TYPE, Response, StatusCode};
 use wry::WebViewBuilder;
 use zenkai_api::proxy_fetch_asset;
 use zenkai_core::discord_rpc::shutdown_presence;
 use zenkai_core::os_hooks::{
-    single_instance_socket_path, start_linux_tray, start_power_pause_listener,
-    start_single_instance_listener, InstanceEvent, PowerEvent, TrayEvent,
+    single_instance_socket_path, start_linux_tray, start_power_pause_listener_guarded,
+    start_single_instance_listener, InstanceEvent, PowerEvent, PowerPauseGuard, TrayEvent,
 };
 use zenkai_core::platform::DeepLinkAction;
 use zenkai_core::validate_external_url;
@@ -24,6 +24,8 @@ pub enum UserEvent {
         name: String,
         payload: serde_json::Value,
     },
+    SetFullscreen(bool),
+    RestartApp(PathBuf),
     Tray(TrayEvent),
     Instance(InstanceEvent),
     Power(PowerEvent),
@@ -107,6 +109,109 @@ fn mime_for_path(path: &Path) -> &'static str {
     }
 }
 
+pub fn is_allowed_navigation_uri(uri: &str) -> bool {
+    if uri == "about:blank" {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(uri) else {
+        return false;
+    };
+    if parsed.scheme() != "zenkai-app" || parsed.host_str() != Some("localhost") {
+        return false;
+    }
+    let trimmed = parsed.path().trim_start_matches('/');
+    let first_seg = trimmed.split('/').next().unwrap_or("");
+    !matches!(first_seg, "__proxy" | "__player-frame")
+}
+
+pub fn sanitize_proxy_content_type(raw_ctype: &str) -> Result<String, StatusCode> {
+    let clean_header: String = raw_ctype
+        .chars()
+        .filter(|&c| c != '\r' && c != '\n' && !c.is_control())
+        .collect();
+    let media_type = clean_header
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(
+        media_type.as_str(),
+        "text/html"
+            | "application/xhtml+xml"
+            | "image/svg+xml"
+            | "text/javascript"
+            | "application/javascript"
+            | "application/x-javascript"
+            | "application/ecmascript"
+            | "text/ecmascript"
+            | "application/xml"
+            | "text/xml"
+    ) {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    if media_type.is_empty() {
+        Ok("application/octet-stream".to_string())
+    } else {
+        Ok(clean_header.trim().to_string())
+    }
+}
+
+pub fn validate_external_launch_uri(raw: &str) -> anyhow::Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        anyhow::bail!("empty or oversized external URI");
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | '&' | '|' | ';' | '$' | '>' | '<' | '^' | '!' | '(' | ')'
+            )
+    }) {
+        anyhow::bail!("unsafe characters in external URI");
+    }
+    let parsed = url::Url::parse(trimmed)?;
+    match parsed.scheme() {
+        "https" => {
+            validate_external_url(trimmed)?;
+            Ok(trimmed.to_string())
+        }
+        "mailto" => {
+            if parsed.path().is_empty() {
+                anyhow::bail!("empty mailto recipient");
+            }
+            Ok(trimmed.to_string())
+        }
+        other => anyhow::bail!("disallowed external URI scheme: {other}"),
+    }
+}
+
+fn spawn_external_browser(safe_uri: &str) {
+    #[cfg(target_os = "linux")]
+    if let Ok(mut child) = std::process::Command::new("xdg-open").arg(safe_uri).spawn() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(mut child) = std::process::Command::new("open").arg(safe_uri).spawn() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    #[cfg(target_os = "windows")]
+    if let Ok(mut child) = std::process::Command::new("explorer.exe")
+        .arg(safe_uri)
+        .spawn()
+    {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 fn serve_static_asset(web_root: &Path, uri_path: &str) -> Response<Cow<'static, [u8]>> {
     let normalized = if let Some(idx) = uri_path.find("/assets/") {
         &uri_path[idx + 1..]
@@ -114,6 +219,15 @@ fn serve_static_asset(web_root: &Path, uri_path: &str) -> Response<Cow<'static, 
         uri_path.trim_start_matches('/')
     };
     let rel = normalized;
+    let first_seg = rel.trim_start_matches('/').split('/').next().unwrap_or("");
+    if matches!(first_seg, "__proxy" | "__player-frame" | "api") {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header("X-Content-Type-Options", "nosniff")
+            .body(Cow::Borrowed(b"Not Found" as &[u8]))
+            .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8])));
+    }
     let candidate = if rel.is_empty() {
         web_root.join("index.html")
     } else {
@@ -262,6 +376,8 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
       close: () => invoke("player:close"),
       seek: (position) => invoke("player:seek", {{ position }}),
       setMuted: (muted) => invoke("player:setMuted", {{ muted }}),
+      setVolume: (volume) => invoke("player:setVolume", {{ volume }}),
+      setFullscreen: (fullscreen) => invoke("player:setFullscreen", {{ fullscreen }}),
       setSpeed: (speed) => invoke("player:setSpeed", {{ speed }}),
       setUpscale: (enabled) => invoke("player:setUpscale", {{ enabled }}),
       renderFrame: (width, height) => invoke("player:renderFrame", {{ width, height }}),
@@ -310,13 +426,13 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
 
   const origFetch = window.fetch.bind(window);
   window.fetch = async function(input, init) {{
+    let apiPath = null;
     try {{
       const rawUrl = typeof input === "string" ? input : (input && input.url) || "";
       const rewrittenProxy = rewriteProxyUrl(rawUrl);
       if (rewrittenProxy !== rawUrl) {{
         return origFetch(rewrittenProxy, init);
       }}
-      let apiPath = null;
       if (rawUrl.startsWith("https://zenkaii.pages.dev/api/")) {{
         apiPath = rawUrl.slice("https://zenkaii.pages.dev".length);
       }} else if (rawUrl.startsWith("zenkai-app://localhost/api/")) {{
@@ -324,18 +440,36 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
       }} else if (rawUrl.startsWith("/api/")) {{
         apiPath = rawUrl;
       }}
-      if (apiPath) {{
-        try {{
-          const data = await invoke("api:fetch", {{ path: apiPath }});
-          return new Response(JSON.stringify(data), {{
-            status: 200,
-            headers: {{ "Content-Type": "application/json" }},
-          }});
-        }} catch (_bridgeErr) {{
-          // Fall through to network only if Rust route is not mapped
-        }}
-      }}
     }} catch (_e) {{}}
+    if (apiPath) {{
+      const isReq = typeof Request !== "undefined" && input instanceof Request;
+      const method = String((init && init.method) || (isReq && input.method) || "GET").toUpperCase();
+      const headers = {{}};
+      try {{
+        const rawHdrs = (init && init.headers) || (isReq ? input.headers : undefined);
+        if (rawHdrs) {{
+          new Headers(rawHdrs).forEach((v, k) => {{ headers[k] = v; }});
+        }}
+      }} catch (_he) {{}}
+      let body = null;
+      if (init && init.body !== undefined && init.body !== null) {{
+        body = typeof init.body === "string" ? init.body : String(init.body);
+      }} else if (isReq && method !== "GET" && method !== "HEAD") {{
+        try {{ body = await input.clone().text(); }} catch (_be) {{}}
+      }}
+      try {{
+        const data = await invoke("api:fetch", {{ path: apiPath, method, headers, body }});
+        return new Response(JSON.stringify(data), {{
+          status: 200,
+          headers: {{ "Content-Type": "application/json" }},
+        }});
+      }} catch (bridgeErr) {{
+        return new Response(
+          JSON.stringify({{ error: (bridgeErr && bridgeErr.message) || "API bridge request failed" }}),
+          {{ status: 502, headers: {{ "Content-Type": "application/json" }} }}
+        );
+      }}
+    }}
     return origFetch(input, init);
   }};
 
@@ -370,9 +504,39 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
     )
 }
 
+fn cleanup_on_exit(
+    state: &BridgeState,
+    power_guard: &mut Option<PowerPauseGuard>,
+    remove_instance_socket: bool,
+) {
+    state.pause_active_mpv();
+    if let Ok(mut guard) = state.mpv.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.pending_seek_after_load.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.upscaler.lock() {
+        *guard = None;
+    }
+    if let Ok(mut cancels) = state.download_cancels.lock() {
+        for (_, tx) in cancels.drain() {
+            let _ = tx.send(true);
+        }
+    }
+    shutdown_presence();
+    if let Some(mut g) = power_guard.take() {
+        g.shutdown();
+    }
+    if remove_instance_socket {
+        let _ = std::fs::remove_file(single_instance_socket_path());
+    }
+}
+
 pub fn run_webview_app(
     initial_route: Option<String>,
     disable_startup_update_check: bool,
+    data_dir_override: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     let web_dir = resolve_web_dist_dir().ok_or_else(|| {
         anyhow::anyhow!(
@@ -380,7 +544,10 @@ pub fn run_webview_app(
         )
     })?;
 
-    let state = BridgeState::new()?;
+    let is_screenshot_mode = std::env::var("ZENKAI_SCREENSHOT_PATH").is_ok();
+    let manage_single_instance = data_dir_override.is_none() && !is_screenshot_mode;
+    let restart_data_dir = data_dir_override.clone();
+    let state = BridgeState::new_with_data_dir(data_dir_override)?;
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -415,18 +582,22 @@ pub fn run_webview_app(
         });
     }
 
-    // Single-instance deep-link listener
-    if let Some(rx) = start_single_instance_listener(single_instance_socket_path()) {
-        let dl_proxy = proxy.clone();
-        std::thread::spawn(move || {
-            while let Ok(ev) = rx.recv() {
-                let _ = dl_proxy.send_event(UserEvent::Instance(ev));
-            }
-        });
+    // Single-instance deep-link listener (skipped when running with an isolated --data-dir or screenshot mode)
+    if manage_single_instance {
+        if let Some(rx) = start_single_instance_listener(single_instance_socket_path()) {
+            let dl_proxy = proxy.clone();
+            std::thread::spawn(move || {
+                while let Ok(ev) = rx.recv() {
+                    let _ = dl_proxy.send_event(UserEvent::Instance(ev));
+                }
+            });
+        }
     }
 
-    // System sleep/wake watcher
-    if let Some(rx) = start_power_pause_listener() {
+    // System sleep/wake watcher (guarded so dbus-monitor is terminated & reaped on exit)
+    let mut power_guard: Option<PowerPauseGuard> = None;
+    if let Some((rx, guard)) = start_power_pause_listener_guarded() {
+        power_guard = Some(guard);
         let sleep_proxy = proxy.clone();
         std::thread::spawn(move || {
             while let Ok(ev) = rx.recv() {
@@ -463,7 +634,21 @@ pub fn run_webview_app(
     let ev_proxy = proxy.clone();
     rt.spawn(async move {
         while let Some((name, payload)) = ev_rx.recv().await {
-            let _ = ev_proxy.send_event(UserEvent::EmitEvent { name, payload });
+            if name == "__internal:setFullscreen" {
+                let fs = payload
+                    .get("fullscreen")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let _ = ev_proxy.send_event(UserEvent::SetFullscreen(fs));
+            } else if name == "__internal:restartApp" {
+                if let Some(exe) = payload.get("exe").and_then(|v| v.as_str()) {
+                    if !exe.is_empty() {
+                        let _ = ev_proxy.send_event(UserEvent::RestartApp(PathBuf::from(exe)));
+                    }
+                }
+            } else {
+                let _ = ev_proxy.send_event(UserEvent::EmitEvent { name, payload });
+            }
         }
     });
 
@@ -542,15 +727,27 @@ pub fn run_webview_app(
                         }
                     }
                     let resp = match proxy_fetch_asset(&target, referer.as_deref()).await {
-                        Ok((bytes, ctype)) => Response::builder()
-                            .status(StatusCode::OK)
-                            .header(CONTENT_TYPE, ctype)
-                            .header("Access-Control-Allow-Origin", "*")
-                            .body(Cow::Owned(bytes))
-                            .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
+                        Ok((bytes, ctype)) => match sanitize_proxy_content_type(&ctype) {
+                            Ok(safe_ctype) => Response::builder()
+                                .status(StatusCode::OK)
+                                .header(CONTENT_TYPE, safe_ctype)
+                                .header("X-Content-Type-Options", "nosniff")
+                                .header("Access-Control-Allow-Origin", "*")
+                                .body(Cow::Owned(bytes))
+                                .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
+                            Err(status) => Response::builder()
+                                .status(status)
+                                .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+                                .header("X-Content-Type-Options", "nosniff")
+                                .body(Cow::Borrowed(
+                                    b"Unsupported active content type from proxy" as &[u8],
+                                ))
+                                .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
+                        },
                         Err(_) => Response::builder()
                             .status(StatusCode::BAD_GATEWAY)
                             .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+                            .header("X-Content-Type-Options", "nosniff")
                             .body(Cow::Borrowed(b"Proxy fetch failed" as &[u8]))
                             .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
                     };
@@ -578,19 +775,10 @@ pub fn run_webview_app(
                 let _ = px_c.send_event(UserEvent::BridgeReply(resp));
             });
         })
-        .with_navigation_handler(|uri| {
-            uri.starts_with("zenkai-app://localhost/") || uri == "about:blank"
-        })
+        .with_navigation_handler(|uri| is_allowed_navigation_uri(&uri))
         .with_new_window_req_handler(|uri, _features| {
-            if validate_external_url(&uri).is_ok() {
-                #[cfg(target_os = "linux")]
-                let _ = std::process::Command::new("xdg-open").arg(&uri).spawn();
-                #[cfg(target_os = "macos")]
-                let _ = std::process::Command::new("open").arg(&uri).spawn();
-                #[cfg(target_os = "windows")]
-                let _ = std::process::Command::new("cmd")
-                    .args(["/C", "start", "", &uri])
-                    .spawn();
+            if let Ok(safe_uri) = validate_external_launch_uri(&uri) {
+                spawn_external_browser(&safe_uri);
             }
             wry::NewWindowResponse::Deny
         })
@@ -621,38 +809,43 @@ pub fn run_webview_app(
 
     #[cfg(target_os = "linux")]
     let webview = {
+        use std::sync::atomic::{AtomicU32, AtomicU64, Ordering as AtomicOrdering};
         use tao::platform::unix::WindowExtUnix;
-        use wry::WebViewBuilderExtUnix;
+        use webkit2gtk::WebViewExt;
+        use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
         let vbox = window
             .default_vbox()
             .ok_or_else(|| anyhow::anyhow!("tao window missing GTK vbox"))?;
-        builder.build_gtk(vbox)?
+        let wv = builder.build_gtk(vbox)?;
+        let wk = wv.webview();
+        let crash_count = Arc::new(AtomicU32::new(0));
+        let last_crash_ms = Arc::new(AtomicU64::new(0));
+        wk.connect_web_process_terminated(move |view, reason| {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let prev_ms = last_crash_ms.swap(now_ms, AtomicOrdering::Relaxed);
+            let count = if now_ms.saturating_sub(prev_ms) > 30_000 {
+                crash_count.store(1, AtomicOrdering::Relaxed);
+                1
+            } else {
+                crash_count.fetch_add(1, AtomicOrdering::Relaxed) + 1
+            };
+            tracing::error!("WebKitGTK web process terminated (reason={reason:?}, count={count})");
+            if count <= 2 {
+                view.load_uri("zenkai-app://localhost/");
+            } else {
+                let html = format!(
+                    "<!doctype html><html><body style=\"background:#09090b;color:#f4f4f5;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"max-width:460px;text-align:center;padding:24px;border:1px solid #27272a;border-radius:16px;background:#18181b;\"><h2 style=\"margin-top:0;\">Renderer Recovery Needed</h2><p style=\"color:#a1a1aa;font-size:14px;\">The WebKitGTK renderer process exited unexpectedly ({reason:?}).</p><button onclick=\"location.href='zenkai-app://localhost/'\" style=\"margin-top:12px;padding:10px 18px;border:0;border-radius:999px;background:#e11d48;color:#fff;font-weight:700;cursor:pointer;\">Reload Zenkai</button></div></body></html>"
+                );
+                view.load_html(&html, Some("zenkai-app://localhost/"));
+            }
+        });
+        wv
     };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window)?;
-
-    // Real libmpv state synchronization pump (emits "player:state" when MpvEngine is active)
-    {
-        let mpv_state = Arc::clone(&state);
-        let mpv_proxy = proxy.clone();
-        rt.spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
-            loop {
-                interval.tick().await;
-                if let Some(payload) = mpv_state.snapshot_player_state() {
-                    if mpv_proxy
-                        .send_event(UserEvent::EmitEvent {
-                            name: "player:state".to_string(),
-                            payload,
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        });
-    }
 
     #[cfg(target_os = "linux")]
     if let Ok(shot_path) = std::env::var("ZENKAI_SCREENSHOT_PATH") {
@@ -675,8 +868,7 @@ pub fn run_webview_app(
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                state.pause_active_mpv();
-                shutdown_presence();
+                cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(ue) => match ue {
@@ -694,6 +886,26 @@ pub fn run_webview_app(
                     );
                     let _ = webview.evaluate_script(&js);
                 }
+                UserEvent::SetFullscreen(fs) => {
+                    window.set_fullscreen(if fs {
+                        Some(Fullscreen::Borderless(None))
+                    } else {
+                        None
+                    });
+                }
+                UserEvent::RestartApp(exe) => {
+                    // Unlink the single-instance socket and clean up mpv/dbus-monitor
+                    // BEFORE spawning the updated binary.
+                    cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
+                    let mut cmd = std::process::Command::new(&exe);
+                    if let Some(ref d) = restart_data_dir {
+                        cmd.arg("--data-dir").arg(d);
+                    }
+                    if let Err(e) = cmd.spawn() {
+                        tracing::error!("Failed to relaunch updated binary {}: {e}", exe.display());
+                    }
+                    *control_flow = ControlFlow::Exit;
+                }
                 UserEvent::Tray(cmd) => match cmd {
                     TrayEvent::ShowWindow => {
                         window.set_visible(true);
@@ -705,8 +917,7 @@ pub fn run_webview_app(
                             .evaluate_script("window.__zenkaiEmit('playback:pause', null);");
                     }
                     TrayEvent::Quit => {
-                        state.pause_active_mpv();
-                        shutdown_presence();
+                        cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
                         *control_flow = ControlFlow::Exit;
                     }
                 },
@@ -753,30 +964,7 @@ pub fn run_webview_app(
                             "window.ipc.postMessage(JSON.stringify({ id: 0, method: 'debug:log', params: { msg: 'DOM: ' + window.location.pathname + ' | text=' + (document.body ? document.body.innerText.slice(0, 300) : 'none') } }));"
                         );
                     }
-                    // Real libmpv state synchronization pump (emits "player:state" when MpvEngine is active)
-    {
-        let mpv_state = Arc::clone(&state);
-        let mpv_proxy = proxy.clone();
-        rt.spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
-            loop {
-                interval.tick().await;
-                if let Some(payload) = mpv_state.snapshot_player_state() {
-                    if mpv_proxy
-                        .send_event(UserEvent::EmitEvent {
-                            name: "player:state".to_string(),
-                            payload,
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        });
-    }
-
-    #[cfg(target_os = "linux")]
+                    #[cfg(target_os = "linux")]
                     {
                         use webkit2gtk::WebViewExt;
                         use wry::WebViewExtUnix;
@@ -810,8 +998,7 @@ pub fn run_webview_app(
                     }
                 }
                 UserEvent::Quit => {
-                    state.pause_active_mpv();
-                    shutdown_presence();
+                    cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
                     *control_flow = ControlFlow::Exit;
                 }
             },
@@ -822,7 +1009,11 @@ pub fn run_webview_app(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_web_dist_dir_with;
+    use super::{
+        build_init_script, is_allowed_navigation_uri, resolve_web_dist_dir_with,
+        sanitize_proxy_content_type, serve_static_asset, validate_external_launch_uri,
+    };
+    use wry::http::StatusCode;
 
     #[test]
     fn resolve_web_dist_dir_prefers_exe_and_manifest_over_arbitrary_cwd() {
@@ -888,5 +1079,92 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn navigation_and_proxy_security_block_active_mimes_and_top_level_proxy() {
+        assert!(is_allowed_navigation_uri("about:blank"));
+        assert!(is_allowed_navigation_uri("zenkai-app://localhost/"));
+        assert!(is_allowed_navigation_uri(
+            "zenkai-app://localhost/watch/21?ep=1"
+        ));
+        assert!(!is_allowed_navigation_uri(
+            "zenkai-app://localhost/__proxy?url=https://evil.test"
+        ));
+        assert!(!is_allowed_navigation_uri(
+            "zenkai-app://localhost//__proxy?url=https://evil.test"
+        ));
+        assert!(!is_allowed_navigation_uri(
+            "zenkai-app://localhost/__player-frame?width=100"
+        ));
+        assert!(!is_allowed_navigation_uri("https://example.com/"));
+
+        for bad in [
+            "text/html",
+            "text/html; charset=utf-8",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "text/javascript",
+            "application/javascript",
+            "application/ecmascript",
+        ] {
+            assert_eq!(
+                sanitize_proxy_content_type(bad),
+                Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+                "expected rejection for {bad}"
+            );
+        }
+        assert_eq!(
+            sanitize_proxy_content_type("image/webp"),
+            Ok("image/webp".to_string())
+        );
+        assert_eq!(
+            sanitize_proxy_content_type(""),
+            Ok("application/octet-stream".to_string())
+        );
+    }
+
+    #[test]
+    fn external_launch_uri_rejects_shell_injection_and_non_https() {
+        assert!(validate_external_launch_uri("https://anilist.co/anime/21").is_ok());
+        assert!(validate_external_launch_uri("mailto:support@example.com").is_ok());
+        assert!(validate_external_launch_uri("http://example.com/").is_err());
+        assert!(validate_external_launch_uri("javascript:alert(1)").is_err());
+        assert!(validate_external_launch_uri("file:///etc/passwd").is_err());
+        assert!(validate_external_launch_uri("https://127.0.0.1/admin").is_err());
+        assert!(validate_external_launch_uri("https://example.com/?a=1&calc.exe").is_err());
+        assert!(validate_external_launch_uri("https://example.com/|whoami").is_err());
+        assert!(validate_external_launch_uri("https://example.com/\"test").is_err());
+    }
+
+    #[test]
+    fn static_asset_handler_does_not_serve_spa_html_for_api_or_proxy() {
+        let base = std::env::temp_dir().join(format!("zenkai_spa_guard_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("index.html"), "<html>spa</html>").unwrap();
+
+        assert_eq!(
+            serve_static_asset(&base, "/api/unknown").status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            serve_static_asset(&base, "/__proxy").status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            serve_static_asset(&base, "/watch/21").status(),
+            StatusCode::OK
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn init_script_forwards_request_init_and_surfaces_api_errors() {
+        let script = build_init_script(true);
+        assert!(script.contains("method, headers, body"));
+        assert!(script.contains("status: 502"));
+        assert!(!script.contains("Fall through to network only if Rust route is not mapped"));
     }
 }

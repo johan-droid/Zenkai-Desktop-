@@ -210,10 +210,9 @@ pub async fn fetch_manga_home_source(source: &str) -> Result<MangaHomeData> {
     let base = zenkai_api_base();
     let url = format!("{base}/api/manga/home");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(15)?;
+    let client = crate::safe_zenkai_http_client(15).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src)])
         .send()
         .await?
@@ -246,10 +245,9 @@ pub async fn search_manga_source(source: &str, query: &str) -> Result<Vec<MangaE
     let base = zenkai_api_base();
     let url = format!("{base}/api/manga/search");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(15)?;
+    let client = crate::safe_zenkai_http_client(15).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src), ("q", query)])
         .send()
         .await?
@@ -276,10 +274,9 @@ pub async fn fetch_manga_chapters_source(
     let base = zenkai_api_base();
     let url = format!("{base}/api/manga/chapters");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(18)?;
+    let client = crate::safe_zenkai_http_client(18).await?;
     if let Ok(resp) = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src), ("id", manga_id)])
         .send()
         .await
@@ -321,10 +318,9 @@ pub async fn fetch_manga_pages_source(source: &str, chapter_id: &str) -> Result<
     let base = zenkai_api_base();
     let url = format!("{base}/api/manga/pages");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(18)?;
+    let client = crate::safe_zenkai_http_client(18).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src), ("chapterId", chapter_id)])
         .send()
         .await?

@@ -102,6 +102,12 @@ Channel preference is stored in `userData/settings.json` under `channel: "stable
   - Executes the installer using `shell.openPath()`.
   - Preserves user settings, offline downloads, and preferences in `%APPDATA%\Zenkai`.
 
+### 4.3 Native Rust Signed Archive OTA & Fail-Closed `.deb` / AppImage Policy
+- **Supported In-App OTA Targets:** Portable directory layouts where the executable sits alongside its sibling `renderer/` directory (Linux `.tar.gz` and Windows portable `.zip` with bundled `libmpv-2.dll`). Updates verify an Ed25519-signed manifest (`package_format`, `target_os`, `target_arch`, expiry, anti-downgrade, monotonic `manifest_seq`), stream-verify SHA-256 into a `.part` file with HTTP `Range` resume, extract inside a sandboxed staging directory, swap executable + `renderer/` + companions atomically, verify `--self-check`, and roll back completely on failure.
+- **Linux `.deb` Fail-Closed Behavior:** `.deb` installs place the binary in `/usr/bin/zenkai-desktop` and assets in `/usr/share/zenkai-desktop/renderer`. Archive OTA detects this split system-package layout (and mounted read-only `AppImage` bundles) and **fails closed before download or staging**, never creating `/usr/bin/renderer` or writing partial files.
+- **Manual `.deb` Upgrade Path:** Download `zenkai-desktop-rust_<version>_amd64.deb` from GitHub Releases, verify `SHA256SUMS-rust.txt`, and run `sudo apt install ./zenkai-desktop-rust_<version>_amd64.deb` (user data in `~/.local/share/zenkai-desktop/` is preserved).
+- **macOS Status:** macOS builds are **experimental, unsigned, arm64-only, and rely on external `mpv`** unless separately qualified.
+
 ---
 
 ## 5. Active Playback Invariant Protection

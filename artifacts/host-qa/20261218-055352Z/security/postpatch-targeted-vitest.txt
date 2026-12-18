@@ -1,0 +1,12 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.0 /home/ashutoshsahoo/Downloads/Zenkai Desktop
+
+
+ Test Files  3 passed (3)
+      Tests  45 passed (45)
+   Start at  13:34:37
+   Duration  369ms (import 42%, tests 39%, transform 15%, worker 4%)
+

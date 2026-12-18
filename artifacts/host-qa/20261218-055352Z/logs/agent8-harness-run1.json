@@ -1,0 +1,594 @@
+{
+  "startedAt": "2026-12-18T06:26:12.132Z",
+  "bridge": {
+    "isDesktop": true,
+    "requireType": "undefined",
+    "processType": "undefined",
+    "namespaces": [
+      "isDesktop",
+      "platform",
+      "settings",
+      "downloads",
+      "rpc",
+      "app",
+      "gpu",
+      "onPlaybackPause",
+      "onNotifyClick",
+      "onAuthCallback"
+    ],
+    "version": "45.3.2",
+    "settings": {
+      "pauseOnClose": true,
+      "rpcEnabled": true
+    },
+    "downloadsCount": 0
+  },
+  "routes": [
+    {
+      "name": "landing",
+      "route": "/",
+      "hash": "#/",
+      "title": "Zenkai — Watch Anime Online Free in HD · Movies, Manga & Novels",
+      "rootChildren": 1,
+      "textLen": 547,
+      "textSample": "Zenkai API Community What are you in the mood for? 1 アニメ Anime アニメ 1 Anime Stream the latest shows, sub or dub. Start watching Now showing: Hunter x Hunter (2011) 2 漫画 Manga 漫画 2 Manga Read chapters, saved as you go. Start reading Now showing: Berserk 3 小説 Nov",
+      "buttons": 2,
+      "links": 9,
+      "imgs": 5,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0
+    },
+    {
+      "name": "home",
+      "route": "/home",
+      "hash": "#/home",
+      "title": "Zenkai — Watch Anime Online Free in HD",
+      "rootChildren": 1,
+      "textLen": 6187,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Home Search anime, movies, manga... Ctrl K ZENKAI Loading 1.6s",
+      "buttons": 171,
+      "links": 142,
+      "imgs": 115,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 40,
+      "shot": {
+        "file": "agent8-02-home.png",
+        "bytes": 834402
+      }
+    },
+    {
+      "name": "trending",
+      "route": "/trending",
+      "hash": "#/trending",
+      "title": "Trending — Zenkai",
+      "rootChildren": 1,
+      "textLen": 2763,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Anime Trending Search anime, movies, manga... Ctrl K RIGHT NOW",
+      "buttons": 46,
+      "links": 68,
+      "imgs": 27,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0
+    },
+    {
+      "name": "browse",
+      "route": "/browse",
+      "hash": "#/browse",
+      "title": "Browse — Zenkai",
+      "rootChildren": 1,
+      "textLen": 2532,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Anime Browse Search anime, movies, manga... Ctrl K FIND YOUR N",
+      "buttons": 48,
+      "links": 69,
+      "imgs": 27,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-browse.png",
+        "bytes": 487206
+      }
+    },
+    {
+      "name": "watchlist",
+      "route": "/watchlist",
+      "hash": "#/watchlist",
+      "title": "My List — Zenkai",
+      "rootChildren": 1,
+      "textLen": 844,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Zenkai Search anime, movies, manga... Ctrl K SAVED ON THIS DEV",
+      "buttons": 18,
+      "links": 45,
+      "imgs": 3,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-watchlist.png",
+        "bytes": 95697
+      }
+    },
+    {
+      "name": "movies",
+      "route": "/movies",
+      "hash": "#/movies",
+      "title": "Movies — Zenkai",
+      "rootChildren": 1,
+      "textLen": 4405,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Movies & TV Search anime, movies, manga... Ctrl K FILM TRENDIN",
+      "buttons": 38,
+      "links": 210,
+      "imgs": 144,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-movies.png",
+        "bytes": 947549
+      }
+    },
+    {
+      "name": "manga",
+      "route": "/manga",
+      "hash": "#/manga",
+      "title": "Manga — Zenkai",
+      "rootChildren": 1,
+      "textLen": 2555,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Manga Search anime, movies, manga... Ctrl K MANGA · UPDATED DA",
+      "buttons": 27,
+      "links": 51,
+      "imgs": 27,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 1
+    },
+    {
+      "name": "novel",
+      "route": "/novel",
+      "hash": "#/novel",
+      "title": "Novels — Zenkai",
+      "rootChildren": 1,
+      "textLen": 848,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Light Novels Search anime, movies, manga... Ctrl K WEB NOVELS ",
+      "buttons": 21,
+      "links": 27,
+      "imgs": 4,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 1
+    },
+    {
+      "name": "schedule",
+      "route": "/schedule",
+      "hash": "#/schedule",
+      "title": "Schedule — Zenkai",
+      "rootChildren": 1,
+      "textLen": 2036,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Airing Schedule Search anime, movies, manga... Ctrl K RELEASE ",
+      "buttons": 32,
+      "links": 85,
+      "imgs": 17,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-schedule.png",
+        "bytes": 149244
+      }
+    },
+    {
+      "name": "profile",
+      "route": "/profile",
+      "hash": "#/profile",
+      "title": "Profile — Zenkai",
+      "rootChildren": 1,
+      "textLen": 3255,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Profile Search anime, movies, manga... Ctrl K O LV 1 Otaku @ot",
+      "buttons": 42,
+      "links": 43,
+      "imgs": 3,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-profile.png",
+        "bytes": 145475
+      }
+    },
+    {
+      "name": "settings",
+      "route": "/settings",
+      "hash": "#/settings",
+      "title": "Profile — Zenkai",
+      "rootChildren": 1,
+      "textLen": 3270,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Settings & Preferences Search anime, movies, manga... Ctrl K O",
+      "buttons": 42,
+      "links": 43,
+      "imgs": 3,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-settings.png",
+        "bytes": 147735
+      }
+    },
+    {
+      "name": "downloads",
+      "route": "/downloads",
+      "hash": "#/downloads",
+      "title": "Offline Downloads — Zenkai",
+      "rootChildren": 1,
+      "textLen": 954,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Offline Downloads Search anime, movies, manga... Ctrl K Offlin",
+      "buttons": 22,
+      "links": 43,
+      "imgs": 3,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0
+    },
+    {
+      "name": "api-docs",
+      "route": "/api/docs",
+      "hash": "#/api/docs",
+      "title": "Offline Downloads — Zenkai",
+      "rootChildren": 1,
+      "textLen": 3038,
+      "textSample": "Zenkai Back to Zenkai How to use Developer Documentation & Player Embed Zenkai Player Embed High-performance, zero-configuration video player embed for anime platforms, mobile web, and streaming apps. Featuring real-time Anime4K AI upscaling, multi-source fail",
+      "buttons": 9,
+      "links": 3,
+      "imgs": 1,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-api-docs.png",
+        "bytes": 127122
+      }
+    },
+    {
+      "name": "404",
+      "route": "/definitely-not-a-route",
+      "hash": "#/definitely-not-a-route",
+      "title": "Nothing here. — Zenkai",
+      "rootChildren": 1,
+      "textLen": 754,
+      "textSample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Zenkai Search anime, movies, manga... Ctrl K 4 Boo! Nothing he",
+      "buttons": 19,
+      "links": 45,
+      "imgs": 4,
+      "brokenImgs": 0,
+      "crash": false,
+      "spinner": false,
+      "newConsoleErrors": 0,
+      "shot": {
+        "file": "agent8-02-404.png",
+        "bytes": 76679
+      }
+    }
+  ],
+  "console": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    }
+  ],
+  "pageErrors": [],
+  "failedRequests": [
+    {
+      "url": "https://api.jikan.moe/v4/top/anime?limit=18&sfw=true",
+      "err": "net::ERR_ABORTED"
+    },
+    {
+      "url": "https://api.jikan.moe/v4/top/anime?limit=18&sfw=true",
+      "err": "net::ERR_ABORTED"
+    },
+    {
+      "url": "https://api.jikan.moe/v4/top/anime?limit=18&sfw=true",
+      "err": "net::ERR_ABORTED"
+    }
+  ],
+  "windowInfo": {
+    "bounds": {
+      "x": 320,
+      "y": 152,
+      "width": 1280,
+      "height": 800
+    },
+    "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+    "visible": false,
+    "title": "Zenkai — Watch Anime Online Free in HD · Movies, Manga & Novels"
+  },
+  "firstRunDialog": false,
+  "landingShot": {
+    "file": "agent8-01-first-window.png",
+    "bytes": 846402
+  },
+  "probe": {
+    "navLinks": [
+      {
+        "href": "#/home",
+        "text": "Zenkaizenkai.cfd"
+      },
+      {
+        "href": "#/home",
+        "text": "Home"
+      },
+      {
+        "href": "#/movies",
+        "text": "Movies & TV"
+      },
+      {
+        "href": "#/browse",
+        "text": "Browse"
+      },
+      {
+        "href": "#/list",
+        "text": "Library"
+      },
+      {
+        "href": "#/downloads",
+        "text": "Downloads"
+      },
+      {
+        "href": "#/schedule",
+        "text": "Schedule"
+      },
+      {
+        "href": "#/manga",
+        "text": "Manga"
+      },
+      {
+        "href": "#/novel",
+        "text": "Novels"
+      },
+      {
+        "href": "#/ranking",
+        "text": "Ranking"
+      },
+      {
+        "href": "#/ascension",
+        "text": "Ascension"
+      },
+      {
+        "href": "#/watchparty",
+        "text": "WatchParty"
+      },
+      {
+        "href": "#/community",
+        "text": "Community"
+      },
+      {
+        "href": "#/messages",
+        "text": "Messages"
+      },
+      {
+        "href": "#/settings",
+        "text": "Settings"
+      },
+      {
+        "href": "#/support",
+        "text": "Support"
+      },
+      {
+        "href": "#/profile",
+        "text": "GGuestNot signed in"
+      },
+      {
+        "href": "#/home",
+        "text": "Zenkai"
+      },
+      {
+        "href": "#/profile",
+        "text": "?"
+      },
+      {
+        "href": "#/downloads",
+        "text": ""
+      }
+    ],
+    "searchVisible": false,
+    "sidebar": {
+      "tag": "ASIDE",
+      "links": 21,
+      "text": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in"
+    },
+    "afterGoBackHash": "#/home",
+    "afterGoForwardHash": "#/browse"
+  },
+  "finalShot": {
+    "file": "agent8-04-final-home.png",
+    "bytes": 1084691
+  },
+  "finishedAt": "2026-12-18T06:28:02.987Z"
+}

@@ -52,24 +52,76 @@ function formatTimestamp(): string {
   return colorize(ANSI.gray, `[${time}.${ms}]`);
 }
 
-function sanitizeArg(val: unknown): unknown {
+const SENSITIVE_KEY_RE =
+  /token|secret|password|passwd|key|authorization|cookie|session|credential/i;
+const SENSITIVE_PARAM_NAMES =
+  "token|access_token|refresh_token|id_token|auth|secret|password|passwd|api_key|apikey|key|code|session|cookie|sig|signature|zenkai_session";
+const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)([^/\s@]+)@/gi;
+const QUERY_SECRET_RE = new RegExp(
+  `([?&#;](?:${SENSITIVE_PARAM_NAMES})=)([^&#\\s]+)`,
+  "gi",
+);
+const AUTH_SCHEME_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+const SESSION_COOKIE_RE =
+  /\b(zenkai_session|sessionid|connect\.sid)=([^;\s]+)/gi;
+
+/**
+ * Redacts credentials, userinfo, and sensitive query/fragment parameters
+ * (such as ?token= or #access_token=) from URLs and deep links before logging.
+ */
+export function redactUrl(raw: string): string {
+  if (!raw) return raw;
+  return raw
+    .replace(URL_USERINFO_RE, "$1[REDACTED]@")
+    .replace(QUERY_SECRET_RE, "$1[REDACTED]");
+}
+
+/**
+ * Redacts bearer tokens, session cookies, and URL/query credentials inside
+ * arbitrary log strings.
+ */
+export function redactSensitiveString(raw: string): string {
+  if (!raw) return raw;
+  return redactUrl(raw)
+    .replace(AUTH_SCHEME_RE, "$1 [REDACTED]")
+    .replace(SESSION_COOKIE_RE, "$1=[REDACTED]");
+}
+
+function sanitizeArg(val: unknown, depth = 0): unknown {
+  if (typeof val === "string") {
+    return redactSensitiveString(val);
+  }
   if (!val || typeof val !== "object") return val;
   if (val instanceof Error) {
     return {
-      message: val.message,
+      message: redactSensitiveString(val.message),
       name: val.name,
-      stack: val.stack?.split("\n").slice(0, 4).join("\n"),
+      stack: val.stack
+        ? redactSensitiveString(val.stack.split("\n").slice(0, 4).join("\n"))
+        : undefined,
     };
   }
+  if (depth >= 4) {
+    return "[Object]";
+  }
   if (Array.isArray(val)) {
-    return val.length > 5 ? [...val.slice(0, 5), `... +${val.length - 5} items`] : val;
+    const sliced = val.slice(0, 5).map((item) => sanitizeArg(item, depth + 1));
+    return val.length > 5 ? [...sliced, `... +${val.length - 5} items`] : sliced;
   }
   const copy: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-    if (/token|secret|password|key|authorization/i.test(k) && typeof v === "string") {
+    if (SENSITIVE_KEY_RE.test(k) && typeof v === "string") {
       copy[k] = v.length > 8 ? `${v.slice(0, 4)}...[REDACTED]` : "[REDACTED]";
-    } else if (typeof v === "string" && v.length > 300) {
-      copy[k] = `${v.slice(0, 300)}... (truncated ${v.length} bytes)`;
+    } else if (SENSITIVE_KEY_RE.test(k) && v && typeof v === "object") {
+      copy[k] = "[REDACTED]";
+    } else if (typeof v === "string") {
+      const cleaned = redactSensitiveString(v);
+      copy[k] =
+        cleaned.length > 300
+          ? `${cleaned.slice(0, 300)}... (truncated ${cleaned.length} bytes)`
+          : cleaned;
+    } else if (v && typeof v === "object") {
+      copy[k] = sanitizeArg(v, depth + 1);
     } else {
       copy[k] = v;
     }

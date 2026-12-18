@@ -31,7 +31,9 @@ export default function MoviesBrowsePage() {
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [more, setMore] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  const [loadMoreError, setLoadMoreError] = useState<Error | null>(null)
   const [nonce, setNonce] = useState(0)
   const seq = useRef(0)
 
@@ -60,36 +62,43 @@ export default function MoviesBrowsePage() {
   useEffect(() => {
     const my = ++seq.current
     setLoading(true)
+    setMore(false)
     setError(null)
+    setLoadMoreError(null)
     setItems([])
     setPage(1)
+    setPages(1)
     browse({ type, genre, year, sort, query: urlQuery, page: 1 })
       .then((r) => {
         if (my !== seq.current) return
-        setItems(r.items)
-        setPages(r.totalPages)
+        setItems(Array.isArray(r?.items) ? r.items : [])
+        setPages(Math.max(1, Number(r?.totalPages) || 1))
       })
       .catch((e: unknown) => my === seq.current && setError(e instanceof Error ? e : new Error(String(e))))
       .finally(() => my === seq.current && setLoading(false))
   }, [key, nonce]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [more, setMore] = useState(false)
   async function loadMore() {
+    if (more || loading) return
     const my = seq.current
     setMore(true)
+    setLoadMoreError(null)
     try {
       const r = await browse({ type, genre, year, sort, query: urlQuery, page: page + 1 })
       if (my !== seq.current) return
+      const nextItems = Array.isArray(r?.items) ? r.items : []
       setItems((cur) => {
         const seen = new Set(cur.map((m) => m.id))
-        return [...cur, ...r.items.filter((m) => !seen.has(m.id))]
+        return [...cur, ...nextItems.filter((m) => !seen.has(m.id))]
       })
-      setPage(r.page)
-      setPages(r.totalPages)
+      setPage(Number(r?.page) || page + 1)
+      setPages(Math.max(1, Number(r?.totalPages) || pages))
     } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)))
+      if (my === seq.current) {
+        setLoadMoreError(e instanceof Error ? e : new Error(String(e)))
+      }
     } finally {
-      setMore(false)
+      if (my === seq.current) setMore(false)
     }
   }
 
@@ -191,7 +200,20 @@ export default function MoviesBrowsePage() {
               })}
             />
           )}
-          {!loading && items.length > 0 && page < pages && (
+          {loadMoreError && items.length > 0 && (
+            <div className="mt-10 flex flex-col items-center gap-3 px-4 text-center">
+              <p className="text-sm text-muted">{loadMoreError.message || 'Couldn’t load the next page.'}</p>
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={more}
+                className="rounded-full bg-foreground px-6 py-3 text-sm font-semibold text-background transition active:scale-95 disabled:opacity-60"
+              >
+                {more ? 'Retrying…' : 'Couldn’t load more — retry'}
+              </button>
+            </div>
+          )}
+          {!loading && !loadMoreError && items.length > 0 && page < pages && (
             <div className="mt-10 flex justify-center">
               <button type="button" onClick={loadMore} disabled={more} className="rounded-full border border-border bg-card/70 px-8 py-3 text-sm font-semibold transition hover:bg-foreground hover:text-background active:scale-95 disabled:opacity-60">
                 {more ? 'Loading…' : 'Load more'}

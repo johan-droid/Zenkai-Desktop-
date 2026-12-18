@@ -1,0 +1,25 @@
+{
+  "started_utc": "2026-12-18T08:00:00.902Z",
+  "candidate_main_sha256": "c1ae4a3a3324f596ebf5b855b9c29cae536f5d866262f53ecafad504494a7e35",
+  "isolated_profile": "/tmp/hostqa-patched-electron-6ulAZ5",
+  "gpu_diagnostics": {
+    "platform": "linux",
+    "webGpuStatus": "UNKNOWN"
+  },
+  "renderer_webgpu": {
+    "available": true,
+    "vendor": "amd",
+    "architecture": "rdna-2",
+    "device": "0x164c",
+    "description": "AMD Radeon Graphics (RADV RENOIR)",
+    "fallback": false,
+    "computeSubmitted": true
+  },
+  "ipc_untrusted_frame": {
+    "isDesktop": true,
+    "rejected": true,
+    "error": "Error invoking remote method 'app:version': Error: Unauthorized IPC sender for app:version"
+  },
+  "application_load_errors": [],
+  "finished_utc": "2026-12-18T08:00:02.753Z"
+}

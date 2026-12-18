@@ -1,0 +1,131 @@
+{
+  "started_utc": "2026-12-18T06:20:07.659712Z",
+  "data_dir": "/tmp/hostqa-agent2-sigterm/data",
+  "run": {
+    "pid": 1037469,
+    "cmd": [
+      "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui",
+      "--data-dir",
+      "/tmp/hostqa-agent2-sigterm/data"
+    ],
+    "t_spawn_wall": 1797574807.6598387,
+    "t_spawn_utc": "2026-12-18T06:20:07.659839+00:00",
+    "env_subset": {
+      "ZENKAI_WEB_DIR": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/renderer",
+      "ZENKAI_DISABLE_STARTUP_UPDATE_CHECK": "1",
+      "GDK_BACKEND": "x11",
+      "DISPLAY": ":1",
+      "XDG_RUNTIME_DIR": "/run/user/1000",
+      "HOME": "/home/ashutoshsahoo"
+    },
+    "spawn_overhead_ms": 0.67,
+    "window": {
+      "window_id": "0x800001",
+      "name": "Zenkai Desktop",
+      "width": 1280,
+      "height": 640,
+      "x": 0,
+      "y": 0,
+      "created_ms": 159.5,
+      "viewable_ms": 214.79,
+      "viewable": true,
+      "render_ms": 1001.98,
+      "render_metrics": {
+        "patches": {
+          "unique_quant": 8,
+          "nonblack_frac": 0.016553027191325065,
+          "sampled": 24346
+        },
+        "note": "patch-sampled X11 metrics; full built-in screenshot verified separately"
+      }
+    },
+    "timings_ms": {
+      "window_created_ms": 159.5,
+      "window_viewable_ms": 214.79,
+      "first_nonblank_frame_ms": 1001.98
+    },
+    "exit_code": -15,
+    "exit_signal": 15,
+    "exit_ms_from_sigterm": 31.98,
+    "stats": {
+      "samples": 44,
+      "sample_interval_s": 0.05,
+      "max_process_count": 3,
+      "count_series": [
+        0,
+        1,
+        3
+      ],
+      "peak_total_rss_kb": 510416,
+      "median_total_rss_kb": 477694,
+      "mean_total_rss_kb": 340561,
+      "total_cpu_ticks_all_pids": 199,
+      "total_cpu_seconds": 1.99,
+      "comms_observed": [
+        "WebKitNetworkPr",
+        "WebKitWebProces",
+        "zenkai-ui"
+      ],
+      "known": {
+        "1037469": {
+          "pid": 1037469,
+          "starttime": 12573578,
+          "comm": "zenkai-ui",
+          "cmdline": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui --data-dir /tmp/hostqa-agent2-sigterm/data",
+          "ppid": 1037455,
+          "max_ticks": 56,
+          "max_rss_kb": 176712,
+          "first_seen_t": 0.0,
+          "last_seen_t": 2.005,
+          "max_threads": 67
+        },
+        "1037573": {
+          "pid": 1037573,
+          "starttime": 12573611,
+          "comm": "WebKitWebProces",
+          "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 47",
+          "ppid": 1037469,
+          "max_ticks": 129,
+          "max_rss_kb": 266836,
+          "first_seen_t": 0.366,
+          "last_seen_t": 2.005,
+          "max_threads": 57
+        },
+        "1037569": {
+          "pid": 1037569,
+          "starttime": 12573611,
+          "comm": "WebKitNetworkPr",
+          "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 2 44",
+          "ppid": 1037469,
+          "max_ticks": 14,
+          "max_rss_kb": 66936,
+          "first_seen_t": 0.366,
+          "last_seen_t": 2.005,
+          "max_threads": 19
+        }
+      }
+    },
+    "log_analysis": {
+      "raw_bytes": 0,
+      "line_count": 0,
+      "error_lines": [],
+      "warn_lines": [],
+      "crash_lines": [],
+      "dom_lines": []
+    },
+    "orphans_after_1s": [],
+    "self_check": {
+      "cmd": [
+        "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui",
+        "--self-check",
+        "--data-dir",
+        "/tmp/hostqa-agent2-sigterm/data"
+      ],
+      "exit_code": 0,
+      "duration_ms": 44.43,
+      "output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-sigterm/data/zenkai.db recovered=false\n"
+    },
+    "self_check_output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-sigterm/data/zenkai.db recovered=false"
+  },
+  "finished_utc": "2026-12-18T06:20:10.062118Z"
+}

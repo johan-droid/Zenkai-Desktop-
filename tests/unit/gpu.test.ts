@@ -25,7 +25,7 @@ describe("GPU configuration switches (configureGpuSwitches)", () => {
     expect(switches["ignore-gpu-blocklist"]).toBeUndefined();
     expect(switches["enable-gpu-rasterization"]).toBeUndefined();
     expect(switches["enable-zero-copy"]).toBeUndefined();
-    expect(switches["enable-features"]).toBe("WebGPU,VaapiVideoDecoder,VaapiVideoEncoder");
+    expect(switches["enable-features"]).toBe("Vulkan,WebGPU,VaapiVideoDecoder,VaapiVideoEncoder");
     expect(switches["disable-accelerated-video-decode"]).toBeUndefined();
   });
 
@@ -42,7 +42,7 @@ describe("GPU configuration switches (configureGpuSwitches)", () => {
     expect(res.platform).toBe("linux");
     expect(res.webGpuEnabled).toBe(true);
     expect(res.hwDecodeEnabled).toBe(false);
-    expect(switches["enable-features"]).toBe("WebGPU");
+    expect(switches["enable-features"]).toBe("Vulkan,WebGPU");
     expect("disable-accelerated-video-decode" in switches).toBe(true);
   });
 
@@ -108,7 +108,7 @@ describe("Unified GPU Diagnostics (getGpuDiagnostics)", () => {
     if (linuxDiag.devices.every((device) => device.type === "virtual")) {
       expect(linuxDiag.webGpuStatus).toBe("FALLBACK");
     } else {
-      expect(["AVAILABLE", "UNSUPPORTED"]).toContain(linuxDiag.webGpuStatus);
+      expect(["UNKNOWN", "UNSUPPORTED"]).toContain(linuxDiag.webGpuStatus);
     }
     expect(["VaapiVideoDecoder", "FFmpegVideoDecoder"]).toContain(linuxDiag.activeDecoder);
 

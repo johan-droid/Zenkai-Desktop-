@@ -276,20 +276,24 @@ export interface RemoteEntry {
   updated: number
 }
 
-/** Merge the AniList list in: statuses and progress follow AniList; "Watching" shows are queued in Continue Watching at the next episode. */
+/** Merge the AniList list in: newer timestamps win (LWW), preserving local favorites & customLists; "Watching" shows are queued in Continue Watching at the next episode. */
 export function applyRemote(entries: RemoteEntry[], server: string, audio: Audio) {
   const cur = items()
   const byId = new Map(cur.map((i) => [Number(i.id), i]))
   for (const e of entries) {
     const eid = Number(e.meta.id)
     const old = byId.get(eid)
+    const oldUpdated = Number(old?.updatedAt ?? old?.addedAt ?? 0)
+    const remoteUpdated = Number(e.updated || 0)
+    const localNewer = !!old && oldUpdated > remoteUpdated
     byId.set(eid, {
+      ...old,
       ...meta(e.meta),
       id: eid,
-      status: e.status,
-      progress: e.progress,
-      addedAt: old?.addedAt ?? e.updated,
-      updatedAt: Math.max(old?.updatedAt ?? 0, e.updated || 0),
+      status: localNewer ? old.status : e.status,
+      progress: localNewer ? (old.progress ?? e.progress) : e.progress,
+      addedAt: old?.addedAt ?? remoteUpdated,
+      updatedAt: Math.max(oldUpdated, remoteUpdated),
     })
   }
   list.set([...byId.values()].sort((a, b) => (Number(b.updatedAt ?? b.addedAt) || 0) - (Number(a.updatedAt ?? a.addedAt) || 0)))
@@ -297,9 +301,12 @@ export function applyRemote(entries: RemoteEntry[], server: string, audio: Audio
   const h = new Map(hist().map((x) => [Number(x.id), x]))
   for (const e of entries) {
     const eid = Number(e.meta.id)
+    const oldHist = h.get(eid)
+    const remoteUpdated = Number(e.updated || 0)
     if (e.status === 'completed' || e.status === 'dropped') {
       const total = e.meta.episodes ?? 0
-      if (e.status === 'dropped' || (total > 0 && (e.progress ?? 0) >= total)) {
+      const localHistNewer = !!oldHist && (oldHist.t ?? 0) > remoteUpdated
+      if (!localHistNewer && (e.status === 'dropped' || (total > 0 && (e.progress ?? 0) >= total))) {
         h.delete(eid)
       }
     } else if (e.status === 'watching') {
@@ -308,7 +315,7 @@ export function applyRemote(entries: RemoteEntry[], server: string, audio: Audio
       const old = h.get(eid)
       if (total > 0 && next > total) continue
       // Ensure remote timestamp is never set to the current time so freshly watched shows stay first
-      const remoteT = Math.min(Number(e.updated) || 1, Date.now() - 1000)
+      const remoteT = Math.min(remoteUpdated || 1, Date.now() - 1000)
       if (!old) {
         h.set(eid, {
           ...meta(e.meta),

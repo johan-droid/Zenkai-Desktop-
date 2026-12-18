@@ -1,0 +1,445 @@
+{
+  "started_utc": "2026-12-18T06:19:16.325965Z",
+  "tests": [
+    {
+      "name": "single_webkitwebprocess_kill",
+      "pid": 1035803,
+      "data_dir": "/tmp/hostqa-agent2-crash/data",
+      "log_path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/artifacts/host-qa/20261218-055352Z/logs/startup-renderer-crash.log",
+      "screenshot_path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/artifacts/host-qa/20261218-055352Z/logs/startup-renderer-crash.png",
+      "events": [
+        {
+          "t_ms": 365.19,
+          "utc": "2026-12-18T06:19:16.691515Z",
+          "event": "initial_webkit",
+          "pid": 1035886
+        },
+        {
+          "t_ms": 2867.33,
+          "utc": "2026-12-18T06:19:19.193654Z",
+          "event": "kill_webkit_sigkill",
+          "pid": 1035886,
+          "ppid": 1035803,
+          "starttime": 12568480
+        },
+        {
+          "t_ms": 2921.97,
+          "utc": "2026-12-18T06:19:19.248286Z",
+          "event": "replacement_webkit",
+          "pid": 1036019,
+          "ms_since_kill": 54.46
+        }
+      ],
+      "child_pids": [
+        {
+          "pid": 1035886,
+          "role": "initial"
+        },
+        {
+          "pid": 1036019,
+          "role": "replacement"
+        }
+      ],
+      "initial_webkit_pid": 1035886,
+      "killed_webkit_pid": 1035886,
+      "replacement_webkit_pid": 1036019,
+      "recovery_ms": 54.46,
+      "exit_code": 0,
+      "exit_ms_from_spawn": 11509.01,
+      "stats": {
+        "samples": 223,
+        "sample_interval_s": 0.05,
+        "max_process_count": 3,
+        "count_series": [
+          0,
+          1,
+          3
+        ],
+        "peak_total_rss_kb": 529804,
+        "median_total_rss_kb": 522088,
+        "mean_total_rss_kb": 469724,
+        "total_cpu_ticks_all_pids": 563,
+        "total_cpu_seconds": 5.63,
+        "comms_observed": [
+          "WebKitNetworkPr",
+          "WebKitWebProces",
+          "zenkai-ui"
+        ],
+        "known": {
+          "1035803": {
+            "pid": 1035803,
+            "starttime": 12568444,
+            "comm": "zenkai-ui",
+            "cmdline": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui --data-dir /tmp/hostqa-agent2-crash/data",
+            "ppid": 1035801,
+            "max_ticks": 191,
+            "max_rss_kb": 192824,
+            "first_seen_t": 0.0,
+            "last_seen_t": 11.499,
+            "max_threads": 59
+          },
+          "1035886": {
+            "pid": 1035886,
+            "starttime": 12568480,
+            "comm": "WebKitWebProces",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 46",
+            "ppid": 1035803,
+            "max_ticks": 121,
+            "max_rss_kb": 260416,
+            "first_seen_t": 0.36,
+            "last_seen_t": 2.878,
+            "max_threads": 53
+          },
+          "1035884": {
+            "pid": 1035884,
+            "starttime": 12568480,
+            "comm": "WebKitNetworkPr",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 2 43",
+            "ppid": 1035803,
+            "max_ticks": 21,
+            "max_rss_kb": 66960,
+            "first_seen_t": 0.36,
+            "last_seen_t": 11.447,
+            "max_threads": 18
+          },
+          "1036019": {
+            "pid": 1036019,
+            "starttime": 12568733,
+            "comm": "WebKitWebProces",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 5 47",
+            "ppid": 1035803,
+            "max_ticks": 230,
+            "max_rss_kb": 274252,
+            "first_seen_t": 2.93,
+            "last_seen_t": 11.447,
+            "max_threads": 58
+          }
+        }
+      },
+      "log_analysis": {
+        "raw_bytes": 585,
+        "line_count": 32,
+        "error_lines": [
+          "2026-12-18T06:19:19.218515Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=1)"
+        ],
+        "warn_lines": [
+          "2026-12-18T06:19:27.687827Z  WARN zenkai_ui::bridge: [webview] DOM: / | text="
+        ],
+        "crash_lines": [
+          "2026-12-18T06:19:19.218515Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=1)"
+        ],
+        "dom_lines": [
+          "2026-12-18T06:19:27.687827Z  WARN zenkai_ui::bridge: [webview] DOM: / | text="
+        ]
+      },
+      "screenshot": {
+        "width": 1280,
+        "height": 640,
+        "unique_colors": 5929,
+        "top_color": [
+          1,
+          1,
+          1
+        ],
+        "top_color_fraction": 0.3699,
+        "nonblack_frac": 0.1054,
+        "nonuniform_frac": 0.1134,
+        "mean_rgb": [
+          10.11,
+          9.56,
+          9.73
+        ],
+        "stddev_rgb": [
+          38.28,
+          37.97,
+          37.94
+        ],
+        "extrema": [
+          [
+            0,
+            255
+          ],
+          [
+            0,
+            255
+          ],
+          [
+            0,
+            255
+          ]
+        ],
+        "bytes": 236661,
+        "sha256": "a02d7f7c96dcd7a881e3bcd3c306b3537718adf6203a0e024d78fb54c634b3f5",
+        "nonblank": true,
+        "path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/artifacts/host-qa/20261218-055352Z/logs/startup-renderer-crash.png"
+      },
+      "orphans_after_1s": [],
+      "self_check": {
+        "cmd": [
+          "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui",
+          "--self-check",
+          "--data-dir",
+          "/tmp/hostqa-agent2-crash/data"
+        ],
+        "exit_code": 0,
+        "duration_ms": 45.08,
+        "output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-crash/data/zenkai.db recovered=false\n"
+      },
+      "self_check_output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-crash/data/zenkai.db recovered=false"
+    },
+    {
+      "name": "rapid_3x_webkitwebprocess_kill",
+      "pid": 1036219,
+      "data_dir": "/tmp/hostqa-agent2-rapidcrash/data",
+      "log_path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/artifacts/host-qa/20261218-055352Z/logs/startup-renderer-rapid-crash.log",
+      "screenshot_path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/artifacts/host-qa/20261218-055352Z/logs/startup-renderer-rapid-crash.png",
+      "events": [
+        {
+          "t_ms": 366.72,
+          "utc": "2026-12-18T06:19:28.698400Z",
+          "event": "initial_webkit",
+          "pid": 1036302
+        },
+        {
+          "t_ms": 2869.43,
+          "utc": "2026-12-18T06:19:31.201103Z",
+          "event": "kill_webkit_sigkill",
+          "cycle": 1,
+          "pid": 1036302,
+          "ppid": 1036219
+        },
+        {
+          "t_ms": 2923.11,
+          "utc": "2026-12-18T06:19:31.254775Z",
+          "event": "replacement_webkit",
+          "cycle": 1,
+          "pid": 1036417,
+          "ms_since_kill": 53.5
+        },
+        {
+          "t_ms": 4126.0,
+          "utc": "2026-12-18T06:19:32.457682Z",
+          "event": "kill_webkit_sigkill",
+          "cycle": 2,
+          "pid": 1036417,
+          "ppid": 1036219
+        },
+        {
+          "t_ms": 4179.53,
+          "utc": "2026-12-18T06:19:32.511202Z",
+          "event": "replacement_webkit",
+          "cycle": 2,
+          "pid": 1036511,
+          "ms_since_kill": 53.35
+        },
+        {
+          "t_ms": 5382.1,
+          "utc": "2026-12-18T06:19:33.713775Z",
+          "event": "kill_webkit_sigkill",
+          "cycle": 3,
+          "pid": 1036511,
+          "ppid": 1036219
+        },
+        {
+          "t_ms": 5436.51,
+          "utc": "2026-12-18T06:19:33.768175Z",
+          "event": "replacement_webkit",
+          "cycle": 3,
+          "pid": 1036601,
+          "ms_since_kill": 53.36
+        }
+      ],
+      "child_pids": [
+        {
+          "pid": 1036302,
+          "role": "initial"
+        },
+        {
+          "pid": 1036417,
+          "role": "replacement1"
+        },
+        {
+          "pid": 1036511,
+          "role": "replacement2"
+        },
+        {
+          "pid": 1036601,
+          "role": "replacement3"
+        }
+      ],
+      "exit_code": 0,
+      "exit_ms_from_spawn": 17429.76,
+      "stats": {
+        "samples": 335,
+        "sample_interval_s": 0.05,
+        "max_process_count": 4,
+        "count_series": [
+          0,
+          1,
+          3,
+          4
+        ],
+        "peak_total_rss_kb": 511840,
+        "median_total_rss_kb": 435928,
+        "mean_total_rss_kb": 425684,
+        "total_cpu_ticks_all_pids": 471,
+        "total_cpu_seconds": 4.71,
+        "comms_observed": [
+          "WebKitNetworkPr",
+          "WebKitWebProces",
+          "zenkai-ui"
+        ],
+        "known": {
+          "1036219": {
+            "pid": 1036219,
+            "starttime": 12569645,
+            "comm": "zenkai-ui",
+            "cmdline": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui --data-dir /tmp/hostqa-agent2-rapidcrash/data",
+            "ppid": 1035801,
+            "max_ticks": 112,
+            "max_rss_kb": 191316,
+            "first_seen_t": 0.0,
+            "last_seen_t": 17.408,
+            "max_threads": 60
+          },
+          "1036302": {
+            "pid": 1036302,
+            "starttime": 12569679,
+            "comm": "WebKitWebProces",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 46",
+            "ppid": 1036219,
+            "max_ticks": 112,
+            "max_rss_kb": 254520,
+            "first_seen_t": 0.361,
+            "last_seen_t": 2.896,
+            "max_threads": 53
+          },
+          "1036300": {
+            "pid": 1036300,
+            "starttime": 12569679,
+            "comm": "WebKitNetworkPr",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 2 44",
+            "ppid": 1036219,
+            "max_ticks": 21,
+            "max_rss_kb": 66240,
+            "first_seen_t": 0.361,
+            "last_seen_t": 17.408,
+            "max_threads": 18
+          },
+          "1036417": {
+            "pid": 1036417,
+            "starttime": 12569934,
+            "comm": "WebKitWebProces",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 5 47",
+            "ppid": 1036219,
+            "max_ticks": 100,
+            "max_rss_kb": 253808,
+            "first_seen_t": 2.896,
+            "last_seen_t": 4.157,
+            "max_threads": 50
+          },
+          "1036511": {
+            "pid": 1036511,
+            "starttime": 12570060,
+            "comm": "WebKitWebProces",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 6 47",
+            "ppid": 1036219,
+            "max_ticks": 105,
+            "max_rss_kb": 256196,
+            "first_seen_t": 4.157,
+            "last_seen_t": 5.416,
+            "max_threads": 52
+          },
+          "1036601": {
+            "pid": 1036601,
+            "starttime": 12570186,
+            "comm": "WebKitWebProces",
+            "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 7 48",
+            "ppid": 1036219,
+            "max_ticks": 21,
+            "max_rss_kb": 181004,
+            "first_seen_t": 5.416,
+            "last_seen_t": 17.408,
+            "max_threads": 41
+          }
+        }
+      },
+      "log_analysis": {
+        "raw_bytes": 651,
+        "line_count": 8,
+        "error_lines": [
+          "2026-12-18T06:19:31.226217Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=1)",
+          "2026-12-18T06:19:32.481402Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=2)",
+          "2026-12-18T06:19:33.740626Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=3)"
+        ],
+        "warn_lines": [
+          "2026-12-18T06:19:45.684010Z  WARN zenkai_ui::bridge: [webview] DOM: / | text=Renderer Recovery Needed"
+        ],
+        "crash_lines": [
+          "2026-12-18T06:19:31.226217Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=1)",
+          "2026-12-18T06:19:32.481402Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=2)",
+          "2026-12-18T06:19:33.740626Z ERROR zenkai_ui::webview: WebKitGTK web process terminated (reason=Crashed, count=3)",
+          "The WebKitGTK renderer process exited unexpectedly (Crashed)."
+        ],
+        "dom_lines": [
+          "2026-12-18T06:19:45.684010Z  WARN zenkai_ui::bridge: [webview] DOM: / | text=Renderer Recovery Needed"
+        ]
+      },
+      "screenshot": {
+        "width": 1280,
+        "height": 640,
+        "unique_colors": 701,
+        "top_color": [
+          9,
+          9,
+          11
+        ],
+        "top_color_fraction": 0.8931,
+        "nonblack_frac": 0.108,
+        "nonuniform_frac": 0.108,
+        "mean_rgb": [
+          12.57,
+          11.57,
+          13.88
+        ],
+        "stddev_rgb": [
+          21.01,
+          14.41,
+          15.12
+        ],
+        "extrema": [
+          [
+            9,
+            255
+          ],
+          [
+            9,
+            255
+          ],
+          [
+            11,
+            255
+          ]
+        ],
+        "bytes": 19192,
+        "sha256": "f14600b115364338d5715122775414e895f018df58206fed4cb8ad36f602c523",
+        "nonblank": true,
+        "path": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/artifacts/host-qa/20261218-055352Z/logs/startup-renderer-rapid-crash.png"
+      },
+      "orphans_after_1s": [],
+      "self_check": {
+        "cmd": [
+          "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui",
+          "--self-check",
+          "--data-dir",
+          "/tmp/hostqa-agent2-rapidcrash/data"
+        ],
+        "exit_code": 0,
+        "duration_ms": 44.17,
+        "output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-rapidcrash/data/zenkai.db recovered=false\n"
+      },
+      "self_check_output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-rapidcrash/data/zenkai.db recovered=false"
+    }
+  ],
+  "finished_utc": "2026-12-18T06:19:46.242922Z"
+}

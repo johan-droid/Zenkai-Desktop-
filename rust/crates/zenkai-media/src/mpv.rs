@@ -38,10 +38,15 @@ struct MpvEventEndFile {
 
 const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_START_FILE: c_int = 6;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_FILE_LOADED: c_int = 8;
 const MPV_END_FILE_REASON_EOF: c_int = 0;
+const MPV_END_FILE_REASON_STOP: c_int = 2;
 const MPV_END_FILE_REASON_ERROR: c_int = 4;
+
+const STREAM_LAVF_RECONNECT_OPTS: &str =
+    "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5";
 
 const MPV_RENDER_PARAM_INVALID: c_int = 0;
 const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
@@ -187,6 +192,8 @@ impl MpvEngine {
             set_opt("terminal", "no");
             set_opt("sub-ass", "yes");
             set_opt("sub-visibility", "yes");
+            set_opt("network-timeout", "15");
+            set_opt("stream-lavf-o", STREAM_LAVF_RECONNECT_OPTS);
 
             let rc = init(handle);
             if rc < 0 {
@@ -298,11 +305,20 @@ impl MpvEngine {
             t = 0.0;
             match ev.event_id {
                 MPV_EVENT_NONE => break,
+                MPV_EVENT_START_FILE => {
+                    self.file_loaded = false;
+                    if !matches!(self.state, PlaybackState::Error(_)) {
+                        self.state = PlaybackState::Loading;
+                    }
+                }
                 MPV_EVENT_FILE_LOADED => {
                     self.file_loaded = true;
-                    if matches!(self.state, PlaybackState::Loading | PlaybackState::Idle) {
-                        self.state = PlaybackState::Playing;
-                    }
+                    let is_paused = self.get_prop("pause").as_deref() == Some("yes");
+                    self.state = if is_paused {
+                        PlaybackState::Paused
+                    } else {
+                        PlaybackState::Playing
+                    };
                 }
                 MPV_EVENT_END_FILE => {
                     self.file_loaded = false;
@@ -315,10 +331,15 @@ impl MpvEngine {
                             ));
                         } else if end.reason == MPV_END_FILE_REASON_EOF {
                             self.state = PlaybackState::Ended;
+                        } else if end.reason == MPV_END_FILE_REASON_STOP
+                            && !matches!(self.state, PlaybackState::Loading)
+                        {
+                            self.state = PlaybackState::Idle;
                         }
                     }
                 }
                 MPV_EVENT_SHUTDOWN => {
+                    self.file_loaded = false;
                     self.state = PlaybackState::Idle;
                     break;
                 }
@@ -392,9 +413,10 @@ impl MpvEngine {
             .collect()
     }
 
-    /// Applies a saved preference (`"#2 · ..."`, `"jpn"`, `"English"`, or `"Off"`) ONLY when a
-    /// compatible track actually exists in the current media's `track-list`.
-    /// Returns the resulting active UI label (or `"Off"` / `"None"`).
+    /// Applies a saved preference (`"2"`, `"#2"`, `"#2 · ..."`, `"jpn"`, `"English"`, or `"Off"`)
+    /// ONLY when a compatible track actually exists in the current media's `track-list`.
+    /// Exact numeric track IDs take precedence so tracks sharing a language code can be selected
+    /// independently. Returns the resulting active UI label (or `"Off"` / `"None"`).
     pub fn select_compatible_track_preference(&mut self, kind: &str, pref: &str) -> String {
         if kind == "sub" && pref.eq_ignore_ascii_case("off") {
             let _ = self.set_subtitle_track(None);
@@ -413,24 +435,37 @@ impl MpvEngine {
             };
         }
 
-        let matched = tracks.iter().find(|t| {
-            t.display_label() == pref
-                || t.lang
-                    .as_deref()
-                    .is_some_and(|l| l.eq_ignore_ascii_case(pref))
-                || t.title
-                    .as_deref()
-                    .is_some_and(|title| title.eq_ignore_ascii_case(pref))
-                || TrackInfo::parse_id_from_label(pref) == Some(t.id)
-        });
+        let trimmed_pref = pref.trim();
+        let exact_id = trimmed_pref
+            .parse::<i64>()
+            .ok()
+            .or_else(|| TrackInfo::parse_id_from_label(trimmed_pref));
+
+        let matched = exact_id
+            .and_then(|id| tracks.iter().find(|t| t.id == id))
+            .or_else(|| {
+                tracks.iter().find(|t| {
+                    t.display_label() == trimmed_pref
+                        || t.lang
+                            .as_deref()
+                            .is_some_and(|l| l.eq_ignore_ascii_case(trimmed_pref))
+                        || t.title
+                            .as_deref()
+                            .is_some_and(|title| title.eq_ignore_ascii_case(trimmed_pref))
+                })
+            });
 
         if let Some(target) = matched {
-            if kind == "audio" {
-                let _ = self.set_audio_track(target.id);
+            let apply_res = if kind == "audio" {
+                self.set_audio_track(target.id)
             } else if kind == "sub" {
-                let _ = self.set_subtitle_track(Some(target.id));
+                self.set_subtitle_track(Some(target.id))
+            } else {
+                Ok(())
+            };
+            if apply_res.is_ok() {
+                return target.display_label();
             }
-            return target.display_label();
         }
 
         tracks
@@ -525,6 +560,9 @@ impl MpvEngine {
         if let Some(r) = referer.map(str::trim).filter(|s| !s.is_empty()) {
             validate_media_url(r)?;
             self.set_prop("referrer", r)?;
+        } else {
+            let _ = self.set_prop("referrer", "");
+            let _ = self.set_prop("http-header-fields", "");
         }
         Ok(())
     }
@@ -543,6 +581,8 @@ impl MpvEngine {
 
     pub fn hwdec_current(&self) -> Option<String> {
         self.get_prop("hwdec-current")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
     }
 }
 
@@ -551,24 +591,33 @@ impl MediaEngine for MpvEngine {
         validate_media_url(url)?;
         self.file_loaded = false;
         self.state = PlaybackState::Loading;
+        let _ = self.set_prop("stream-lavf-o", STREAM_LAVF_RECONNECT_OPTS);
         self.cmd(&["loadfile", url, "replace"])?;
         Ok(())
     }
 
     fn play(&mut self) -> Result<()> {
+        if matches!(self.state, PlaybackState::Error(_)) && !self.file_loaded {
+            anyhow::bail!("cannot play after playback error; reload media first");
+        }
         self.set_prop("pause", "no")?;
-        self.state = PlaybackState::Playing;
+        if self.file_loaded {
+            self.state = PlaybackState::Playing;
+        }
         Ok(())
     }
 
     fn pause(&mut self) -> Result<()> {
         self.set_prop("pause", "yes")?;
-        self.state = PlaybackState::Paused;
+        if self.file_loaded {
+            self.state = PlaybackState::Paused;
+        }
         Ok(())
     }
 
     fn seek_seconds(&mut self, pos: f64) -> Result<()> {
-        self.cmd(&["seek", &format!("{pos:.3}"), "absolute+exact"])
+        let clamped = if pos.is_finite() { pos.max(0.0) } else { 0.0 };
+        self.cmd(&["seek", &format!("{clamped:.3}"), "absolute+exact"])
     }
 
     fn set_volume(&mut self, vol: u8) -> Result<()> {
@@ -605,5 +654,147 @@ impl Drop for MpvEngine {
             }
             self.handle = std::ptr::null_mut();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::libmpv_available;
+
+    #[test]
+    fn loading_state_persists_across_play_until_file_loaded_and_referer_clears() {
+        if !libmpv_available() {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("zenkai_mpv_fixes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let multi_mkv = tmp.join("same_lang_multi.mkv");
+        let srt1 = tmp.join("sub1.srt");
+        let srt2 = tmp.join("sub2.srt");
+        std::fs::write(&srt1, "1\n00:00:00,000 --> 00:00:02,000\nEng Signs\n").unwrap();
+        std::fs::write(&srt2, "1\n00:00:00,000 --> 00:00:02,000\nEng Full\n").unwrap();
+
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x180:rate=24:duration=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=880:duration=2",
+                "-i",
+                srt1.to_str().unwrap(),
+                "-i",
+                srt2.to_str().unwrap(),
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-map",
+                "2:a",
+                "-map",
+                "3:s",
+                "-map",
+                "4:s",
+                "-metadata:s:a:0",
+                "language=eng",
+                "-metadata:s:a:0",
+                "title=English Main",
+                "-metadata:s:a:1",
+                "language=eng",
+                "-metadata:s:a:1",
+                "title=English Commentary",
+                "-metadata:s:s:0",
+                "language=eng",
+                "-metadata:s:s:0",
+                "title=English Signs",
+                "-metadata:s:s:1",
+                "language=eng",
+                "-metadata:s:s:1",
+                "title=English Full",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "-c:s",
+                "srt",
+                multi_mkv.to_str().unwrap(),
+            ])
+            .status()
+            .expect("ffmpeg must be available");
+        assert!(status.success(), "ffmpeg same_lang_multi.mkv failed");
+
+        let mut mpv = MpvEngine::open(false).expect("libmpv init");
+        mpv.set_stream_referer(Some("https://referer.example.com/"))
+            .unwrap();
+        assert_eq!(
+            mpv.get_prop("referrer").as_deref(),
+            Some("https://referer.example.com/")
+        );
+
+        mpv.load(multi_mkv.to_str().unwrap()).unwrap();
+        assert!(matches!(mpv.state(), PlaybackState::Loading));
+        // Calling play() immediately after load() (like NativePlayerView does)
+        // must keep PlaybackState::Loading until MPV_EVENT_FILE_LOADED arrives.
+        mpv.play().unwrap();
+        assert!(
+            matches!(mpv.state(), PlaybackState::Loading),
+            "expected Loading while file_loaded is false, got {:?}",
+            mpv.state()
+        );
+
+        for _ in 0..60 {
+            mpv.poll_events(0.05);
+            if mpv.is_file_loaded() {
+                break;
+            }
+        }
+        assert!(mpv.is_file_loaded());
+        assert!(matches!(mpv.state(), PlaybackState::Playing));
+
+        // Reconnect options remain present after load.
+        let lavf = mpv.get_prop("stream-lavf-o").unwrap_or_default();
+        assert!(
+            lavf.contains("reconnect=1"),
+            "stream-lavf-o missing reconnect=1: {lavf}"
+        );
+
+        // Selecting by exact numeric ID must select track #2 even when both share lang=eng.
+        let aud2 = mpv.select_compatible_track_preference("audio", "2");
+        assert!(aud2.contains("#2"), "expected #2 audio, got {aud2}");
+        assert_eq!(mpv.get_prop("aid").as_deref(), Some("2"));
+
+        let sub2 = mpv.select_compatible_track_preference("sub", "2");
+        assert!(sub2.contains("#2"), "expected #2 sub, got {sub2}");
+        assert_eq!(mpv.get_prop("sid").as_deref(), Some("2"));
+
+        // Clearing referer must reset both referrer and http-header-fields.
+        mpv.set_stream_referer(None).unwrap();
+        assert!(
+            mpv.get_prop("referrer").as_deref().unwrap_or("").is_empty(),
+            "referrer must be cleared when None is passed"
+        );
+        assert!(
+            mpv.get_prop("http-header-fields")
+                .as_deref()
+                .unwrap_or("")
+                .is_empty(),
+            "http-header-fields must be cleared when None is passed"
+        );
+
+        drop(mpv);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

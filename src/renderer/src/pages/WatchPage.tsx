@@ -158,7 +158,12 @@ export default function WatchPage() {
   const noticeTimer = useRef<number | null>(null)
   const navigate = useNavigate()
   const [hideEmojiOverlay, setHideEmojiOverlay] = useState(false)
-  const [nativePlayback, setNativePlayback] = useState<{ source: NonNullable<ReturnType<typeof nativePlayableSource>>; title: string; subtitle?: string } | null>(null)
+  const [nativePlayback, setNativePlayback] = useState<{
+    source: NonNullable<ReturnType<typeof nativePlayableSource>>
+    title: string
+    subtitle?: string
+    startPosition?: number
+  } | null>(null)
   const [hostTab, setHostTab] = useState<'chat' | 'episodes' | 'servers'>('chat')
   const [changeShowOpen, setChangeShowOpen] = useState(false)
   const [inlineChatText, setInlineChatText] = useState('')
@@ -266,6 +271,9 @@ export default function WatchPage() {
   const server = wanted.id === 'acdn' && acdn === false ? serverById('megaplay') : wanted
   const directList = DIRECT.filter((s) => s.id !== 'acdn' || acdn === true)
   const audio: 'sub' | 'dub' = (sp.get('audio') ?? saved.audio) === 'dub' ? 'dub' : 'sub'
+  useEffect(() => {
+    setNativePlayback(null)
+  }, [id, ep, server.id, audio])
   // Where "try another" (button or plugging Plugo in) sends people when the current server has nothing
   const altServer = useMemo(() => {
     if (server.kind === 'animesalt') {
@@ -1123,6 +1131,7 @@ export default function WatchPage() {
                 </button>
               </Problem>
             ) : (
+              <>
               <Frame>
                 <CinePlayer
                   key={server.id}
@@ -1189,36 +1198,86 @@ export default function WatchPage() {
                   onDownload={handleDownloadCurrentEpisode}
                 />
                 <LiveReactionsOverlay reactions={reactions} syncNotice={syncNotice} enabled={!hideEmojiOverlay} />
-                {isNativePlayerAvailable() && !nativePlayback && (() => {
-                  const src = nativePlayableSource(cur.d.streamUrl) || nativePlayableSource((cur.d as any).fallbackStreamUrl)
-                  return src ? (
-                    <div className="flex justify-center pb-2">
-                      <button
-                        type="button"
-                        data-testid="watch-native-player"
-                        onClick={() => setNativePlayback({ source: src, title, subtitle: `Episode ${cur.ep}` })}
-                        className="rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
-                      >
-                        Play with native player (libmpv)
-                      </button>
-                    </div>
-                  ) : null
-                })()}
-                {nativePlayback && (
-                  <NativePlayerView
-                    source={nativePlayback.source}
-                    title={nativePlayback.title}
-                    subtitle={nativePlayback.subtitle}
-                    directSubtitles={cur.d.subtitles.map((s: { label: string; file: string }, i: number) => ({ id: `s${i}`, label: s.label, url: s.file }))}
-                    onProgress={(pos, dur) => touchHistory(mediaToCard(a), { ep: cur.ep, server: server.id, audio, pos, dur })}
-                    onEnded={() => {
-                      finishEpisode(mediaToCard(a), ep, hasNext)
-                      if (autoNext && next) go({ ep: next }, false)
-                    }}
-                    onClose={() => setNativePlayback(null)}
-                  />
-                )}
               </Frame>
+              {isNativePlayerAvailable() && !nativePlayback && (() => {
+                const rawSrc =
+                  nativePlayableSource(cur.d.streamUrl) ||
+                  nativePlayableSource((cur.d as any).fallbackStreamUrl) ||
+                  nativePlayableSource((cur.d as any).rawStreamUrl)
+                if (!rawSrc) return null
+                const enrichedSrc = {
+                  ...rawSrc,
+                  referer: rawSrc.referer || (cur.d as any).referer || undefined,
+                  audioTracks: aud.tracks.map((t) => ({
+                    id: t.i,
+                    title: t.label,
+                    lang: t.lang,
+                    selected: t.i === aud.active,
+                  })),
+                  subtitleTracks: (cur.d.subtitles || []).map((s: { label: string; default?: boolean }, i: number) => ({
+                    id: i + 1,
+                    title: s.label,
+                    lang: s.label,
+                    selected: Boolean(s.default),
+                  })),
+                }
+                const savedPos = (() => {
+                  const vidPos = videoElRef.current?.currentTime
+                  if (typeof vidPos === 'number' && Number.isFinite(vidPos) && vidPos > 3) return vidPos
+                  try {
+                    const ls = Number(localStorage.getItem(`zk:pos:${id}:${cur.ep}`) || 0)
+                    if (ls > 3) return ls
+                  } catch {}
+                  const hist = getHistory(id)
+                  if (hist && hist.ep === cur.ep && hist.pos > 3 && (!hist.dur || hist.pos < hist.dur * 0.95)) {
+                    return hist.pos
+                  }
+                  return undefined
+                })()
+                return (
+                  <div className="mt-2.5 flex justify-center">
+                    <button
+                      type="button"
+                      data-testid="watch-native-player"
+                      onClick={() =>
+                        setNativePlayback({
+                          source: enrichedSrc,
+                          title,
+                          subtitle: `Episode ${cur.ep}`,
+                          startPosition: savedPos,
+                        })
+                      }
+                      className="rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/40 active:scale-95"
+                    >
+                      Play with native player (libmpv)
+                    </button>
+                  </div>
+                )
+              })()}
+              {nativePlayback && (
+                <NativePlayerView
+                  key={`${id}:${cur.ep}:${nativePlayback.source.url}`}
+                  source={nativePlayback.source}
+                  title={nativePlayback.title}
+                  subtitle={nativePlayback.subtitle}
+                  startPosition={nativePlayback.startPosition}
+                  directSubtitles={cur.d.subtitles.map((s: { label: string; file: string }, i: number) => ({ id: `s${i}`, label: s.label, url: s.file }))}
+                  onProgress={(pos, dur) => {
+                    touchHistory(mediaToCard(a), { ep: cur.ep, server: server.id, audio, pos, dur })
+                    try {
+                      if (dur > 0 && pos > 3 && pos < dur - 45) localStorage.setItem(`zk:pos:${id}:${cur.ep}`, String(Math.floor(pos)))
+                      else if (dur > 0 && pos >= dur - 45) localStorage.removeItem(`zk:pos:${id}:${cur.ep}`)
+                    } catch {}
+                  }}
+                  onEnded={() => {
+                    try { localStorage.removeItem(`zk:pos:${id}:${cur.ep}`) } catch {}
+                    finishEpisode(mediaToCard(a), ep, hasNext)
+                    if (autoNext && next) go({ ep: next }, false)
+                  }}
+                  onClose={() => setNativePlayback(null)}
+                />
+              )}
+              </>
             )
           ) : server.kind === 'animesalt' ? (
             salt.loading ? (

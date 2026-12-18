@@ -4,9 +4,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { CornerDownLeft, Search, SearchX, Star, X } from 'lucide-react'
 import { GENRES } from '../lib/constants'
 import { useSearch } from '../context/SearchContext'
-import { searchAnime } from '../services/anilist'
-import type { AniMedia } from '../types/anime'
+import { fetchCatalog } from '../services/anilist'
+import { searchCustomShows } from '../lib/customAnime'
+import type { AniCardMedia } from '../types/anime'
 import { cn, formatLabel, pickTitle, toScore10 } from '../lib/utils'
+import { ErrorState } from './ErrorState'
 import { Skeleton } from './Skeleton'
 
 /** Command-palette style search (Ctrl/⌘ + K or "/"), with genre filtering. */
@@ -18,10 +20,11 @@ export function SearchModal() {
 
   const [query, setQuery] = useState('')
   const [genre, setGenre] = useState<string | undefined>()
-  const [results, setResults] = useState<AniMedia[]>([])
+  const [results, setResults] = useState<AniCardMedia[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [active, setActive] = useState(0)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   useEffect(() => {
     if (!isOpen) return
@@ -47,26 +50,43 @@ export function SearchModal() {
       return
     }
     setLoading(true)
+    setError(null)
     const id = ++requestId.current
     const t = window.setTimeout(() => {
-      searchAnime(q, genre)
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const custom = q ? (searchCustomShows(q) as unknown as AniCardMedia[]) : []
+        if (id !== requestId.current) return
+        if (custom.length > 0) {
+          setResults(custom)
+          setError(null)
+          setActive(0)
+        } else {
+          setResults([])
+          setError('You are offline. Check your connection and try again.')
+        }
+        setLoading(false)
+        return
+      }
+      fetchCatalog({ search: q || undefined, genre, sort: 'POPULARITY_DESC' }, 1)
         .then((r) => {
           if (id !== requestId.current) return
-          setResults(r)
+          setResults(r.items.slice(0, 12))
           setError(null)
           setActive(0)
         })
         .catch((e: unknown) => {
-          if (id === requestId.current) setError(e instanceof Error ? e.message : 'Search failed')
+          if (id !== requestId.current) return
+          setResults([])
+          setError(e instanceof Error ? e.message : 'Search failed. Please try again.')
         })
         .finally(() => {
           if (id === requestId.current) setLoading(false)
         })
     }, 350)
     return () => window.clearTimeout(t)
-  }, [query, genre, isOpen])
+  }, [query, genre, isOpen, retryNonce])
 
-  function go(item: AniMedia) {
+  function go(item: AniCardMedia) {
     closeSearch()
     navigate(`/anime/${item.id}`)
   }
@@ -170,7 +190,13 @@ export function SearchModal() {
                 </ul>
               )}
 
-              {!idle && !loading && error && <p className="p-6 text-center text-sm text-muted">{error}</p>}
+              {!idle && !loading && error && (
+                <ErrorState
+                  message={error}
+                  onRetry={() => setRetryNonce((n) => n + 1)}
+                  className="my-2 border-0 bg-transparent py-6"
+                />
+              )}
 
               {!idle && !loading && !error && results.length === 0 && (
                 <div className="flex flex-col items-center gap-2 p-10 text-center text-muted">

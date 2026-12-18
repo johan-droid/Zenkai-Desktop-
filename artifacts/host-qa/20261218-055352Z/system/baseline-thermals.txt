@@ -1,0 +1,158 @@
+=== date -u ===
+Fri Dec 18 06:05:22 UTC 2026
+
+=== uptime / loadavg ===
+ 11:35:22 up 1 day, 10:40,  1 user,  load average: 1.73, 2.27, 1.72
+1.73 2.27 1.72 7/3973 1017770
+
+=== CPU busy/idle 1s /proc/stat delta ===
+CPU busy: 19.69%, idle+iowait: 80.31% (1s sample)
+
+=== CPU Frequencies ===
+cpu0: 2962921 kHz (governor=powersave)
+cpu1: 1796093 kHz (governor=powersave)
+cpu2: 4040187 kHz (governor=powersave)
+cpu3: 1795994 kHz (governor=powersave)
+cpu4: 1459067 kHz (governor=powersave)
+cpu5: 1113637 kHz (governor=powersave)
+cpu6: 3655773 kHz (governor=powersave)
+cpu7: 2841155 kHz (governor=powersave)
+cpu8: 4042488 kHz (governor=powersave)
+cpu9: 4042201 kHz (governor=powersave)
+cpu10: 4045446 kHz (governor=powersave)
+cpu11: 1940328 kHz (governor=powersave)
+--- cpufreq policy driver/available governors ---
+amd-pstate-epp
+performance powersave
+1113637
+4056819
+
+=== sensors ===
+hp-isa-0000
+Adapter: ISA adapter
+fan1:           0 RPM
+fan2:           0 RPM
+
+amdgpu-pci-0300
+Adapter: PCI adapter
+vddgfx:        1.14 V  
+vddnb:       793.00 mV 
+edge:         +54.0°C  
+PPT:           8.00 W  
+
+BAT0-acpi-0
+Adapter: ACPI interface
+in0:          12.84 V  
+power1:           N/A  
+
+k10temp-pci-00c3
+Adapter: PCI adapter
+Tctl:         +61.2°C  
+
+nvme-pci-0200
+Adapter: PCI adapter
+Composite:    +24.9°C  (low  =  -0.1°C, high = +83.8°C)
+                       (crit = +84.8°C)
+Sensor 1:     +24.9°C  (low  = -273.1°C, high = +65261.8°C)
+Sensor 2:     +32.9°C  (low  = -273.1°C, high = +65261.8°C)
+
+acpitz-acpi-0
+Adapter: ACPI interface
+temp1:        +58.0°C  
+
+
+=== /sys/class/thermal/thermal_zone* ===
+thermal_zone0 (acpitz): 58000
+
+=== /sys/class/hwmon/* labels & temps ===
+--- hwmon0 (ACAD) ---
+--- hwmon1 (acpitz) ---
+  (no label): 58000
+--- hwmon2 (BAT0) ---
+  power1_input: 
+--- hwmon3 (nvme) ---
+  Composite: 24850
+  Sensor 1: 24850
+  Sensor 2: 32850
+--- hwmon4 (amdgpu) ---
+  edge: 53000
+  power1_input: 8000000
+--- hwmon5 (k10temp) ---
+  Tctl: 61250
+--- hwmon6 (hp) ---
+
+=== /proc/meminfo ===
+MemTotal:       15670428 kB
+MemFree:         1520632 kB
+MemAvailable:    6493144 kB
+Buffers:          158920 kB
+Cached:          5714244 kB
+SwapCached:         5392 kB
+Active:          5168656 kB
+Inactive:        5178484 kB
+Active(anon):    3915148 kB
+Inactive(anon):   640988 kB
+Active(file):    1253508 kB
+Inactive(file):  4537496 kB
+Unevictable:        8192 kB
+Mlocked:            8192 kB
+SwapTotal:      15670268 kB
+SwapFree:       10449372 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              3240 kB
+Writeback:             0 kB
+AnonPages:       4480384 kB
+Mapped:           805156 kB
+Shmem:             76356 kB
+KReclaimable:     294516 kB
+Slab:             661312 kB
+SReclaimable:     294516 kB
+SUnreclaim:       366796 kB
+KernelStack:       36008 kB
+PageTables:       166692 kB
+SecPageTables:      3616 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    23505480 kB
+Committed_AS:   26891960 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      160332 kB
+VmallocChunk:          0 kB
+Percpu:            34704 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:      8192 kB
+FilePmdMapped:         0 kB
+CmaTotal:              0 kB
+CmaFree:           51176 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+GPUActive:        697428 kB
+GPUReclaim:       415948 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:     6797364 kB
+DirectMap2M:     8224768 kB
+DirectMap1G:     2097152 kB
+
+=== Root disk headroom ===
+Filesystem     1K-blocks      Used Available Use% Mounted on
+/dev/nvme0n1p7 152674828 141966184   2880424  99% /
+Filesystem        1B-blocks         Used  Available Use% Mounted on
+/dev/nvme0n1p7 156339023872 145373372416 2949554176  99% /
+--- root fs inode usage ---
+Filesystem      Inodes   IUsed   IFree IUse% Mounted on
+/dev/nvme0n1p7 9764864 1646510 8118354   17% /
+
+=== zram / swap ===
+NAME       TYPE       SIZE USED PRIO
+/dev/zram0 partition 14.9G   5G 1000
+16046358528

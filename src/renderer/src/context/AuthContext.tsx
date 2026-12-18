@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useState, useCallback, useMemo, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { setProfileStore, resetProfileStore } from '../lib/profile'
 import { syncAscensionWithCloud, clearAscensionCache } from '../lib/ascension/ascensionStore'
 import { toast } from '../lib/toast'
-import { pushWatchHistory } from '../lib/sync'
+import { clearAccountLocalData, prepareAccountSwitch, syncNow } from '../lib/sync'
 
 interface AuthContextValue {
   user: User | null
@@ -26,6 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
   const [profileUsername, setProfileUsername] = useState<string | null>(null)
+  const activeUserIdRef = useRef<string | null>(null)
 
   // Sync Supabase `profiles` into state and local store whenever user signs in
   const syncProfile = useCallback(async (u: User) => {
@@ -94,11 +95,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then(({ data: { session: s }, error }) => {
         if (error) {
-          // If stored refresh token was revoked or invalid, cleanly purge local storage
+          // If stored refresh token was revoked or invalid, purge only the broken auth session;
+          // NEVER wipe local guest/offline library, profile, or ascension progress.
           if (error.message?.includes('Refresh Token') || (error as any).status === 400) {
             void supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+            toast('Your cloud session expired. Local data was kept; sign in again to sync.', 'error')
           }
         } else if (s) {
+          const switched = prepareAccountSwitch(s.user.id)
+          if (switched) {
+            resetProfileStore()
+            clearAscensionCache()
+          }
+          activeUserIdRef.current = s.user.id
           setSession(s)
           setUser(s.user)
           void syncProfile(s.user)
@@ -116,24 +125,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(s)
       setUser(s?.user ?? null)
       if (s?.user) {
-        // token refreshes / metadata updates must not re-pull the profile over local edits
-        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') void syncProfile(s.user)
+        const switched = prepareAccountSwitch(s.user.id)
+        if (switched) {
+          resetProfileStore()
+          clearAscensionCache()
+        }
+        activeUserIdRef.current = s.user.id
+        // token refreshes / metadata updates must not re-pull the profile over local edits unless account switched
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || switched) {
+          void syncProfile(s.user)
+        }
       } else {
         setProfileUsername(null)
-        resetProfileStore()
-        clearAscensionCache()
+        // Do NOT wipe local guest/offline profile or ascension on INITIAL_SESSION(null) or expired session.
+        // Account-bound local data is cleared only on explicit signOut() or account switch.
       }
       setLoading(false)
     })
 
-    // 3. Listen for desktop deep link auth callback (zenkai://auth?token=...)
+    // 3. Listen for desktop deep link auth callback (zenkai://auth?token=... or zenkai://auth/callback?access_token=...)
     let unbindDeepLink: (() => void) | undefined
     if (typeof window !== 'undefined' && window.zenkai?.onAuthCallback) {
       unbindDeepLink = window.zenkai.onAuthCallback(async ({ token }) => {
         if (!token) return
         try {
-          if (token.includes('=')) {
-            const params = new URLSearchParams(token)
+          const clean = token.replace(/^[?#]/, '')
+          if (clean.includes('=')) {
+            const params = new URLSearchParams(clean)
             const access = params.get('access_token')
             const refresh = params.get('refresh_token') || ''
             if (access) {
@@ -144,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               }
             }
           }
-          const { data, error } = await supabase.auth.setSession({ access_token: token, refresh_token: '' })
+          const { data, error } = await supabase.auth.setSession({ access_token: clean, refresh_token: '' })
           if (!error && data.session) {
             toast('Signed in successfully via desktop link!')
           } else {
@@ -170,6 +188,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
         })
         if (error) throw error
+        if (data.user) {
+          const switched = prepareAccountSwitch(data.user.id)
+          if (switched) {
+            resetProfileStore()
+            clearAscensionCache()
+          }
+          activeUserIdRef.current = data.user.id
+        }
         setSession(data.session)
         setUser(data.user)
         if (data.user) void syncProfile(data.user)
@@ -221,6 +247,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (needsConfirm) {
           toast('Account created! Please check your email to confirm.')
         } else {
+          if (data.user) {
+            const switched = prepareAccountSwitch(data.user.id)
+            if (switched) {
+              resetProfileStore()
+              clearAscensionCache()
+            }
+            activeUserIdRef.current = data.user.id
+          }
           setSession(data.session)
           setUser(data.user)
           if (data.user) void syncProfile(data.user)
@@ -309,20 +343,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
+    const uid = user?.id ?? activeUserIdRef.current
     try {
-      // Upload this device's data once before the local copy is cleared (capped so sign out never hangs).
-      if (user?.id) {
-        await Promise.race([pushWatchHistory(user.id), new Promise((r) => setTimeout(r, 6000))]).catch(() => {})
+      // Two-way sync (pull-then-push) before clearing local copy so an empty/stale device
+      // never overwrites non-empty cloud data, and failed pulls abort the push safely.
+      if (uid) {
+        await Promise.race([syncNow(uid), new Promise((r) => setTimeout(r, 6000))]).catch(() => {})
       }
-      if (user?.id) {
-        try {
-          localStorage.removeItem(`zk:username_chosen:${user.id}`)
-        } catch {}
-      }
-      localStorage.removeItem('zk_my_sent_msgs')
+      clearAccountLocalData(uid ?? undefined)
       resetProfileStore()
       clearAscensionCache()
       await supabase.auth.signOut()
+      activeUserIdRef.current = null
       setSession(null)
       setUser(null)
       setProfileUsername(null)

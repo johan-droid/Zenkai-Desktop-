@@ -1,0 +1,83 @@
+{
+  "utc": "2026-12-18T06:51:28.876Z",
+  "args": [
+    "--user-data-dir=/tmp/hostqa-agent4-webgpu/nogpu/userdata",
+    "--ozone-platform=x11",
+    "--disable-gpu",
+    "--disable-software-rasterizer",
+    "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/main/index.js"
+  ],
+  "page": {
+    "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+    "title": "Zenkai — Watch Anime Online Free in HD · Movies, Manga & Novels",
+    "bodyLen": 1464,
+    "bodyHead": "Zenkai\nAPI\nCommunity\nWhat are you in the mood for?\n1\nアニメ\nAnime\nアニメ\n1\nAnime\n\nStream the latest shows, sub or dub.\n\nStart watching\n2\n漫画\nManga\n漫画\n2\nManga\n\nRead cha",
+    "rootChildren": 1,
+    "hasZenkai": true,
+    "gpuSupportedFlag": true,
+    "hasNavigatorGpu": true,
+    "isSecureContext": true
+  },
+  "gpu": {
+    "adapterNull": true
+  },
+  "upscale": {
+    "threw": true,
+    "name": "Error",
+    "message": "No GPU adapter found"
+  },
+  "diagnostics": {
+    "timestamp": 1797576693137,
+    "platform": "linux",
+    "gpuPreference": "auto",
+    "devices": [
+      {
+        "id": "pci-1002:164c",
+        "vendor": "amd",
+        "model": "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne",
+        "deviceId": "1002:164c",
+        "type": "integrated",
+        "isPrimary": true
+      }
+    ],
+    "primaryDevice": {
+      "id": "pci-1002:164c",
+      "vendor": "amd",
+      "model": "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne",
+      "deviceId": "1002:164c",
+      "type": "integrated",
+      "isPrimary": true
+    },
+    "webGpuStatus": "UNSUPPORTED",
+    "videoDecodeStatus": "AVAILABLE",
+    "activeDecoder": "VaapiVideoDecoder",
+    "backend": "vulkan",
+    "gpuFeatureStatus": {
+      "2d_canvas": "disabled_software",
+      "direct_rendering_display_compositor": "disabled_off_ok",
+      "gpu_compositing": "disabled_software",
+      "multiple_raster_threads": "disabled_off",
+      "opengl": "disabled_off",
+      "rasterization": "disabled_software",
+      "raw_draw": "disabled_off_ok",
+      "skia_graphite": "disabled_off",
+      "trees_in_viz": "disabled_off",
+      "video_decode": "disabled_software",
+      "video_encode": "disabled_software",
+      "vulkan": "disabled_off",
+      "webgl": "disabled_off",
+      "webgpu": "disabled_off",
+      "webgpu_on_vk_via_gl_interop": "disabled_off",
+      "webnn": "disabled_off"
+    },
+    "details": [
+      "Platform: linux",
+      "Backend: vulkan",
+      "GPU Preference: auto",
+      "Hardware Decoding Configured: true",
+      "Primary GPU: 03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne (integrated)",
+      "Decoder Target: VaapiVideoDecoder"
+    ]
+  },
+  "ended_utc": "2026-12-18T06:51:33.208Z"
+}

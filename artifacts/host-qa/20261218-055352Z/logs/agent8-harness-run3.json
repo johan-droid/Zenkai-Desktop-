@@ -1,0 +1,152 @@
+{
+  "startedAt": "2026-12-18T06:32:35.138Z",
+  "checks": {
+    "windowMapping": {
+      "xwininfo": "0x600004 \"Zenkai — Watch Anime Online Free in HD · Movies, Manga & Novels\": (\"electron\" \"electron\")  1280x800+0+0  +320+152",
+      "electron": {
+        "visible": true,
+        "minimized": false,
+        "focused": true,
+        "bounds": {
+          "x": 320,
+          "y": 152,
+          "width": 1280,
+          "height": 800
+        }
+      }
+    },
+    "searchClose": {
+      "afterOpen": [
+        {
+          "label": "Search anime",
+          "opacity": "1",
+          "disp": "flex",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1425,
+            "height": 900,
+            "top": 0,
+            "right": 1425,
+            "bottom": 900,
+            "left": 0
+          }
+        }
+      ],
+      "focusedTag": "INPUT",
+      "afterEsc_300": [
+        {
+          "label": "Search anime",
+          "opacity": "0",
+          "disp": "flex",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1425,
+            "height": 900,
+            "top": 0,
+            "right": 1425,
+            "bottom": 900,
+            "left": 0
+          }
+        }
+      ],
+      "afterEsc_1000": [],
+      "afterEsc_2000": [],
+      "afterSyntheticEsc": [],
+      "closeBtnVisible": false,
+      "afterCloseBtn": [],
+      "reopen": 1,
+      "afterBackdropClick": [],
+      "afterSecondCtrlK": [
+        {
+          "label": "Search anime",
+          "opacity": "1",
+          "disp": "flex",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1425,
+            "height": 900,
+            "top": 0,
+            "right": 1425,
+            "bottom": 900,
+            "left": 0
+          }
+        }
+      ]
+    },
+    "theme": {
+      "steps": [
+        {
+          "step": "initial",
+          "cls": "dark",
+          "ls": "dark",
+          "pressed": []
+        }
+      ],
+      "lightVisible": false,
+      "darkVisible": false,
+      "channel": [
+        "STABLE=true",
+        "BETA=false"
+      ]
+    },
+    "watch": {
+      "vids": [
+        {
+          "src": "blob:file:///a17a76df-1887-4608-9eb9-013df10271f2",
+          "readyState": 4,
+          "networkState": 2,
+          "error": null,
+          "paused": true,
+          "w": 1440,
+          "h": 1080,
+          "dur": 1478
+        },
+        {
+          "src": "",
+          "readyState": 0,
+          "networkState": 0,
+          "error": null,
+          "paused": true,
+          "w": 0,
+          "h": 0,
+          "dur": null
+        }
+      ],
+      "errish": [],
+      "serverButtons": [
+        "MegaPlay Embed",
+        "MegaPlay Embed 2",
+        "TryEmbed"
+      ],
+      "crash": false
+    },
+    "docsTitle": {
+      "beforeOnDownloads": "Offline Downloads — Zenkai",
+      "onApiDocs": "Offline Downloads — Zenkai",
+      "headings": [
+        "Zenkai Player Embed",
+        "Live Embed Generator",
+        "Unique Zenkai Player Features"
+      ]
+    },
+    "notFound": {
+      "title": "Nothing here. — Zenkai",
+      "sample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Zenkai Search anime, movies, manga... Ctrl",
+      "links": 4
+    }
+  },
+  "shots": [
+    {
+      "file": "agent8-12-watch-player-9s.png",
+      "bytes": 255562
+    },
+    {
+      "file": "agent8-13-not-found.png",
+      "bytes": 78741
+    }
+  ],
+  "finishedAt": "2026-12-18T06:33:08.856Z"
+}

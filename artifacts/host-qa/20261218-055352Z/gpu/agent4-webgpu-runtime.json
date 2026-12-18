@@ -1,0 +1,227 @@
+{
+  "started_utc": "2026-12-18T06:43:42.415Z",
+  "host_display": ":1",
+  "default": {
+    "tag": "default",
+    "args": [
+      "--user-data-dir=/tmp/hostqa-agent4-webgpu/default/userdata",
+      "--ozone-platform=x11",
+      "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/main/index.js"
+    ],
+    "started_utc": "2026-12-18T06:43:43.424Z",
+    "launch_ms": 1119,
+    "page": {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+      "title": "Zenkai — Watch Anime Online Free in HD · Movies, Manga & Novels",
+      "bodyTextLen": 857,
+      "bodyTextHead": "Zenkai\nAPI\nCommunity\nWhat are you in the mood for?\n1\nアニメ\nAnime\nアニメ\n1\nAnime\n\nStream the latest shows, sub or dub.\n\nStart watching\n2\n漫画\nManga\n漫画\n2\nManga\n\nRead chapters, saved as you go.\n\nStart reading\n3\n小説\nNovels\n小説\n3\nNovels\n\nA calm reader fo",
+      "rootChildren": 1,
+      "hasZenkai": true,
+      "isDesktop": true,
+      "gpuSupportedFlag": true,
+      "hasStartUpscale": "function",
+      "isSecureContext": true,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.100 Electron/45.3.2 Safari/537.36",
+      "hasNavigatorGpu": true,
+      "hardwareConcurrency": 12
+    },
+    "gpu": {
+      "hasGpu": true,
+      "adapterAcquired": true,
+      "adapterInfo": {
+        "vendor": "google",
+        "architecture": "swiftshader",
+        "device": "0xc0de",
+        "description": "SwiftShader Device (Subzero)",
+        "isFallbackAdapter": true
+      },
+      "featuresCount": 21,
+      "fallbackAdapter": {
+        "vendor": "google",
+        "architecture": "swiftshader",
+        "device": "0xc0de",
+        "description": "SwiftShader Device (Subzero)",
+        "isFallbackAdapter": true
+      },
+      "deviceAcquired": true,
+      "submit_ms": 14.9,
+      "computeResult": [
+        3,
+        10,
+        17,
+        24
+      ],
+      "computeOk": true,
+      "wgslCompiled": true
+    },
+    "diagnostics": {
+      "timestamp": 1797576225844,
+      "platform": "linux",
+      "gpuPreference": "auto",
+      "devices": [
+        {
+          "id": "pci-1002:164c",
+          "vendor": "amd",
+          "model": "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne",
+          "deviceId": "1002:164c",
+          "type": "integrated",
+          "isPrimary": true
+        }
+      ],
+      "primaryDevice": {
+        "id": "pci-1002:164c",
+        "vendor": "amd",
+        "model": "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne",
+        "deviceId": "1002:164c",
+        "type": "integrated",
+        "isPrimary": true
+      },
+      "webGpuStatus": "AVAILABLE",
+      "videoDecodeStatus": "AVAILABLE",
+      "activeDecoder": "VaapiVideoDecoder",
+      "backend": "vulkan",
+      "gpuFeatureStatus": {
+        "2d_canvas": "enabled",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "enabled",
+        "multiple_raster_threads": "enabled_on",
+        "opengl": "enabled_on",
+        "rasterization": "enabled_force",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "enabled",
+        "video_encode": "disabled_software",
+        "vulkan": "disabled_off",
+        "webgl": "enabled",
+        "webgpu": "enabled",
+        "webgpu_on_vk_via_gl_interop": "enabled",
+        "webnn": "disabled_off"
+      },
+      "details": [
+        "Platform: linux",
+        "Backend: vulkan",
+        "GPU Preference: auto",
+        "Hardware Decoding Configured: true",
+        "Primary GPU: 03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne (integrated)",
+        "Decoder Target: VaapiVideoDecoder"
+      ]
+    },
+    "errors": [],
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 401 ()",
+      "error: Failed to load resource: the server responded with a status of 401 ()"
+    ],
+    "ended_utc": "2026-12-18T06:43:45.979Z",
+    "checksum_after": "721a18e40498a3bd57e80ebd00ccd39036c39d5c5e0a8d22c03b65b748e86534"
+  },
+  "webgpuDisabled": {
+    "tag": "disabled",
+    "args": [
+      "--user-data-dir=/tmp/hostqa-agent4-webgpu/disabled/userdata",
+      "--ozone-platform=x11",
+      "--disable-features=WebGPU",
+      "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/main/index.js"
+    ],
+    "started_utc": "2026-12-18T06:43:47.353Z",
+    "launch_ms": 1124,
+    "page": {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+      "title": "Zenkai — Watch Anime Online Free in HD · Movies, Manga & Novels",
+      "bodyTextLen": 857,
+      "bodyTextHead": "Zenkai\nAPI\nCommunity\nWhat are you in the mood for?\n1\nアニメ\nAnime\nアニメ\n1\nAnime\n\nStream the latest shows, sub or dub.\n\nStart watching\n2\n漫画\nManga\n漫画\n2\nManga\n\nRead chapters, saved as you go.\n\nStart reading\n3\n小説\nNovels\n小説\n3\nNovels\n\nA calm reader fo",
+      "rootChildren": 1,
+      "hasZenkai": true,
+      "isDesktop": true,
+      "gpuSupportedFlag": true,
+      "hasStartUpscale": "function",
+      "isSecureContext": true,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.100 Electron/45.3.2 Safari/537.36",
+      "hasNavigatorGpu": true,
+      "hardwareConcurrency": 12
+    },
+    "gpu": {
+      "hasGpu": true,
+      "adapterAcquired": true,
+      "adapterInfo": {
+        "vendor": "google",
+        "architecture": "swiftshader",
+        "device": "0xc0de",
+        "description": "SwiftShader Device (Subzero)",
+        "isFallbackAdapter": true
+      },
+      "featuresCount": 21,
+      "fallbackAdapter": {
+        "vendor": "google",
+        "architecture": "swiftshader",
+        "device": "0xc0de",
+        "description": "SwiftShader Device (Subzero)",
+        "isFallbackAdapter": true
+      }
+    },
+    "diagnostics": {
+      "timestamp": 1797576229336,
+      "platform": "linux",
+      "gpuPreference": "auto",
+      "devices": [
+        {
+          "id": "pci-1002:164c",
+          "vendor": "amd",
+          "model": "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne",
+          "deviceId": "1002:164c",
+          "type": "integrated",
+          "isPrimary": true
+        }
+      ],
+      "primaryDevice": {
+        "id": "pci-1002:164c",
+        "vendor": "amd",
+        "model": "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne",
+        "deviceId": "1002:164c",
+        "type": "integrated",
+        "isPrimary": true
+      },
+      "webGpuStatus": "AVAILABLE",
+      "videoDecodeStatus": "AVAILABLE",
+      "activeDecoder": "VaapiVideoDecoder",
+      "backend": "vulkan",
+      "gpuFeatureStatus": {
+        "2d_canvas": "enabled",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "enabled",
+        "multiple_raster_threads": "enabled_on",
+        "opengl": "enabled_on",
+        "rasterization": "enabled_force",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "enabled",
+        "video_encode": "disabled_software",
+        "vulkan": "disabled_off",
+        "webgl": "enabled",
+        "webgpu": "enabled",
+        "webgpu_on_vk_via_gl_interop": "enabled",
+        "webnn": "disabled_off"
+      },
+      "details": [
+        "Platform: linux",
+        "Backend: vulkan",
+        "GPU Preference: auto",
+        "Hardware Decoding Configured: true",
+        "Primary GPU: 03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne (integrated)",
+        "Decoder Target: VaapiVideoDecoder"
+      ]
+    },
+    "errors": [],
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 401 ()",
+      "error: Failed to load resource: the server responded with a status of 401 ()"
+    ],
+    "upscaleFailure": {
+      "threw": false
+    },
+    "ended_utc": "2026-12-18T06:43:51.420Z",
+    "checksum_after": "721a18e40498a3bd57e80ebd00ccd39036c39d5c5e0a8d22c03b65b748e86534"
+  },
+  "ended_utc": "2026-12-18T06:43:51.776Z"
+}

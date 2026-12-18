@@ -1,0 +1,182 @@
+=== date -u ===
+Fri Dec 18 06:05:58 UTC 2026
+
+=== Tooling Versions ===
+--- node ---
+v24.22.1
+--- pnpm ---
+12.29.0
+--- rustc ---
+rustc 1.98.1 (48a229cea 2026-09-01)
+--- cargo ---
+cargo 1.98.1 (797e8a9bc 2026-08-05)
+--- npm ---
+12.2.3
+
+=== ldd --version (glibc) ===
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39
+
+=== libmpv / mpv runtime ===
+--- ldconfig -p | grep -i mpv ---
+	libmpv.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libmpv.so.2
+	libmpv.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libmpv.so
+--- pkg-config --modversion mpv ---
+2.2.0
+--- dpkg -l | grep -E 'libmpv2|libmpv-dev|mpv' ---
+ii  libmpv-dev:amd64                               0.37.0-1ubuntu4                                       amd64        video player based on MPlayer/mplayer2 (client library dev files)
+ii  libmpv2:amd64                                  0.37.0-1ubuntu4                                       amd64        video player based on MPlayer/mplayer2 (client library)
+ii  mpv                                            0.37.0-1ubuntu4                                       amd64        video player based on MPlayer/mplayer2
+--- ls -l libmpv links ---
+lrwxrwxrwx 1 root root      11 Apr  7  2024 /lib/x86_64-linux-gnu/libmpv.so -> libmpv.so.2
+lrwxrwxrwx 1 root root      15 Apr  7  2024 /lib/x86_64-linux-gnu/libmpv.so.2 -> libmpv.so.2.2.0
+-rw-r--r-- 1 root root 3009104 Apr  7  2024 /lib/x86_64-linux-gnu/libmpv.so.2.2.0
+--- which mpv ---
+/usr/bin/mpv
+
+=== WebKitGTK ===
+--- pkg-config --modversion webkit2gtk-4.1 ---
+2.52.6
+--- pkg-config --modversion javascriptcoregtk-4.1 ---
+2.52.6
+--- pkg-config --modversion webkit2gtk-4.0 ---
+Package webkit2gtk-4.0 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `webkit2gtk-4.0.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'webkit2gtk-4.0', required by 'virtual:world', not found
+--- ldconfig webkit2gtk ---
+	libwebkit2gtk-4.1.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0
+	libwebkit2gtk-4.1.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so
+--- dpkg webkit2gtk ---
+ii  libwebkit2gtk-4.1-0:amd64                      2.52.6-0ubuntu0.24.04.2                               amd64        Web content engine library for GTK
+ii  libwebkit2gtk-4.1-dev                          2.52.6-0ubuntu0.24.04.2                               amd64        Web content engine library for GTK - development files
+
+=== Mesa / AMDGPU / Vulkan / VA-API packages ===
+ii  libdrm-amdgpu1:amd64                           2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to amdgpu-specific kernel DRM services -- runtime
+ii  libdrm-common                                  2.4.134-3pop0~1787326260~24.04~3e90b25                all          Userspace interface to kernel DRM services -- common files
+ii  libdrm-dev:amd64                               2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to kernel DRM services -- development files
+ii  libdrm-freedreno1:amd64                        2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to msm/kgsl kernel DRM services -- runtime
+ii  libdrm-intel1:amd64                            2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to intel-specific kernel DRM services -- runtime
+ii  libdrm-nouveau2:amd64                          2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to nouveau-specific kernel DRM services -- runtime
+ii  libdrm-radeon1:amd64                           2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to radeon-specific kernel DRM services -- runtime
+ii  libdrm2:amd64                                  2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to kernel DRM services -- runtime
+ii  libegl-mesa0:amd64                             26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the EGL API -- Mesa vendor library
+ii  libegl1-mesa-dev:amd64                         26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the EGL API -- development files
+ii  libgl1-mesa-dri:amd64                          26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the OpenGL API -- DRI modules
+ii  libglx-mesa0:amd64                             26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the OpenGL API -- GLX vendor library
+ii  libva-dev:amd64                                2.20.0-2ubuntu0.2                                     amd64        Video Acceleration (VA) API for Linux -- development files
+ii  libva2:amd64                                   2.20.0-2ubuntu0.2                                     amd64        Video Acceleration (VA) API for Linux -- runtime
+ii  libvulkan-dev:amd64                            1.3.280.0-1pop1~1722439676~24.04~a41a7d6              amd64        Vulkan loader library -- development files
+ii  libvulkan1:amd64                               1.3.280.0-1pop1~1722439676~24.04~a41a7d6              amd64        Vulkan loader library
+ii  mesa-libgallium:amd64                          26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        shared infrastructure for Mesa drivers
+ii  mesa-utils                                     9.0.0-2                                               amd64        Miscellaneous Mesa utilities -- symlinks
+ii  mesa-utils-bin:amd64                           9.0.0-2                                               amd64        Miscellaneous Mesa utilities -- native applications
+ii  mesa-va-drivers:amd64                          26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        Mesa VA-API graphics drivers - transitional package
+ii  mesa-vdpau-drivers:amd64                       26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        Mesa VDPAU graphics drivers - transitional package
+ii  mesa-vulkan-drivers:amd64                      26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        Mesa Vulkan graphics drivers
+ii  vulkan-tools                                   1.3.275.0+dfsg1-1                                     amd64        Miscellaneous Vulkan utilities
+ii  xserver-xorg-video-amdgpu                      23.0.0-1ubuntu0.24.04.1                               amd64        X.Org X server -- AMDGPU display driver
+
+=== vulkan loader & ICD libs ===
+	libvulkan_virtio.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_virtio.so
+	libvulkan_radeon.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_radeon.so
+	libvulkan_nouveau.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_nouveau.so
+	libvulkan_lvp.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_lvp.so
+	libvulkan_intel_hasvk.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_intel_hasvk.so
+	libvulkan_intel.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_intel.so
+	libvulkan_gfxstream.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_gfxstream.so
+	libvulkan_freedreno.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_freedreno.so
+	libvulkan_asahi.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan_asahi.so
+	libvulkan.so.1 (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan.so.1
+	libvulkan.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libvulkan.so
+vulkaninfo: /usr/bin/vulkaninfo
+glxinfo: /usr/bin/glxinfo
+vainfo: /usr/bin/vainfo
+--- /usr/share/vulkan/icd.d ---
+total 44
+drwxr-xr-x 2 root root 4096 Aug 27 01:02 .
+drwxr-xr-x 6 root root 4096 Dec  7 13:52 ..
+-rw-r--r-- 1 root root  137 Aug 24 19:37 asahi_icd.json
+-rw-r--r-- 1 root root  141 Aug 24 19:37 freedreno_icd.json
+-rw-r--r-- 1 root root  141 Aug 24 19:37 gfxstream_vk_icd.json
+-rw-r--r-- 1 root root  143 Aug 24 19:37 intel_hasvk_icd.json
+-rw-r--r-- 1 root root  137 Aug 24 19:37 intel_icd.json
+-rw-r--r-- 1 root root  135 Aug 24 19:37 lvp_icd.json
+-rw-r--r-- 1 root root  139 Aug 24 19:37 nouveau_icd.json
+-rw-r--r-- 1 root root  138 Aug 24 19:37 radeon_icd.json
+-rw-r--r-- 1 root root  138 Aug 24 19:37 virtio_icd.json
+--- /etc/vulkan/icd.d ---
+total 8
+drwxr-xr-x 2 root root 4096 Jul 31  2024 .
+drwxr-xr-x 5 root root 4096 Jul 23 00:08 ..
+
+=== FFmpeg / ffprobe ===
+ffmpeg: /home/ashutoshsahoo/.local/bin/ffmpeg
+ffprobe: /home/ashutoshsahoo/.local/bin/ffprobe
+--- ffmpeg -version ---
+ffmpeg version 7.0.2-static https://johnvansickle.com/ffmpeg/  Copyright (c) 2000-2024 the FFmpeg developers
+built with gcc 8 (Debian 8.3.0-6)
+configuration: --enable-gpl --enable-version3 --enable-static --disable-debug --disable-ffplay --disable-indev=sndio --disable-outdev=sndio --cc=gcc --enable-fontconfig --enable-frei0r --enable-gnutls --enable-gmp --enable-libgme --enable-gray --enable-libaom --enable-libfribidi --enable-libass --enable-libvmaf --enable-libfreetype --enable-libmp3lame --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-librubberband --enable-libsoxr --enable-libspeex --enable-libsrt --enable-libvorbis --enable-libopus --enable-libtheora --enable-libvidstab --enable-libvo-amrwbenc --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libdav1d --enable-libxvid --enable-libzvbi --enable-libzimg
+libavutil      59.  8.100 / 59.  8.100
+--- ffprobe -version ---
+ffprobe version 7.0.2-static https://johnvansickle.com/ffmpeg/  Copyright (c) 2007-2024 the FFmpeg developers
+built with gcc 8 (Debian 8.3.0-6)
+
+=== xvfb-run / Xvfb ===
+xvfb-run: /usr/bin/xvfb-run
+Xvfb: /usr/bin/Xvfb
+--- xvfb-run --help (head) ---
+Usage: xvfb-run [OPTION ...] COMMAND
+Run COMMAND (usually an X client) in a virtual X server environment.
+Options:
+-a        --auto-servernum          try to get a free server number, starting at
+                                    --server-num
+-e FILE   --error-file=FILE         file used to store xauth errors and Xvfb
+                                    output (default: /dev/null)
+-f FILE   --auth-file=FILE          file used to store auth cookie
+                                    (default: ./.Xauthority)
+-h        --help                    display this usage message and exit
+-n NUM    --server-num=NUM          server number to use (default: 99)
+-l        --listen-tcp              enable TCP port listening in the X server
+
+=== Browser ===
+google-chrome: /usr/bin/google-chrome
+google-chrome-stable: /usr/bin/google-chrome-stable
+chromium: 
+chromium-browser: 
+Google Chrome 159.0.8154.107 
+
+=== Display Server Env ===
+DISPLAY=:1
+WAYLAND_DISPLAY=wayland-1
+XDG_SESSION_TYPE=wayland
+XDG_CURRENT_DESKTOP=COSMIC
+XDG_RUNTIME_DIR=/run/user/1000
+
+=== Missing / absent dependency checks ===
+command mesa        : NOT FOUND
+command mpv         : present (/usr/bin/mpv)
+command ffmpeg      : present (/home/ashutoshsahoo/.local/bin/ffmpeg)
+command ffprobe     : present (/home/ashutoshsahoo/.local/bin/ffprobe)
+command xvfb-run    : present (/usr/bin/xvfb-run)
+command Xvfb        : present (/usr/bin/Xvfb)
+command vulkaninfo  : present (/usr/bin/vulkaninfo)
+command glxinfo     : present (/usr/bin/glxinfo)
+command vainfo      : present (/usr/bin/vainfo)
+command sensors     : present (/usr/bin/sensors)
+command pkg-config  : present (/usr/bin/pkg-config)
+command getfacl     : present (/usr/bin/getfacl)
+pkg-config webkit2gtk-4.0: NOT FOUND (only webkit2gtk-4.1 present)
+--- dpkg -s checks ---
+dpkg-query: package 'libwebkit2gtk-4.0-1' is not installed and no information is available
+Use dpkg --info (= dpkg-deb --info) to examine archive files.
+dpkg-query: package 'libwebkit2gtk-4.0-dev' is not installed and no information is available
+Use dpkg --info (= dpkg-deb --info) to examine archive files.
+Package: libmpv2
+Status: install ok installed
+Version: 0.37.0-1ubuntu4
+Package: libva2
+Status: install ok installed
+Version: 2.20.0-2ubuntu0.2
+
+=== Runtime caveat ===
+Vulkan loader present; RADV ICD present; no runtime WebGPU adapter test performed in this read-only capture.

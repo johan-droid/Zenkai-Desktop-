@@ -1,7 +1,48 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
+import path from "node:path";
 import { z } from "zod";
 import { SettingsSchema, type Settings } from "../../shared/settings.schema";
 import { getSettings, updateSettings } from "../settings";
+
+const BLOCKED_SYSTEM_DIRS = new Set([
+  "/",
+  "/bin",
+  "/sbin",
+  "/usr",
+  "/etc",
+  "/lib",
+  "/lib64",
+  "/boot",
+  "/dev",
+  "/proc",
+  "/sys",
+  "/root",
+  "/system",
+  "/library",
+  "c:\\",
+  "c:\\windows",
+  "c:\\program files",
+  "c:\\program files (x86)",
+]);
+
+function isSafeDownloadDir(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("\0")) return false;
+  if (/^\\\\/.test(trimmed) || /^\/\//.test(trimmed)) return false;
+  const resolved = path.resolve(trimmed);
+  const normalized = resolved.replace(/[\\/]+$/, "").toLowerCase() || "/";
+  for (const blocked of BLOCKED_SYSTEM_DIRS) {
+    if (normalized === blocked) return false;
+    if (
+      blocked !== "/" &&
+      blocked !== "c:\\" &&
+      (normalized.startsWith(`${blocked}/`) || normalized.startsWith(`${blocked}\\`))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const NoInput = z.undefined();
 
@@ -28,6 +69,12 @@ const SetInput = z
         ctx.addIssue({
           code: "custom",
           message: `${key}: ${r.error.issues[0]?.message ?? "invalid"}`,
+          path: [key],
+        });
+      } else if (key === "downloadDir" && typeof value === "string" && !isSafeDownloadDir(value)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "downloadDir: unsafe or system directory rejected",
           path: [key],
         });
       }

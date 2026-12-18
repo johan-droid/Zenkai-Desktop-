@@ -110,6 +110,35 @@ fn default_novel_theme() -> String {
     "dark".to_string()
 }
 
+pub fn default_download_dir() -> String {
+    if let Ok(xdg) = std::env::var("XDG_DOWNLOAD_DIR") {
+        let p = PathBuf::from(xdg.trim());
+        if p.is_absolute() {
+            return p.join("Zenkai").to_string_lossy().into_owned();
+        }
+    }
+    #[cfg(windows)]
+    let home_env = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"));
+    #[cfg(not(windows))]
+    let home_env = std::env::var("HOME");
+    if let Ok(home) = home_env {
+        let p = PathBuf::from(home.trim());
+        if p.is_absolute() {
+            return p
+                .join("Downloads")
+                .join("Zenkai")
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    let data_parent = Storage::default_db_path()
+        .parent()
+        .map(Path::to_path_buf)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| std::env::temp_dir().join("zenkai-desktop"));
+    data_parent.join("downloads").to_string_lossy().into_owned()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -118,7 +147,7 @@ impl Default for AppSettings {
             gpu_preference: "high-performance".to_string(),
             ai_upscale: false,
             upscale_mode: "fast".to_string(),
-            download_dir: "Downloads/Zenkai".to_string(),
+            download_dir: default_download_dir(),
             channel: "stable".to_string(),
             rpc_enabled: true,
             pause_on_close: true,
@@ -369,6 +398,7 @@ impl Storage {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_millis(5000))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let qc: String = conn
@@ -652,6 +682,11 @@ impl Storage {
                 if settings.upscale_mode == "anime4k_cnn_x2_m" {
                     // Legacy alias: same algorithm as the "fast" (CNNx2M) preset.
                     settings.upscale_mode = "fast".to_string();
+                }
+                if settings.download_dir == "Downloads/Zenkai"
+                    || settings.download_dir.trim().is_empty()
+                {
+                    settings.download_dir = default_download_dir();
                 }
                 Ok(settings)
             }
@@ -1528,5 +1563,30 @@ mod download_metadata_tests {
         assert!(!reloaded.pause_on_close);
         assert!(!reloaded.rpc_enabled);
         assert_eq!(reloaded.subtitle_delay, -250);
+    }
+
+    #[test]
+    fn default_download_dir_is_absolute_and_custom_paths_persist() {
+        let defaults = AppSettings::default();
+        assert!(
+            Path::new(&defaults.download_dir).is_absolute(),
+            "default download_dir must be absolute, got {}",
+            defaults.download_dir
+        );
+
+        let storage = Storage::open_in_memory().expect("open in-memory db");
+        let custom = std::env::temp_dir().join("zenkai_custom_downloads");
+        let mut s = storage.load_settings().unwrap();
+        s.download_dir = custom.to_string_lossy().into_owned();
+        storage.save_settings(&s).unwrap();
+        assert_eq!(
+            storage.load_settings().unwrap().download_dir,
+            custom.to_string_lossy()
+        );
+
+        // Legacy relative default saved in DB upgrades cleanly to an absolute path.
+        s.download_dir = "Downloads/Zenkai".to_string();
+        storage.save_settings(&s).unwrap();
+        assert!(Path::new(&storage.load_settings().unwrap().download_dir).is_absolute());
     }
 }

@@ -1,0 +1,66 @@
+{
+  "anime4k_cnn_x2_m": [
+    {
+      "adapter_name": "AMD Radeon Graphics (RADV RENOIR)",
+      "backend": "Vulkan",
+      "dst_height": 1440,
+      "dst_width": 2560,
+      "frames": 15,
+      "gpu_upload_and_shader_ms": 192.344638,
+      "gpu_with_readback_ms": 206.87852800000002,
+      "label": "720p->1440p Anime4K CNNx2M",
+      "mae_vs_bilinear": 0.3899559642650463,
+      "model": "Anime4K-v3.2-Upscale-CNN-x2-(M)",
+      "ms_per_frame_gpu": 12.822975866666667,
+      "psnr_vs_bilinear_db": 40.924780862776885,
+      "src_height": 720,
+      "src_width": 1280
+    },
+    {
+      "adapter_name": "AMD Radeon Graphics (RADV RENOIR)",
+      "backend": "Vulkan",
+      "dst_height": 2160,
+      "dst_width": 3840,
+      "frames": 10,
+      "gpu_upload_and_shader_ms": 306.102887,
+      "gpu_with_readback_ms": 336.584922,
+      "label": "1080p->4K Anime4K CNNx2M",
+      "mae_vs_bilinear": 0.28750872074331274,
+      "model": "Anime4K-v3.2-Upscale-CNN-x2-(M)",
+      "ms_per_frame_gpu": 30.6102887,
+      "psnr_vs_bilinear_db": 42.62494244134069,
+      "src_height": 1080,
+      "src_width": 1920
+    }
+  ],
+  "sobel2x": [
+    {
+      "adapter_name": "AMD Radeon Graphics (RADV RENOIR)",
+      "backend": "Vulkan",
+      "cpu_ms": 4811.954743,
+      "dst_height": 1440,
+      "dst_width": 2560,
+      "frames": 30,
+      "gpu_upload_and_shader_ms": 84.88295099999999,
+      "gpu_with_readback_ms": 87.126117,
+      "label": "720p->1440p Sobel2x WGSL",
+      "ms_per_frame_gpu": 2.8294316999999998,
+      "src_height": 720,
+      "src_width": 1280
+    },
+    {
+      "adapter_name": "AMD Radeon Graphics (RADV RENOIR)",
+      "backend": "Vulkan",
+      "cpu_ms": 5385.9930939999995,
+      "dst_height": 2160,
+      "dst_width": 3840,
+      "frames": 15,
+      "gpu_upload_and_shader_ms": 129.009331,
+      "gpu_with_readback_ms": 132.059447,
+      "label": "1080p->4K Sobel2x WGSL",
+      "ms_per_frame_gpu": 8.600622066666666,
+      "src_height": 1080,
+      "src_width": 1920
+    }
+  ]
+}

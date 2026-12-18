@@ -349,10 +349,10 @@ export function configureGpuSwitches(
 
     if (hwDecode) {
       // VA-API hardware video decode & encode acceleration via Mesa drivers
-      append("enable-features", "WebGPU,VaapiVideoDecoder,VaapiVideoEncoder");
+      append("enable-features", "Vulkan,WebGPU,VaapiVideoDecoder,VaapiVideoEncoder");
     } else {
       // User explicitly opted out: fallback to software decoding cleanly
-      append("enable-features", "WebGPU");
+      append("enable-features", "Vulkan,WebGPU");
       append("disable-accelerated-video-decode");
     }
   } else if (isWindows) {
@@ -451,15 +451,16 @@ export function getGpuDiagnostics(
     webGpuStatus = "FALLBACK";
   } else if (gpuFeatureStatus) {
     const rawWebGpu = gpuFeatureStatus["webgpu"] || "";
-    if (rawWebGpu === "enabled") {
-      webGpuStatus = "AVAILABLE";
-    } else if (rawWebGpu.includes("disabled") || rawWebGpu.includes("blocklist")) {
+    if (rawWebGpu.includes("disabled") || rawWebGpu.includes("blocklist")) {
       webGpuStatus = "UNSUPPORTED";
     } else {
-      webGpuStatus = "AVAILABLE";
+      // Chromium's feature status does not identify the adapter returned to
+      // the renderer (it may be SwiftShader). Report availability only after
+      // a renderer adapter probe is wired into diagnostics.
+      webGpuStatus = "UNKNOWN";
     }
   } else {
-    webGpuStatus = "AVAILABLE";
+    webGpuStatus = "UNKNOWN";
   }
 
   let videoDecodeStatus: GpuDiagnosticState = "UNKNOWN";

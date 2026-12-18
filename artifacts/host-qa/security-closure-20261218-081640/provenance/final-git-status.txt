@@ -1,0 +1,99 @@
+ M docs/releases/INSTALLATION_GUIDE.md
+ M docs/releases/PLATFORM_PACKAGING.md
+ M docs/releases/RELEASE_CHECKLIST.md
+ M docs/releases/UPDATE_ARCHITECTURE.md
+ M qa/registry/components.json
+ M rust/Cargo.lock
+ M rust/crates/zenkai-api/Cargo.toml
+ M rust/crates/zenkai-api/src/anime_stream.rs
+ M rust/crates/zenkai-api/src/lib.rs
+ M rust/crates/zenkai-api/src/manga.rs
+ M rust/crates/zenkai-api/src/movies.rs
+ M rust/crates/zenkai-api/src/novel.rs
+ M rust/crates/zenkai-core/src/os_hooks.rs
+ M rust/crates/zenkai-core/src/platform.rs
+ M rust/crates/zenkai-core/src/security.rs
+ M rust/crates/zenkai-core/src/storage.rs
+ M rust/crates/zenkai-core/src/updater.rs
+ M rust/crates/zenkai-gpu/src/lib.rs
+ M rust/crates/zenkai-media/examples/endurance.rs
+ M rust/crates/zenkai-media/src/mpv.rs
+ M rust/crates/zenkai-ui/src/bridge.rs
+ M rust/crates/zenkai-ui/src/main.rs
+ M rust/crates/zenkai-ui/src/webview.rs
+ M rust/scripts/package_linux.sh
+ M server/handler.js
+ M server/shield.js
+ M server/ssrf.js
+ M src/main/api/client.ts
+ M src/main/api/proxy.ts
+ M src/main/downloads/manager.ts
+ M src/main/downloads/subtitles.ts
+ M src/main/gpu.ts
+ M src/main/index.ts
+ M src/main/ipc/downloads.ipc.ts
+ M src/main/ipc/index.ts
+ M src/main/ipc/settings.ipc.ts
+ M src/main/logger.ts
+ M src/main/protocol.ts
+ M src/main/security.ts
+ M src/renderer/src/components/AnimeHoverPreview.tsx
+ M src/renderer/src/components/DesktopSettingsCard.tsx
+ M src/renderer/src/components/DesktopSidebar.tsx
+ M src/renderer/src/components/NativePlayerView.tsx
+ M src/renderer/src/components/SearchModal.tsx
+ M src/renderer/src/components/UpdatePrompt.tsx
+ M src/renderer/src/context/AuthContext.tsx
+ M src/renderer/src/env.d.ts
+ M src/renderer/src/lib/download.ts
+ M src/renderer/src/lib/library.ts
+ M src/renderer/src/lib/nativePlayer.ts
+ M src/renderer/src/lib/shield.ts
+ M src/renderer/src/lib/sync.ts
+ M src/renderer/src/pages/HomePage.tsx
+ M src/renderer/src/pages/MangaReaderPage.tsx
+ M src/renderer/src/pages/MovieWatchPage.tsx
+ M src/renderer/src/pages/MoviesBrowsePage.tsx
+ M src/renderer/src/pages/NovelDetailsPage.tsx
+ M src/renderer/src/pages/NovelReaderPage.tsx
+ M src/renderer/src/pages/WatchPage.tsx
+ M src/renderer/src/services/api.ts
+ M src/renderer/src/services/movies.ts
+ M src/shared/config.ts
+ M src/shared/ipc-contract.ts
+ M tests/unit/gpu.test.ts
+ M tests/unit/native-player.test.ts
+ D tests/unit/player-context.test.ts
+ M tests/unit/shield.test.ts
+ M tests/unit/ssrf-maturity.test.ts
+?? artifacts/
+?? docs/audit/UPSTREAM_INTEGRATION_SECURITY.md
+?? docs/qa/ACCOUNT_SYNC_FINAL.md
+?? docs/qa/CATALOGUE_UI_FINAL.md
+?? docs/qa/FINAL_EXECUTION_BASELINE.md
+?? docs/qa/LINUX_RUNTIME_AND_RELEASE_FINAL.md
+?? docs/qa/NATIVE_PLAYBACK_FINAL.md
+?? docs/qa/TYPESCRIPT_AND_BUILD_FINAL.md
+?? docs/qa/host/
+?? docs/releases/MACOS_RELEASE_READINESS.md
+?? docs/releases/V1.3.1_FINAL_QUALIFICATION.md
+?? docs/roadmap/
+?? docs/security/
+?? rust/crates/zenkai-api/src/auth.rs
+?? rust/crates/zenkai-api/src/home.rs
+?? rust/crates/zenkai-api/src/library.rs
+?? rust/crates/zenkai-api/src/progress.rs
+?? rust/crates/zenkai-api/src/schedule.rs
+?? rust/crates/zenkai-api/src/shield.rs
+?? src/main/api/shield.ts
+?? src/main/api/ssrf.ts
+?? tests/unit/auth-sync-safety.test.ts
+?? tests/unit/catalogue-ui-safety.test.ts
+?? tests/unit/embed-authorization.test.ts
+?? tests/unit/main-api-shield.test.ts
+?? tests/unit/native-player-fixes.test.ts
+?? tests/unit/proxy-security.test.ts
+?? tests/unit/security-hardening-fixes.test.ts
+?? tests/unit/shield-client-auth.test.ts
+?? tests/unit/shield-server.test.ts
+?? tests/unit/update-prompt-contract.test.ts

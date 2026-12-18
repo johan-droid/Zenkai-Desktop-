@@ -1,0 +1,4 @@
+8f14bf364503f24380c198798cdb3c79a1bfa1503abed02170cfd5e80a5b8040  artifacts/host-qa/security-closure-20261218-081640/provenance/tracked-worktree.diff
+2f7d26bd3070686d7aa3776a3da4bcfc2a476113e4f80568d57da3991e9ceb2c  artifacts/host-qa/security-closure-20261218-081640/provenance/untracked-sha256.txt
+cdb0855a86dc37046932fccc9a46e7c660fe84f57f1de9f590eb91757bd558d0  artifacts/host-qa/security-closure-20261218-081640/checksums/candidate-components.sha256
+7bbab29c82aa91ae29dc3e07067ca944cdc34444e6b1167ad20fc62dec8ebeaa  artifacts/host-qa/security-closure-20261218-081640/checksums/candidate-build-tree.sha256

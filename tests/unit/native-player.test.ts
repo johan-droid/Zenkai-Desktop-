@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyFrameDimensions,
+  clampVolumePercent,
   isNativePlayerAvailable,
   NATIVE_FRAME_REQUEST_H,
   NATIVE_FRAME_REQUEST_W,
@@ -193,5 +194,14 @@ describe("nativePlayerOverlayStatus", () => {
         ended: true,
       }),
     ).toBe("error");
+  });
+});
+
+describe("clampVolumePercent", () => {
+  it("clamps and rounds volume inputs into the 0..100 slider bounds", () => {
+    expect(clampVolumePercent(72.6)).toBe(73);
+    expect(clampVolumePercent(-10)).toBe(0);
+    expect(clampVolumePercent(145)).toBe(100);
+    expect(clampVolumePercent(Number.NaN)).toBe(100);
   });
 });

@@ -139,11 +139,13 @@ export const DesktopSidebar = memo(function DesktopSidebar({ collapsed, onToggle
       }
     })
 
-    window.zenkai.app.checkUpdate().then((res) => {
-      if (res?.updateAvailable && res.version) {
-        setUpdateAvailable(res.version)
-      }
-    }).catch(() => {})
+    if (!window.zenkai.app.flags?.disableStartupUpdateCheck) {
+      window.zenkai.app.checkUpdate().then((res) => {
+        if (res?.updateAvailable && res.version) {
+          setUpdateAvailable(res.version)
+        }
+      }).catch(() => {})
+    }
 
     return () => unbind?.()
   }, [])

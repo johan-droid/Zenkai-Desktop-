@@ -118,3 +118,25 @@ Because initial releases may not possess an enterprise EV code signing certifica
 - To verify GPU acceleration, navigate to **Settings** → **Zenkai Vision** inside the app.
 - On systems with dedicated NVIDIA or AMD GPUs, DirectML (Windows) or CUDA/Vulkan (Linux) acceleration is activated automatically.
 
+---
+
+## 6. Native Rust Packaging, Upgrades & Platform Scope
+
+### Linux `.deb` Packages (Fail-Closed OTA & Manual Upgrade)
+- Native Rust `.deb` packages (`zenkai-desktop-rust_<version>_amd64.deb`) target **Ubuntu 24.04+ / Pop!_OS 24.04+** (`glibc >= 2.39`, `libmpv2`, `libwebkit2gtk-4.1-0`, `libsoup-3.0-0`) and install the binary to `/usr/bin/zenkai-desktop` and renderer assets to `/usr/share/zenkai-desktop/renderer`. *(Older distros such as Ubuntu 22.04 / Debian 12 lack `libmpv2` or `GLIBC_2.39` when using `ubuntu-24.04`-built binaries.)*
+- **Fail-Closed OTA Behavior:** Portable archive OTA self-updates cannot modify root-owned `/usr/bin/` or split `/usr/share/zenkai-desktop/renderer` layouts. Both the in-app updater and `--apply-update` detect `.deb` (and mounted read-only `AppImage`) installations and **fail closed** before downloading or modifying any system files.
+- **Manual `.deb` Upgrade Path:**
+  1. Download `zenkai-desktop-rust_<version>_amd64.deb` from GitHub Releases and verify its SHA-256 against `SHA256SUMS-rust.txt`.
+  2. Install over the existing package (SQLite user data in `~/.local/share/zenkai-desktop/zenkai.db` is preserved):
+     ```bash
+     sudo apt install ./zenkai-desktop-rust_<version>_amd64.deb
+     ```
+- **Linux Portable `.tar.gz`:** Extract `zenkai-desktop-rust-<version>-linux-x86_64.tar.gz` into a user-writable directory (keeping `zenkai-desktop` alongside its sibling `renderer/` directory). Portable `.tar.gz` installs support Ed25519-signed in-app archive OTA self-updates with automatic health check and rollback.
+- **Linux AppImage:** Replace the existing `Zenkai-Desktop-<version>-x86_64.AppImage` with the newly downloaded release file.
+
+### Windows Portable ZIP
+- `zenkai-desktop-rust-<version>-windows-x64.zip` bundles `zenkai-desktop.exe`, `renderer/`, and `libmpv-2.dll` together in one directory. Always extract the full archive into a writable folder (never run `zenkai-desktop.exe` directly from inside an unextracted ZIP).
+
+### macOS Scope
+- Native Rust macOS builds (`zenkai-desktop-rust-<version>-macos-arm64.tar.gz`) remain **experimental, unsigned/unnotarized, arm64-only, and require external `mpv` (`brew install mpv`)** unless separately qualified.
+

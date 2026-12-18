@@ -47,6 +47,16 @@ describe("SSRF proxy validation — maturity gate", () => {
     expect(r.valid).toBe(false);
   });
 
+  it("does not trust arbitrary hosts or paths that merely resemble media CDNs", () => {
+    for (const url of [
+      "https://cdn.attacker.example/anything",
+      "https://example.com/stream.m3u8",
+      "https://video.example.invalid/subtitles/1.vtt",
+    ]) {
+      expect(validateProxyUrl(url).valid).toBe(false);
+    }
+  });
+
   it("validates URL object is returned on success", () => {
     const r = validateProxyUrl("https://megaplay.buzz/stream.m3u8");
     expect(r.valid).toBe(true);

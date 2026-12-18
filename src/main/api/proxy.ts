@@ -1,4 +1,5 @@
-import { API_BASE, API_FALLBACK_BASE, BARRIER_TOKEN } from "../../shared/config";
+import { API_BASE, API_FALLBACK_BASE } from "../../shared/config";
+import { getProxyCapability } from "./shield";
 
 export class ProxyHostDenied extends Error {
   constructor(public readonly host: string) {
@@ -24,7 +25,7 @@ export class ProxyFetchError extends Error {
   }
 }
 
-export function unwrapProxyUrl(rawUrl: string): { url: string; referer?: string } {
+export function unwrapProxyUrl(rawUrl: string): { url: string; referer?: string; cap?: string } {
   try {
     const parsed = new URL(rawUrl, "https://zenkai-web.pages.dev");
     if (parsed.searchParams.has("url")) {
@@ -34,7 +35,8 @@ export function unwrapProxyUrl(rawUrl: string): { url: string; referer?: string 
         (unwrapped.startsWith("http://") || unwrapped.startsWith("https://"))
       ) {
         const ref = parsed.searchParams.get("referer") || undefined;
-        return { url: unwrapped, referer: ref };
+        const cap = parsed.searchParams.get("cap") || undefined;
+        return { url: unwrapped, referer: ref, ...(cap ? { cap } : {}) };
       }
     }
   } catch {}
@@ -56,12 +58,14 @@ export async function fetchViaProxy(
   // If rawTargetUrl is already wrapped in a proxy URL, unwrap it to get the real CDN URL
   let targetUrl = rawTargetUrl;
   let effectiveReferer = referer;
+  let proxyCapability: string | undefined;
   try {
     const parsed = new URL(rawTargetUrl, "https://zenkai-web.pages.dev");
     if (parsed.searchParams.has("url")) {
       const unwrapped = parsed.searchParams.get("url");
       if (unwrapped && (unwrapped.startsWith("http://") || unwrapped.startsWith("https://"))) {
         targetUrl = unwrapped;
+        proxyCapability = parsed.searchParams.get("cap") || undefined;
         if (!effectiveReferer && parsed.searchParams.has("referer")) {
           effectiveReferer = parsed.searchParams.get("referer") || undefined;
         }
@@ -96,7 +100,6 @@ export async function fetchViaProxy(
   if (!isAllowed) {
     throw new ProxyHostDenied(targetHost);
   }
-
   // Try primary API base, then fallback if primary returns 5xx/down
   const bases = [API_BASE];
   if (API_FALLBACK_BASE && API_FALLBACK_BASE !== API_BASE) {
@@ -116,14 +119,13 @@ export async function fetchViaProxy(
         if (effectiveReferer) {
           query.set("referer", effectiveReferer);
         }
-
+        const capability = proxyCapability || await getProxyCapability(base, targetUrl);
+        query.set("cap", capability);
         const fullProxyUrl = `${proxyEndpoint}?${query.toString()}`;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 20000);
 
         const headers = new Headers({
-          "X-Zenkai-Barrier": BARRIER_TOKEN,
-          "X-Zenkai-Embed": "1",
           Referer: `${API_BASE.replace(/\/+$/, "")}/`,
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",

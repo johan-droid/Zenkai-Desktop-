@@ -1,5 +1,4 @@
 use crate::anime_stream::{resolve_api_relative_url, zenkai_api_base};
-use crate::safe_http_client;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use zenkai_core::{assert_safe_url, validate_external_url};
@@ -128,10 +127,9 @@ pub async fn fetch_novel_home_source(source: &str) -> Result<NovelHomeData> {
     let base = zenkai_api_base();
     let url = format!("{base}/api/novel/home");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(18)?;
+    let client = crate::safe_zenkai_http_client(18).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src)])
         .send()
         .await?
@@ -146,10 +144,9 @@ pub async fn search_novels_source(source: &str, query: &str) -> Result<Vec<Novel
     let base = zenkai_api_base();
     let url = format!("{base}/api/novel/search");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(18)?;
+    let client = crate::safe_zenkai_http_client(18).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src), ("q", query)])
         .send()
         .await?
@@ -170,10 +167,9 @@ pub async fn fetch_novel_detail_source(source: &str, slug: &str) -> Result<Novel
     let base = zenkai_api_base();
     let url = format!("{base}/api/novel/detail");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(18)?;
+    let client = crate::safe_zenkai_http_client(18).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src), ("slug", slug)])
         .send()
         .await?
@@ -212,10 +208,9 @@ pub async fn fetch_novel_chapters_source(source: &str, slug: &str) -> Result<Vec
     let base = zenkai_api_base();
     let url = format!("{base}/api/novel/chapters");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(25)?;
+    let client = crate::safe_zenkai_http_client(25).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[("source", src), ("slug", slug)])
         .send()
         .await?
@@ -256,10 +251,9 @@ pub async fn fetch_novel_chapter_content_source(
     let base = zenkai_api_base();
     let url = format!("{base}/api/novel/read");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(25)?;
+    let client = crate::safe_zenkai_http_client(25).await?;
     let json: serde_json::Value = client
         .get(&url)
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .query(&[
             ("source", src),
             ("novelSlug", novel_slug),

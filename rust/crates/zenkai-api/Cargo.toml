@@ -10,6 +10,8 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 zenkai-core = { path = "../zenkai-core" }
+once_cell = "1"
+sha2.workspace = true
 
 # Default-off, test-only local fixture hooks. Never enabled by release builds.
 [features]

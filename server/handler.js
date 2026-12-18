@@ -28,10 +28,10 @@ import { resolveFlixCloud, resolveReanimeEmbed } from "./flixcloud.js";
 import { extractAnimeSaltPlayer } from "./animesalt.js";
 import { resolveAcdn } from "./acdn.js";
 import { resolveMovieBoxStream } from "./moviebox.js";
-import { validateProxyUrl, assertSafeUrl, BlockedUrlError } from "./ssrf.js";
+import { validateProxyUrl, assertSafeUrl, BlockedUrlError, ALLOWED_STREAM_DOMAINS } from "./ssrf.js";
 import novelEngine from "./novel.js";
 import * as manga from "./manga.js";
-import { shield } from "./shield.js";
+import { mintProxyCapability, shield } from "./shield.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 import { tmdbFetch, TMDB_FALLBACK } from "./tmdb.js";
@@ -234,17 +234,21 @@ function refererFor(host, requested) {
   return requested || null;
 }
 
-async function fetchWithSafeRedirects(initialUrl, fetchHeaders, { maxHops = 5, validateFirstHop = false } = {}) {
+export async function fetchWithSafeRedirects(initialUrl, fetchHeaders, {
+  maxHops = 5,
+  fetchImpl = fetch,
+  resolveSafeUrl = (value) => assertSafeUrl(value, { allowlist: ALLOWED_STREAM_DOMAINS }),
+} = {}) {
   let currentHopUrl = initialUrl;
   let finalUrl = new URL(initialUrl);
   for (let hop = 0; hop <= maxHops; hop++) {
-    if (validateFirstHop || hop > 0) {
-      const hopCheck = await assertSafeUrl(currentHopUrl);
-      finalUrl = hopCheck.url;
-      currentHopUrl = finalUrl.href;
-    }
+    // Validate and resolve immediately before every request. Never delegate
+    // redirects to fetch: each Location is re-parsed, allowlisted and checked.
+    const hopCheck = await resolveSafeUrl(currentHopUrl);
+    finalUrl = hopCheck.url;
+    currentHopUrl = finalUrl.href;
 
-    const hopRes = await fetch(currentHopUrl, { headers: fetchHeaders, redirect: "manual" });
+    const hopRes = await fetchImpl(currentHopUrl, { headers: fetchHeaders, redirect: "manual" });
     if (hopRes.status >= 300 && hopRes.status < 400) {
       const location = hopRes.headers.get("location");
       if (!location) throw new Error("Redirect response missing location header");
@@ -256,18 +260,77 @@ async function fetchWithSafeRedirects(initialUrl, fetchHeaders, { maxHops = 5, v
   throw new Error("Too many redirects");
 }
 
+export function proxyCorsHeaders(request) {
+  const origin = request.headers.get("Origin");
+  const allowed = new Set([
+    "https://zenkai-web.pages.dev",
+    "https://zenkaii.pages.dev",
+    "http://localhost:5173",
+  ]);
+  // Packaged file:// renderers have an opaque Origin. Wildcard is safe here
+  // because proxy responses never enable credentialed CORS.
+  const allowOrigin = origin === "null" ? "*" : (allowed.has(origin) ? origin : null);
+  const headers = new Headers({
+    "Access-Control-Allow-Headers": "Range, Content-Type, X-Zenkai-Shield",
+    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Disposition",
+    "Referrer-Policy": "no-referrer",
+    "Vary": "Origin",
+  });
+  if (allowOrigin) headers.set("Access-Control-Allow-Origin", allowOrigin);
+  return headers;
+}
+
+function shieldCorsHeaders(request) {
+  const origin = request.headers.get("Origin");
+  const allowed = new Set([
+    "https://zenkai-web.pages.dev",
+    "https://zenkaii.pages.dev",
+    "http://localhost:5173",
+  ]);
+  const allowOrigin = origin === "null" ? "*" : (allowed.has(origin) ? origin : null);
+  const headers = new Headers({
+    "Access-Control-Allow-Headers": "Content-Type, X-Zenkai-Shield",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "Vary": "Origin",
+  });
+  if (allowOrigin) headers.set("Access-Control-Allow-Origin", allowOrigin);
+  return headers;
+}
+
+function proxyError(request, data, status) {
+  const headers = proxyCorsHeaders(request);
+  headers.set("Content-Type", "application/json; charset=utf-8");
+  headers.set("Cache-Control", "no-store");
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function linesDurationSeconds(playlist) {
+  let total = 0;
+  for (const match of playlist.matchAll(/^#EXTINF:([\d.]+)/gm)) {
+    const duration = Number(match[1]);
+    if (Number.isFinite(duration) && duration > 0) total += duration;
+  }
+  return total;
+}
+
 async function proxy(request, url, proxyBase = "/proxy", env = null) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return proxyError(request, { error: "Method not allowed" }, 405);
+  }
   const target = url.searchParams.get("url");
   const check = validateProxyUrl(target);
-  if (!check.valid) return json({ error: check.error }, 403);
+  if (!check.valid) return proxyError(request, { error: check.error }, 403);
   let t = check.url;
 
   // Asynchronous DNS & SSRF address resolution gate
   try {
-    const safeTarget = await assertSafeUrl(t.href);
+    const safeTarget = await assertSafeUrl(t.href, { allowlist: ALLOWED_STREAM_DOMAINS });
     t = safeTarget.url;
   } catch (err) {
-    return json({ error: err.message || "SSRF target address blocked" }, 403);
+    return proxyError(request, { error: err.message || "SSRF target address blocked" }, 403);
   }
 
   const host = t.hostname.toLowerCase();
@@ -314,7 +377,10 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
         const midmanProxyUrl = `${midmanUrl}/proxy?url=${encodeURIComponent(t.href)}${referer ? '&referer=' + encodeURIComponent(referer) : ''}`;
         const midmanHeaders = new Headers({ Accept: "*/*" });
         if (range) midmanHeaders.set("Range", range);
-        const midmanUp = await fetch(midmanProxyUrl, { headers: midmanHeaders });
+        // The optional relay endpoint is deployment-configured, but still validate
+        // its own host and prevent fetch from following an unchecked redirect.
+        await assertSafeUrl(midmanProxyUrl);
+        const midmanUp = await fetch(midmanProxyUrl, { headers: midmanHeaders, redirect: "manual" });
         if (midmanUp.ok || midmanUp.status === 206) {
           up = midmanUp;
         }
@@ -322,7 +388,7 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
     }
     if (!up) {
       // Manual redirect loop with hop-by-hop SSRF validation
-      const res = await fetchWithSafeRedirects(t.href, headers, { maxHops: 5, validateFirstHop: false });
+      const res = await fetchWithSafeRedirects(t.href, headers, { maxHops: 5 });
       up = res.response;
       t = res.finalUrl;
     }
@@ -332,7 +398,7 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
       if (!headers.has("Referer")) {
         retryHeaders.set("Referer", "https://123moviesfree.club/");
       }
-      const retryRes = await fetchWithSafeRedirects(t.href, retryHeaders, { maxHops: 5, validateFirstHop: true });
+      const retryRes = await fetchWithSafeRedirects(t.href, retryHeaders, { maxHops: 5 });
       if (retryRes.response.ok || retryRes.response.status === 206) {
         up = retryRes.response;
         t = retryRes.finalUrl;
@@ -340,13 +406,13 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
     }
   } catch (e) {
     if (e instanceof BlockedUrlError || e?.name === "BlockedUrlError") {
-      return json({ error: e.message || "SSRF redirect target blocked" }, 403);
+      return proxyError(request, { error: e.message || "SSRF redirect target blocked" }, 403);
     }
     const cause = e.cause?.message || e.cause?.code || "";
-    return json({ error: "Proxy fetch failed: " + e.message + " " + cause }, 502);
+    return proxyError(request, { error: "Proxy fetch failed: " + e.message + " " + cause }, 502);
   }
 
-  const out = new Headers(CORS);
+  const out = proxyCorsHeaders(request);
   const type = up.headers.get("Content-Type") || "";
   const isPlaylist =
     /mpegurl/i.test(type) ||
@@ -362,14 +428,25 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
     const base = t.hostname.includes("enc-dec.app") && t.searchParams.get("url")
       ? new URL(t.searchParams.get("url"))
       : t;
-    const wrap = (u, keep) => {
+    const playlistDuration = linesDurationSeconds(text);
+    const capTtl = Math.min(6 * 60 * 60, Math.max(15 * 60, Math.ceil(playlistDuration || 4 * 60 * 60) + 5 * 60));
+    const playlistTargetChecks = new Map();
+    const wrap = async (u, keep) => {
       try {
         const abs = new URL(u, base);
         if (!abs.search && base.search && !u.includes("?")) abs.search = base.search;
+        const originKey = abs.origin;
+        let checked = playlistTargetChecks.get(originKey);
+        if (!checked) {
+          checked = assertSafeUrl(abs.href, { allowlist: ALLOWED_STREAM_DOMAINS });
+          playlistTargetChecks.set(originKey, checked);
+        }
+        await checked;
         if (direct && keep && !/rundowncdn|flixcloud|vividcdn|fallencdn/.test(abs.hostname)) return abs.href;
-        return `${proxyBase}?url=${encodeURIComponent(abs.href)}&referer=${encodeURIComponent(referer)}${direct ? "&seg=1" : ""}${audio ? `&audio=${encodeURIComponent(audio)}` : ""}`;
+        const capability = await mintProxyCapability(request, env, abs.href, capTtl);
+        return `${proxyBase}?url=${encodeURIComponent(abs.href)}&cap=${encodeURIComponent(capability.token)}&referer=${encodeURIComponent(referer || "")}${direct ? "&seg=1" : ""}${audio ? `&audio=${encodeURIComponent(audio)}` : ""}`;
       } catch {
-        return u;
+        throw new Error("Unsafe or invalid HLS child resource");
       }
     };
     let variant = false;
@@ -418,19 +495,33 @@ async function proxy(request, url, proxyBase = "/proxy", env = null) {
       }
     }
 
-    const body = lines
-      .map((l) => {
+    const rewrittenLines = [];
+    try {
+      for (const l of lines) {
         const s = l.trim();
-        if (!s) return l;
+        if (!s) {
+          rewrittenLines.push(l);
+          continue;
+        }
         if (s.startsWith("#")) {
           variant = s.startsWith("#EXT-X-STREAM-INF");
-          return s.replace(/URI=["']([^"']+)["']/g, (_, u) => `URI="${wrap(u, s.startsWith("#EXT-X-MAP"))}"`);
+          const matches = [...s.matchAll(/URI=["']([^"']+)["']/g)];
+          let rewritten = s;
+          for (const match of matches) {
+            const replacement = await wrap(match[1], s.startsWith("#EXT-X-MAP"));
+            rewritten = rewritten.replace(match[0], `URI="${replacement}"`);
+          }
+          rewrittenLines.push(rewritten);
+          continue;
         }
         const plist = variant || /\.m3u8?(\?|$)/i.test(s) || s.includes("parse-flixcloud");
         variant = false;
-        return wrap(s, !plist);
-      })
-      .join("\n");
+        rewrittenLines.push(await wrap(s, !plist));
+      }
+    } catch {
+      return proxyError(request, { error: "Unsafe HLS child resource rejected" }, 502);
+    }
+    const body = rewrittenLines.join("\n");
     out.set("Content-Type", "application/vnd.apple.mpegurl");
     out.set("Cache-Control", "no-store");
     return new Response(body, { status: up.status, headers: out });
@@ -543,6 +634,7 @@ const slugVariants = (t) => {
 };
 
 function getProxyBase(request, env) {
+  const ownProxyBase = new URL("/proxy", request.url).href;
   try {
     const host = new URL(request.url).hostname.toLowerCase();
     if (host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || host.endsWith(".local")) {
@@ -550,22 +642,20 @@ function getProxyBase(request, env) {
     }
   } catch {}
 
-  let p =
+  const configured =
     env?.STREAM_PROXY_URL ||
     env?.VITE_STREAM_PROXY_URL ||
     globalThis.process?.env?.STREAM_PROXY_URL ||
-    globalThis.process?.env?.VITE_STREAM_PROXY_URL ||
-    "https://webpage-launchpad.lovable.app/api/public/proxy";
-  p = p.trim().replace(/\/+$/, "");
-  if (!p) return "/proxy";
+    globalThis.process?.env?.VITE_STREAM_PROXY_URL;
+  if (!configured) return ownProxyBase;
   try {
-    const parsed = new URL(p);
-    if (!parsed.pathname || parsed.pathname === "/" || parsed.pathname === "") {
-      parsed.pathname = "/api/public/proxy";
-      p = parsed.href.replace(/\/+$/, "");
+    const parsed = new URL(String(configured), request.url);
+    const requestOrigin = new URL(request.url).origin;
+    if (parsed.origin === requestOrigin && ["/proxy", "/api/proxy"].includes(parsed.pathname)) {
+      return parsed.href.replace(/\/+$/, "");
     }
   } catch {}
-  return p;
+  return ownProxyBase;
 }
 
 const LOCAL_MEDIA_PATHS = new Set(["/api/local-media", "/api/offline-video", "/api/offline-stream"]);
@@ -622,6 +712,12 @@ export async function handle(request, env) {
   const q = (k, d = "") => url.searchParams.get(k) ?? d;
 
   if (request.method === "OPTIONS" && (path.startsWith("/api/") || path === "/proxy")) {
+    if (path === "/proxy" || path === "/api/proxy") {
+      return new Response(null, { status: 204, headers: proxyCorsHeaders(request) });
+    }
+    if (path.startsWith("/api/shield/")) {
+      return new Response(null, { status: 204, headers: shieldCorsHeaders(request) });
+    }
     if (LOCAL_MEDIA_PATHS.has(path)) {
       return new Response(null, {
         status: 204,
@@ -634,7 +730,14 @@ export async function handle(request, env) {
     return new Response(null, { status: 204, headers: CORS });
   }
 
-  const blocked = await shield(request, env, path, json);
+  const shieldJson = path.startsWith("/api/shield/")
+    ? (data, status = 200) => {
+        const headers = shieldCorsHeaders(request);
+        headers.set("Content-Type", "application/json; charset=utf-8");
+        return new Response(JSON.stringify(data), { status, headers });
+      }
+    : json;
+  const blocked = await shield(request, env, path, shieldJson);
   if (blocked) return blocked;
 
   if (LOCAL_MEDIA_PATHS.has(path)) {
@@ -811,30 +914,9 @@ export async function handle(request, env) {
     return json({ success: true, servers: result }, 200, 600);
   }
   if (path === "/api/stream") {
-    // Direct stream extraction is private. Only Zenkai Player embed is provided.
-    const referer = request.headers.get("Referer") || "";
-    let isLocal = false;
-    try {
-      const reqUrl = new URL(request.url);
-      isLocal = reqUrl.hostname === "localhost" || reqUrl.hostname === "127.0.0.1" || reqUrl.hostname.endsWith(".zenkai.cfd") || reqUrl.hostname === "zenkai.cfd";
-    } catch {}
-    const isEmbedPlayer = isLocal || referer.includes("/embed") || referer.includes("/watch") || referer.includes("localhost") || referer.includes("127.0.0.1") || referer.includes("zenkai.cfd") || request.headers.has("X-Zenkai-Embed");
-    const secSite = request.headers.get("Sec-Fetch-Site");
-    const originHdr = request.headers.get("Origin");
-    if (!isEmbedPlayer) {
-      if (originHdr) {
-        try {
-          const originHost = new URL(originHdr).host;
-          const reqHost = new URL(request.url).host;
-          if (originHost !== reqHost && !originHost.includes("localhost") && !originHost.includes("127.0.0.1") && !originHost.includes("zenkai.cfd") && !originHost.includes("pages.dev")) {
-            return json({ error: "Direct stream extraction is private. Please use the Zenkai Player embed at /embed." }, 403);
-          }
-        } catch {}
-      }
-      if (secSite === "cross-site") {
-        return json({ error: "Direct stream extraction is private. Please use the Zenkai Player embed at /embed." }, 403);
-      }
-    }
+    // This endpoint is protected by the Shield proof token in the request
+    // gate above. Origin, Referer, Sec-Fetch-Site and embed marker headers are
+    // browser-controlled metadata, not embed authorization credentials.
     const anilistId = parseInt(q("id", "0"), 10);
     const episode = parseInt(q("ep", "1"), 10) || 1;
     const server = q("server", "megaplay").toLowerCase();

@@ -1,0 +1,6 @@
+start_utc=2026-12-18T07:32:34.017699+00:00
+command=['/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui', '--route', '/browse', '--data-dir', '/tmp/hostqa-agent9-profile/data/zenkai']
+candidate_sha256=721a18e40498a3bd57e80ebd00ccd39036c39d5c5e0a8d22c03b65b748e86534
+profile=/tmp/hostqa-agent9-profile
+stop_reason=planned 15-minute duration reached
+exit_code=-15

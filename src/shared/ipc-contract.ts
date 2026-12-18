@@ -41,6 +41,10 @@ export type UpdateDiagnostics = {
   installationState: "idle" | "ready" | "in_progress" | "failed";
   lastFailureReason?: string;
   lastSuccessfulUpdate?: string;
+  selfUpdateSupported?: boolean;
+  installKind?: "portable" | "deb" | "appimage";
+  selfUpdateReason?: string | null;
+  manualUpgradeHint?: string | null;
 };
 
 export type IpcContract = {
@@ -96,6 +100,7 @@ export type IpcContract = {
   "app:checkUpdate": () => Promise<{
     updateAvailable: boolean;
     version?: string;
+    currentVersion?: string;
     channel?: string;
     releaseDate?: string;
     notes?: string;
@@ -103,6 +108,10 @@ export type IpcContract = {
     releaseUrl?: string;
     assetUrl?: string;
     reason?: string;
+    selfUpdateSupported?: boolean;
+    installKind?: "portable" | "deb" | "appimage";
+    selfUpdateReason?: string | null;
+    manualUpgradeHint?: string | null;
   }>;
   "app:startUpdateDownload": () => Promise<{ success: boolean; message?: string }>;
   "app:installUpdate": () => Promise<void>;
@@ -112,6 +121,7 @@ export type IpcContract = {
   "updater:check": () => Promise<{
     updateAvailable: boolean;
     version?: string;
+    currentVersion?: string;
     channel?: string;
     releaseDate?: string;
     notes?: string;
@@ -121,6 +131,10 @@ export type IpcContract = {
     reason?: string;
     sha256?: string;
     sha512?: string;
+    selfUpdateSupported?: boolean;
+    installKind?: "portable" | "deb" | "appimage";
+    selfUpdateReason?: string | null;
+    manualUpgradeHint?: string | null;
   }>;
   "updater:start-download": () => Promise<{ success: boolean; message?: string }>;
   "updater:install": () => Promise<void>;
@@ -142,6 +156,7 @@ export type IpcEvents = {
       | "verifying"
       | "downloaded"
       | "ready_to_install"
+      | "restarting"
       | "error";
     version?: string;
     notes?: string;
@@ -150,5 +165,9 @@ export type IpcEvents = {
     releaseUrl?: string;
     releaseDate?: string;
     currentVersion?: string;
+    selfUpdateSupported?: boolean;
+    installKind?: "portable" | "deb" | "appimage";
+    selfUpdateReason?: string | null;
+    manualUpgradeHint?: string | null;
   };
 };

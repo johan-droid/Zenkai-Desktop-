@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { Settings } from '../../../shared/settings.schema'
-import type { IpcEvents } from '../../../shared/ipc-contract'
+import type { IpcEvents, UpdateDiagnostics } from '../../../shared/ipc-contract'
 import type { UnifiedGpuDiagnostics } from '../../../shared/gpu-types'
 import { toast } from '../lib/toast'
 import { cn } from '../lib/utils'
@@ -75,6 +75,7 @@ export function DesktopSettingsCard() {
   })
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [updateDiag, setUpdateDiag] = useState<UpdateDiagnostics | null>(null)
   const [latencies, setLatencies] = useState<LatencyStatus[]>([
     { target: 'https://graphql.anilist.co', label: 'AniList GraphQL API', ms: null, status: 'pending' },
     { target: 'https://api.github.com', label: 'GitHub Releases API', ms: null, status: 'pending' },
@@ -109,6 +110,7 @@ export function DesktopSettingsCard() {
 
     void window.zenkai.settings.get().then((s) => setSettings(s))
     void window.zenkai.app.version().then((v) => setAppVersion(v))
+    void window.zenkai.app.diagnostics?.().then((d) => setUpdateDiag(d)).catch(() => {})
     void window.zenkai.gpu?.getDiagnostics().then((d: UnifiedGpuDiagnostics) => setGpuDiag(d)).catch(() => {})
     void refreshStorage()
 
@@ -294,7 +296,9 @@ export function DesktopSettingsCard() {
                 <Sparkles className="size-3.5" />
                 <span>Restart &amp; Install</span>
               </button>
-            ) : updaterStatus.status === 'available' ? (
+            ) : updaterStatus.status === 'available' &&
+              updaterStatus.selfUpdateSupported !== false &&
+              updateDiag?.selfUpdateSupported !== false ? (
               <button
                 type="button"
                 onClick={handleStartDownload}
@@ -317,6 +321,35 @@ export function DesktopSettingsCard() {
             )}
           </div>
         </Row>
+
+        {(updaterStatus.selfUpdateSupported === false || updateDiag?.selfUpdateSupported === false) && (() => {
+          const effectiveInstallKind = updaterStatus.installKind ?? updateDiag?.installKind
+          const installKindLabel =
+            effectiveInstallKind === 'deb'
+              ? '.deb package'
+              : effectiveInstallKind === 'appimage'
+                ? 'AppImage'
+                : effectiveInstallKind === 'portable'
+                  ? 'Portable archive'
+                  : 'this package'
+          const manualUpgradeText =
+            updaterStatus.manualUpgradeHint ||
+            updateDiag?.manualUpgradeHint ||
+            updaterStatus.selfUpdateReason ||
+            updateDiag?.selfUpdateReason ||
+            'Automatic in-app updates are disabled for this package format. Please upgrade manually.'
+          return (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-muted">
+              <AlertCircle className="size-4 shrink-0 text-amber-400 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground">
+                  Manual Upgrade Required ({installKindLabel})
+                </p>
+                <p>{manualUpgradeText}</p>
+              </div>
+            </div>
+          )
+        })()}
 
         {/* Download Progress Bar if downloading */}
         {updaterStatus.status === 'downloading' && (

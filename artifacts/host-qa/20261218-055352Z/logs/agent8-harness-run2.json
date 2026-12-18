@@ -1,0 +1,1466 @@
+{
+  "startedAt": "2026-12-18T06:29:19.356Z",
+  "responses": [
+    {
+      "key": "401 https://zenkaii.pages.dev/api/novel/home?source=lnori",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/novel/home?source=novelfire",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212144",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212503",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:180136",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:218942",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:188034",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:202846",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:172192",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:206401",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:199594",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217009",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217577",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:213805",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:122510",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:214593",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217624",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:206283",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:214974",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212888",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:159042",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:21",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=Xue%20Zhong%20Han%20Dao%20X%C3%ADng",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/283428?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/230050?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/270603?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=The%20First%20Order%202",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/134667?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=Sylvanian%20Families%3A%20Freya%20no%20Colorful%20Everyday",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=Gals%20Fiction%20THE%20ANIMATION",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/311842?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=YU-SANCHi!%20from%20YU-HACHi",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=Mazenchu",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/200777?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=With%20Vengeance%2C%20Sincerely%2C%20Your%20Broken%20Saintess",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/302020?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/37854?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&i",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/1591447?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/324502?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=The%20Guardian%20of%20Daxia",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=RAKSHASA%20STREET%205",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/search/multi?query=PetitCure%3A%20Precure%20Fairies",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/37854/images?include_image_language=en,null",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/37854/episode_groups",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/37854/season/1?language=en-US",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/subtitles?title=ONE+PIECE&ep=1&id=21&format=TV",
+      "count": 1
+    },
+    {
+      "key": "404 https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:16498",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/1429?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&in",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/1429/images?include_image_language=en,null",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/1429/episode_groups",
+      "count": 1
+    },
+    {
+      "key": "401 https://zenkaii.pages.dev/api/tmdb/tv/1429/season/1?language=en-US",
+      "count": 1
+    }
+  ],
+  "console": [
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/h",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/w",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "url": "file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html#/a",
+      "text": "Failed to load resource: the server responded with a status of 401 ()"
+    }
+  ],
+  "pageErrors": [],
+  "checks": {
+    "versionDiag": {
+      "getVersion": "45.3.2",
+      "electron": "45.3.2",
+      "appPath": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/main",
+      "packaged": false
+    },
+    "windowVisible": {
+      "visible": false,
+      "minimized": true,
+      "focused": false,
+      "bounds": {
+        "x": 320,
+        "y": 152,
+        "width": 1280,
+        "height": 800
+      },
+      "alwaysOnTop": false
+    },
+    "search": {
+      "via": "Control+K",
+      "dialogAfterCtrlK": {
+        "visible": true,
+        "text": "BROWSE BY GENRE Action Adventure Comedy Drama Fantasy Horror Mahou Shoujo Mecha Music Mystery Psychological Romance Sci-Fi Slice of Life Sports Supernatural Thriller",
+        "inputs": 1
+      },
+      "resultsText": "Naruto TV · 2002 · Action, Adventure 8.0 NARUTO×UT OVA · 2011 · Action, Comedy 6.9 NARUTO×NINKU TV · Action, Adventure ROAD OF NARUTO Special · 2022 · Action, Adventure 8.2 Naruto: Shippuden TV · 2007 · Action, Adventure 8.2 Naruto the Movie: Legend of the Stone of Gelel Movie · 2005 · Action, Adventure 6.5 Naruto, the Genie, and the Three Wishes, Believe It! Special · 2010 · Action, Comedy 6.5 Boruto: Naruto the Movie - The Day Naruto Became Hokage Special · 2016 · Action, Comedy 6.9 Naruto Shi",
+      "closedAfterEsc": false,
+      "sidebarSearchBtn": true,
+      "dialogAfterBtn": true,
+      "closedAgain": false,
+      "dialogAfterSlash": true,
+      "closedAfterSlash": false
+    },
+    "detail21": {
+      "hash": "#/anime/21",
+      "title": "ONE PIECE — Zenkai",
+      "textLen": 2046,
+      "sample": "Zenkai zenkai.cfd Home Movies & TV Browse Library Downloads Schedule Manga Novels Ranking Ascension WatchParty Community Messages Settings Support Check for updates Appearance G Guest Not signed in Anime Details Search anime, movies, manga... Ctrl K Back TV · 1999 · AIRING ONE PIECE ONE PIECE 87% AniList 8.8 TMDB 1180 eps aired 24 min Toei Animation Watch now My List Share AniList MyAnimeList Episode 1181 airs in 16d",
+      "h1": "ONE PIECE",
+      "buttons": 32,
+      "imgs": 6,
+      "brokenImgs": 0,
+      "hasPlayer": false,
+      "crash": false,
+      "playButtons": [
+        "WatchParty",
+        "Watch now",
+        "API & Player Embed"
+      ],
+      "consoleErrors": 3
+    },
+    "watch21": {
+      "hash": "#/watch/21",
+      "title": "ONE PIECE · Episode 1 — Zenkai",
+      "textLen": 10168,
+      "sample": "Anime Details Player Search anime, movies, manga... Ctrl K ABOUT ONE PIECE TV · 1999 Action · Adventure · Comedy · Drama Gold Roger was known as the Pirate King, the strongest and most infamous being to have sailed the Grand Line. The capture and death of Roger by the World Government brought a change throughout the world. His last words before his death revealed the location of the greatest treas",
+      "video": 2,
+      "iframe": 0,
+      "canvas": 0,
+      "imgs": 72,
+      "buttons": 60,
+      "crash": false,
+      "iframeSrcs": [],
+      "consoleErrors": 7
+    },
+    "emptyStates": {
+      "watchlist": {
+        "title": "My List — Zenkai",
+        "textLen": 240,
+        "sample": "SAVED ON THIS DEVICE My List PICK UP WHERE YOU LEFT OFF Continue Watching Episode 1 ONE PIECE Up next Watchlist 1 saved All 1 Watching 1 Favourites 0 Recent A to Z Top rated 87 Ep 1 ONE PIECE Watching Plan to watch Completed On hold Dropped",
+        "crash": false
+      },
+      "downloads": {
+        "title": "Offline Downloads — Zenkai",
+        "textLen": 339,
+        "sample": "Offline Downloads High-speed local HLS/MP4 downloads with embedded subtitles and offline playback. Downloads Folder Active Downloads 0 Completed Episodes 0 Offline Disk Footprint 0 B 2.6 GB free All 0 Active 0 Completed 0 No downloads yet Click the download button in CinePlayer or on any episode card to save episodes f",
+        "crash": false
+      },
+      "messages": {
+        "title": "Inbox & Messages — Zenkai",
+        "textLen": 202,
+        "sample": "Back to Zenkai Zenkai Direct Messages & Inbox Sign in with your Google account to chat one-on-one with other otakus, share recommendations, and receive direct message notifications. Continue with Google",
+        "crash": false
+      },
+      "community": {
+        "title": "Community — Zenkai",
+        "textLen": 93,
+        "sample": "Zenkai lounge · #general 0 members chatting today · Anything anime, anytime Log in to message",
+        "crash": false
+      }
+    },
+    "settings": {
+      "htmlClass": "dark",
+      "dataTheme": null,
+      "sample": "O LV 1 Otaku @otaku + Add your anime quote or bio... Joined October 3, 2026 1d streak • E-Rank (Otaku) LEVEL 1 40 / 100 XP 0 COMPLETED 1 WATCHING 0 PLANNING Customize Edit banner Desktop & Updates Preferences Ascension Quests LV.1 Watchlist 1 Cloud & Sync AniList About & Legal Desktop & Updates Manage application releases, update channels, and offline streaming settings. v45.3.2 Release Channel Choose between stable releases and bleeding-edge beta testing STABLE BETA Application Updates Check GitHub for newer versions of Zenkai Desktop Check for Updates Active Playback Protection: Zenkai Desktop automatically suppresses intrusive popups, heavy downloads, and restarts while you are actively watching video. Native Desktop Integrations Configure hardware acceleration, window behaviors, and Discord presence. Hardware Accelerated Decoding Uses your GPU for smooth, efficient 1080p and 4K video",
+      "buttons": [
+        {
+          "text": "",
+          "title": "Change profile picture",
+          "aria": "Edit avatar",
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "+ Add your anime quote or bio...",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Customize",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Edit banner",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Desktop & Updates",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Preferences",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Ascension Quests\nLV.1",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Watchlist\n1",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Cloud & Sync",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "AniList",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "About & Legal",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "STABLE",
+          "title": null,
+          "aria": null,
+          "pressed": "true",
+          "disabled": false
+        },
+        {
+          "text": "BETA",
+          "title": null,
+          "aria": null,
+          "pressed": "false",
+          "disabled": false
+        },
+        {
+          "text": "Check for Updates",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "",
+          "title": null,
+          "aria": "Hardware accelerated decoding",
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Auto",
+          "title": null,
+          "aria": null,
+          "pressed": "true",
+          "disabled": false
+        },
+        {
+          "text": "High Perf",
+          "title": null,
+          "aria": null,
+          "pressed": "false",
+          "disabled": false
+        },
+        {
+          "text": "Power Save",
+          "title": null,
+          "aria": null,
+          "pressed": "false",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "title": null,
+          "aria": "Auto-pause on close",
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "",
+          "title": null,
+          "aria": "Discord Rich Presence",
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Browse",
+          "title": null,
+          "aria": "Browse download folder",
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Open Folder",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "0 B",
+          "title": null,
+          "aria": "Refresh offline storage",
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Run Diagnostics",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        },
+        {
+          "text": "Refresh GPU State",
+          "title": null,
+          "aria": null,
+          "pressed": null,
+          "disabled": false
+        }
+      ],
+      "inputs": [
+        {
+          "tag": "BUTTON",
+          "type": "button",
+          "role": "switch",
+          "checked": "true",
+          "label": ""
+        },
+        {
+          "tag": "BUTTON",
+          "type": "button",
+          "role": "switch",
+          "checked": "true",
+          "label": ""
+        },
+        {
+          "tag": "BUTTON",
+          "type": "button",
+          "role": "switch",
+          "checked": "true",
+          "label": ""
+        }
+      ],
+      "themeProbe": {
+        "themeBtnVisible": true,
+        "after": {
+          "cls": "dark",
+          "theme": null
+        },
+        "reverted": {
+          "cls": "light",
+          "theme": null
+        },
+        "before": {
+          "cls": "dark",
+          "theme": null,
+          "ls": "[\"zk:showcase:v1\",\"zk:tmdb:v2:212888\",\"zk:tmdb:v2:212503\",\"zk:tmdb:v2:214593\",\"zk:tmdb:v2:206401\",\"zk:tmdb:v2:214974\",\"zk:list\",\"zk:act:daily_login:2026-12-18:2026-12-18\",\"zk:ascension:v2\",\"zk:history\",\"zk:tmdb:v2:180136\",\"zk:tmdb:v2:21\",\"zk:tmdb:v2:217624\",\"zk:tmdb:v2:172192\",\"zenkai_release_seen_version\",\"zk_anon_username\",\"zk:tmdb:v2:122510\",\"zk:tmdb:v2:206283\",\"zenkai_desktop_release_cache_v2\",\"zk:tmdb:v2:212144\",\"zk:last:21\",\"zk:tmdb:v2:213805\",\"zk:prefs\",\"zk:tmdb:v2:199594\",\"zenkai-theme\",\"zk:tmdb:v2:217577\",\"zk:tour:welcome-notes\",\"zk:spoilerFree\",\"zk:tmdb:v2:159042\"]"
+        }
+      }
+    },
+    "scroll": {
+      "scrollY": 900,
+      "scrollHeight": 3896,
+      "innerHeight": 900
+    },
+    "cardProbe": {
+      "cardVisible": true,
+      "hashAfterCardClick": "#/anime/16498",
+      "titleAfterCardClick": "Attack on Titan — Zenkai",
+      "hasBackButton": true
+    },
+    "a11y": {
+      "buttons": 47,
+      "unnamedButtons": 0,
+      "unnamedSample": [],
+      "imgs": 27,
+      "imgsNoAlt": 0,
+      "imgsEmptyAlt": 0,
+      "h1Count": 1,
+      "h1Texts": [
+        "Browse"
+      ],
+      "landmarks": {
+        "header": 3,
+        "nav": 4,
+        "main": 1,
+        "footer": 1,
+        "aside": 1
+      },
+      "lang": "en",
+      "focusable": 116,
+      "tabSeq": [
+        {
+          "tag": "INPUT",
+          "text": "",
+          "outline": "none 1px",
+          "boxShadow": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Genre",
+          "outline": "none 1px",
+          "boxShadow": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Format",
+          "outline": "none 1px",
+          "boxShadow": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Year",
+          "outline": "none 1px",
+          "boxShadow": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Season",
+          "outline": "none 1px",
+          "boxShadow": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Status",
+          "outline": "none 1px",
+          "boxShadow": true
+        }
+      ]
+    }
+  },
+  "shots": [
+    {
+      "file": "agent8-05-search-modal.png",
+      "bytes": 274299
+    },
+    {
+      "file": "agent8-06-detail-21.png",
+      "bytes": 995255
+    },
+    {
+      "file": "agent8-07-watch-21.png",
+      "bytes": 254469
+    },
+    {
+      "file": "agent8-08-messages-empty.png",
+      "bytes": 39392
+    },
+    {
+      "file": "agent8-09-settings-after-theme.png",
+      "bytes": 147303
+    },
+    {
+      "file": "agent8-10-after-card-click.png",
+      "bytes": 955967
+    }
+  ],
+  "mainLog": [
+    "[11:59:19.752] [WINDOW  ] INF Loading UI entry target: [file] /home/ashutoshsahoo/Downloads/Zenkai Desktop/out/renderer/index.html",
+    "[tray] created",
+    "[updater] app is not packaged — skipping updater setup",
+    "[11:59:19.759] [MAIN    ] DBG Registered global shortcut: CommandOrControl+Shift+Z",
+    "[11:59:19.766] [NETWORK ] DBG GET file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html -> 200",
+    "[11:59:20.077] [NETWORK ] DBG GET https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;600;700&family=Fredoka:wght@500;600;700&family=Mountains+of+Christmas:wght@700&family=Sniglet:wght@800&display=swap -> 200",
+    "[11:59:20.081] [NETWORK ] DBG GET https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap -> 200",
+    "[11:59:20.093] [NETWORK ] DBG GET https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=Roboto:wght@400;500;700;900&family=Nunito:wght@400;500;700;900&family=Poppins:wght@400;500;700;900&family=Montserrat:wght@400;500;7",
+    "[11:59:20.120] [WINDOW  ] INF Main window ready to show — making visible",
+    "[11:59:20.183] [WINDOW  ] OK  UI loaded successfully: file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html",
+    "[err] [11:59:20.234] [NETWORK ] ERR GET https://fonts.gstatic.com/s/inter/v21/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2 -> ERROR: net::ERR_CACHE_MISS",
+    "[11:59:20.407] [NETWORK ] DBG GET https://fonts.gstatic.com/s/inter/v21/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2 -> 200",
+    "[11:59:20.435] [NETWORK ] DBG GET https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases/latest -> 200",
+    "[11:59:20.507] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[11:59:20.508] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/novel/home?source=lnori",
+    "[11:59:20.509] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/movies/trending/movie/week",
+    "[err] [11:59:20.516] [NETWORK ] ERR GET https://fonts.gstatic.com/s/outfit/v15/QGYvz_MVcBeNP4NJtEtq.woff2 -> ERROR: net::ERR_CACHE_MISS",
+    "[11:59:20.614] [NETWORK ] DBG GET https://fonts.gstatic.com/s/outfit/v15/QGYvz_MVcBeNP4NJtEtq.woff2 -> 200",
+    "[err] [11:59:20.677] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/novel/home?source=lnori -> 401 HTTP/1.1 401",
+    "[11:59:20.678] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/movies/trending/movie/week -> 200",
+    "[11:59:20.683] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/novel/home?source=novelfire",
+    "[err] [11:59:20.742] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/novel/home?source=novelfire -> 401 HTTP/1.1 401",
+    "[err] [11:59:21.217] [NETWORK ] ERR GET https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2 -> ERROR: net::ERR_CACHE_MISS",
+    "[11:59:21.682] [NETWORK ] DBG GET https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2 -> 200",
+    "[11:59:21.823] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[11:59:22.029] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx191656-xFHtxM8SUTdU.png",
+    "[11:59:22.429] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx120760-MtXvMgujLBpe.jpg",
+    "[11:59:23.494] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx120760-MtXvMgujLBpe.jpg -> 200",
+    "[11:59:23.495] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx191656-xFHtxM8SUTdU.png -> 200",
+    "[11:59:23.893] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w780/glt0v4I89rMWstDNCaFXc5SNyO1.jpg -> 200",
+    "[11:59:24.500] [PLAYBACK] INF Triggering playback pause on window event",
+    "[11:59:24.501] [PLAYBACK] INF Triggering playback pause on window event",
+    "[11:59:24.610] [PLAYBACK] INF Triggering playback pause on window event",
+    "[11:59:31.100] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx207191-VgkIzfH92WoZ.jpg",
+    "[11:59:31.494] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx207191-VgkIzfH92WoZ.jpg -> 200",
+    "[11:59:32.396] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx105398-b673Vt5ZSuz3.jpg",
+    "[11:59:32.783] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx105398-b673Vt5ZSuz3.jpg -> 200",
+    "[err] [1061896:1218/115933.712644:ERROR:ui/gl/gl_surface_presentation_helper.cc:260] GetVSyncParametersIfAvailable() failed for 1 times!",
+    "[11:59:35.641] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w780/xE5tY3lppZUyG7WKKThsuYHuAHr.jpg -> 200",
+    "[11:59:39.097] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg",
+    "[11:59:39.768] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg -> 200",
+    "[11:59:41.685] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx170400-yMIuOIboWuoO.jpg",
+    "[11:59:43.870] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx170400-yMIuOIboWuoO.jpg -> 200",
+    "[11:59:47.370] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195516-MJpUZlOberqH.jpg",
+    "[11:59:47.450] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w780/snFM00mpNAfUzUtkdEW0uDEvXA0.jpg -> 200",
+    "[11:59:48.400] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195516-MJpUZlOberqH.jpg -> 200",
+    "[11:59:52.772] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx86848-4CSItSclJUvi.jpg",
+    "[11:59:53.970] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx86848-4CSItSclJUvi.jpg -> 200",
+    "[11:59:56.001] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx269-d2GmRkJbMopq.png",
+    "[err] [1061862:1218/115957.329539:ERROR:base/nix/mime_util_xdg.cc:139] Invalid mime.cache file does not contain null prior to ALIAS_LIST_OFFSET=44",
+    "[11:59:57.354] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[11:59:57.354] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[11:59:57.355] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/top/anime?limit=18&sfw=true",
+    "[11:59:57.723] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[11:59:57.730] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:202846",
+    "[11:59:57.731] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:122510",
+    "[11:59:57.731] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217577",
+    "[11:59:57.732] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212503",
+    "[11:59:57.733] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:180136",
+    "[11:59:57.733] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:199594",
+    "[11:59:57.734] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:214593",
+    "[11:59:57.734] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217009",
+    "[11:59:57.735] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212144",
+    "[11:59:57.735] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:213805",
+    "[11:59:57.736] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:188034",
+    "[11:59:57.736] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:206401",
+    "[11:59:57.737] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:218942",
+    "[11:59:57.738] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217624",
+    "[11:59:57.738] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:206283",
+    "[11:59:57.741] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:214974",
+    "[11:59:57.742] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:172192",
+    "[11:59:57.964] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=212144",
+    "[err] [11:59:57.968] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212144 -> 404 HTTP/1.1 404",
+    "[11:59:57.973] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=212503",
+    "[11:59:57.977] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=180136",
+    "[11:59:57.978] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=218942",
+    "[11:59:57.979] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=188034",
+    "[11:59:57.980] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=202846",
+    "[11:59:57.981] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=172192",
+    "[11:59:57.981] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=206401",
+    "[11:59:57.982] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=199594",
+    "[11:59:57.982] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=217009",
+    "[11:59:57.982] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=217577",
+    "[11:59:58.005] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[11:59:58.043] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212888",
+    "[11:59:58.043] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:21",
+    "[11:59:58.043] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:159042",
+    "[11:59:58.068] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=213805",
+    "[11:59:58.070] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=122510",
+    "[11:59:58.071] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=214593",
+    "[11:59:58.071] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=217624",
+    "[11:59:58.077] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=206283",
+    "[11:59:58.077] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=214974",
+    "[err] [11:59:58.087] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212503 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.117] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:180136 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.120] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:218942 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.121] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:188034 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.123] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:202846 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.123] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:206401 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.124] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217009 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.126] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:172192 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.127] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:199594 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.127] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217577 -> 404 HTTP/1.1 404",
+    "[11:59:58.158] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx269-d2GmRkJbMopq.png -> 200",
+    "[11:59:58.164] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx202846-FI5xpQsZJplm.png",
+    "[11:59:58.165] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx122510-DJKXCRJcpxdF.jpg",
+    "[11:59:58.166] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx217577-bYfoFScj9Pwi.jpg",
+    "[11:59:58.167] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx212503-sXBpRZr96c4e.jpg",
+    "[11:59:58.167] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx180136-gtMTCRlOD4OE.jpg",
+    "[11:59:58.168] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx180136-gtMTCRlOD4OE.jpg",
+    "[11:59:58.168] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx213805-Nokui3uWlIlw.png",
+    "[11:59:58.168] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx212888-NhyvqPt5aIuJ.jpg",
+    "[11:59:58.169] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21-ELSYx3yMPcKM.jpg",
+    "[11:59:58.169] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx159042-GGFwlDskc5vR.png",
+    "[11:59:58.170] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b207329-6VPeZIDfF4Sr.png",
+    "[11:59:58.170] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx177704-f2TBC7j9d7ug.png",
+    "[11:59:58.170] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx189323-gHXhqIOBUY8F.jpg",
+    "[11:59:58.171] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx186822-B2zr3LYps5Zh.png",
+    "[11:59:58.171] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204363-MtBgHE8uhEpJ.jpg",
+    "[11:59:58.171] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx171630-JDUHqR6V2prg.jpg",
+    "[11:59:58.171] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx169579-KxMH0iq7jlPr.png",
+    "[err] [11:59:58.173] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:122510 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.173] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:214593 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.174] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:214974 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.174] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:217624 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.175] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:206283 -> 404 HTTP/1.1 404",
+    "[11:59:58.176] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=212888",
+    "[11:59:58.177] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=159042",
+    "[err] [11:59:58.178] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:213805 -> 404 HTTP/1.1 404",
+    "[11:59:58.178] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=21",
+    "[err] [11:59:58.184] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:212888 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.184] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:159042 -> 404 HTTP/1.1 404",
+    "[err] [11:59:58.185] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:21 -> 404 HTTP/1.1 404",
+    "[11:59:58.357] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=122510 -> 200",
+    "[11:59:58.359] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=Xue%20Zhong%20Han%20Dao%20X%C3%ADng",
+    "[11:59:58.367] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=213805 -> 200",
+    "[11:59:58.368] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/283428?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.369] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=172192 -> 200",
+    "[11:59:58.371] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/230050?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.373] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=180136 -> 200",
+    "[11:59:58.374] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/270603?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.375] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=206283 -> 200",
+    "[11:59:58.376] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=The%20First%20Order%202",
+    "[11:59:58.378] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=159042 -> 200",
+    "[11:59:58.380] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=218942 -> 200",
+    "[11:59:58.380] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=217009 -> 200",
+    "[11:59:58.380] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=214593 -> 200",
+    "[11:59:58.381] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/134667?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.382] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=206401 -> 200",
+    "[11:59:58.383] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=Sylvanian%20Families%3A%20Freya%20no%20Colorful%20Everyday",
+    "[11:59:58.383] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=Gals%20Fiction%20THE%20ANIMATION",
+    "[11:59:58.384] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=YU-SANCHi!%20from%20YU-HACHi",
+    "[11:59:58.385] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=214974 -> 200",
+    "[11:59:58.385] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=217577 -> 200",
+    "[11:59:58.386] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/311842?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.387] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=212503 -> 200",
+    "[11:59:58.388] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=The%20Guardian%20of%20Daxia",
+    "[11:59:58.389] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=199594 -> 200",
+    "[11:59:58.390] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=212144 -> 200",
+    "[11:59:58.391] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=202846 -> 200",
+    "[11:59:58.391] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=Mazenchu",
+    "[11:59:58.392] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/200777?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.393] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/302020?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[11:59:58.393] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=217624 -> 200",
+    "[11:59:58.394] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=21 -> 200",
+    "[11:59:58.394] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=188034 -> 200",
+    "[11:59:58.395] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=With%20Vengeance%2C%20Sincerely%2C%20Your%20Broken%20Saintess",
+    "[11:59:58.396] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=212888 -> 200",
+    "[11:59:58.396] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=RAKSHASA%20STREET%205",
+    "[11:59:58.397] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/search/multi?query=PetitCure%3A%20Precure%20Fairies",
+    "[11:59:58.397] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/37854?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_",
+    "[11:59:58.398] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/1591447?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_imag",
+    "[11:59:58.398] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/324502?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image",
+    "[err] [11:59:58.415] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=Xue%20Zhong%20Han%20Dao%20X%C3%ADng -> 401 HTTP/1.1 401",
+    "[11:59:58.418] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=122510&title=Xue+Zhong+Han+Dao+X%C3%ADng&format=ONA",
+    "[err] [11:59:58.421] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/283428?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[err] [11:59:58.424] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/230050?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[11:59:58.423] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=213805&title=The+Ramparts+of+Ice+Season+2&format=TV",
+    "[err] [11:59:58.425] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/270603?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[11:59:58.425] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=172192&title=A+Returner%27s+Magic+Should+be+Special+Season+2&format=TV",
+    "[11:59:58.427] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=180136&title=The+Exiled+Heavy+Knight+Knows+How+to+Game+the+System&format=TV",
+    "[err] [11:59:58.431] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=The%20First%20Order%202 -> 401 HTTP/1.1 401",
+    "[err] [11:59:58.432] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/134667?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[11:59:58.433] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=206283&title=The+First+Order+2&format=ONA",
+    "[11:59:58.434] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=159042&title=Reincarnated+as+a+Sword+Season+2&format=ONA",
+    "[err] [11:59:58.434] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=Sylvanian%20Families%3A%20Freya%20no%20Colorful%20Everyday -> 401 HTTP/1.1 401",
+    "[11:59:58.436] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=218942&title=Sylvanian+Families%3A+Freya+no+Colorful+Everyday&format=TV_SHORT",
+    "[err] [11:59:58.437] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=Gals%20Fiction%20THE%20ANIMATION -> 401 HTTP/1.1 401",
+    "[11:59:58.438] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=217009&title=Gals+Fiction+THE+ANIMATION&format=OVA",
+    "[err] [11:59:58.440] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/311842?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[11:59:58.442] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=206401&title=FX+Fighter+Kurumi-chan&format=TV",
+    "[err] [11:59:58.444] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=YU-SANCHi!%20from%20YU-HACHi -> 401 HTTP/1.1 401",
+    "[11:59:58.445] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=214593&title=YU-SANCHi%21+from+YU-HACHi&format=TV_SHORT",
+    "[err] [11:59:58.455] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=Mazenchu -> 401 HTTP/1.1 401",
+    "[err] [11:59:58.455] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/200777?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[err] [11:59:58.456] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=With%20Vengeance%2C%20Sincerely%2C%20Your%20Broken%20Saintess -> 401 HTTP/1.1 401",
+    "[11:59:58.457] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=217577&title=Mazenchu&format=TV_SHORT",
+    "[err] [11:59:58.458] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/302020?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[11:59:58.459] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=212503&title=The+Iceblade+Sorcerer+Shall+Rule+the+World+II&format=TV",
+    "[err] [11:59:58.459] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/37854?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1 ",
+    "[11:59:58.460] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=212144&title=With+Vengeance%2C+Sincerely%2C+Your+Broken+Saintess+Season+2&format=TV_SHORT",
+    "[11:59:58.461] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=199594&title=TETSURYO%21+Meet+With+Tetsudou+Musume&format=TV",
+    "[11:59:58.461] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=21&title=ONE+PIECE&format=TV",
+    "[err] [11:59:58.462] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/1591447?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.",
+    "[11:59:58.463] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=188034&title=Girls+und+Panzer%3A+Motto+Love+Love+Sakusen+desu%21&format=TV",
+    "[err] [11:59:58.464] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/324502?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1",
+    "[err] [11:59:58.465] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=The%20Guardian%20of%20Daxia -> 401 HTTP/1.1 401",
+    "[err] [11:59:58.466] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=RAKSHASA%20STREET%205 -> 401 HTTP/1.1 401",
+    "[11:59:58.467] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=212888&title=Overgeared&format=ONA",
+    "[11:59:58.467] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=214974&title=The+Guardian+of+Daxia&format=ONA",
+    "[err] [11:59:58.468] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/search/multi?query=PetitCure%3A%20Precure%20Fairies -> 401 HTTP/1.1 401",
+    "[11:59:58.468] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=202846&title=RAKSHASA+STREET+5&format=ONA",
+    "[11:59:58.469] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=217624&title=PetitCure%3A+Precure+Fairies+Season+4&format=ONA",
+    "[11:59:58.473] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=122510&title=Xue+Zhong+Han+Dao+X%C3%ADng&format=ONA -> 200",
+    "[11:59:58.477] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=172192&title=A+Returner%27s+Magic+Should+be+Special+Season+2&format=TV -> 200",
+    "[11:59:58.478] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=180136&title=The+Exiled+Heavy+Knight+Knows+How+to+Game+the+System&format=TV -> 200",
+    "[11:59:58.479] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=213805&title=The+Ramparts+of+Ice+Season+2&format=TV -> 200",
+    "[11:59:58.488] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=206283&title=The+First+Order+2&format=ONA -> 200",
+    "[11:59:58.489] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=159042&title=Reincarnated+as+a+Sword+Season+2&format=ONA -> 200",
+    "[11:59:58.489] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=217009&title=Gals+Fiction+THE+ANIMATION&format=OVA -> 200",
+    "[11:59:58.491] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=218942&title=Sylvanian+Families%3A+Freya+no+Colorful+Everyday&format=TV_SHORT -> 200",
+    "[11:59:58.493] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=206401&title=FX+Fighter+Kurumi-chan&format=TV -> 200",
+    "[11:59:58.510] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=214593&title=YU-SANCHi%21+from+YU-HACHi&format=TV_SHORT -> 200",
+    "[11:59:58.513] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=199594&title=TETSURYO%21+Meet+With+Tetsudou+Musume&format=TV -> 200",
+    "[11:59:58.514] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=212503&title=The+Iceblade+Sorcerer+Shall+Rule+the+World+II&format=TV -> 200",
+    "[11:59:58.515] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=212144&title=With+Vengeance%2C+Sincerely%2C+Your+Broken+Saintess+Season+2&format=TV_SHORT -> 200",
+    "[11:59:58.517] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=21&title=ONE+PIECE&format=TV -> 200",
+    "[11:59:58.519] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=217577&title=Mazenchu&format=TV_SHORT -> 200",
+    "[11:59:58.520] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=212888&title=Overgeared&format=ONA -> 200",
+    "[11:59:58.522] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=202846&title=RAKSHASA+STREET+5&format=ONA -> 200",
+    "[11:59:58.527] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=214974&title=The+Guardian+of+Daxia&format=ONA -> 200",
+    "[11:59:58.527] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=217624&title=PetitCure%3A+Precure+Fairies+Season+4&format=ONA -> 200",
+    "[11:59:58.656] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/a5okATkpmXxAClSnAjGP4ums77c.png -> 200",
+    "[11:59:58.878] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/lI1SPWthcZ4JYw2hFsRFVA13JZW.jpg -> 200",
+    "[11:59:58.885] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/rQmzx7qyoK5YiXJHnv0jdgVlKyl.jpg -> 200",
+    "[err] [11:59:58.885] [NETWORK ] ERR GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx180136-gtMTCRlOD4OE.jpg -> ERROR: net::ERR_FAILED",
+    "[11:59:59.050] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/21B81rqTg0Z0pHTswsI5BX34fPy.jpg -> 200",
+    "[11:59:59.051] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/ht6WUmez8cFbwlrFmGdjbYyn3RG.jpg -> 200",
+    "[err] [11:59:59.052] [NETWORK ] ERR GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx217577-bYfoFScj9Pwi.jpg -> ERROR: net::ERR_ABORTED",
+    "[11:59:59.195] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/oL459mgvcnc3jL90K7zkfvXQu0.jpg -> 200",
+    "[err] [11:59:59.197] [NETWORK ] ERR GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx212503-sXBpRZr96c4e.jpg -> ERROR: net::ERR_FAILED",
+    "[11:59:59.409] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=188034&title=Girls+und+Panzer%3A+Motto+Love+Love+Sakusen+desu%21&format=TV -> 200",
+    "[11:59:59.492] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx122510-DJKXCRJcpxdF.jpg -> 200",
+    "[err] [1061896:1218/120000.150558:ERROR:ui/gl/gl_surface_presentation_helper.cc:260] GetVSyncParametersIfAvailable() failed for 2 times!",
+    "[12:00:00.171] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx202846-FI5xpQsZJplm.png -> 200",
+    "[12:00:00.172] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx180136-gtMTCRlOD4OE.jpg -> 200",
+    "[12:00:00.512] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx213805-Nokui3uWlIlw.png -> 200",
+    "[12:00:00.512] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx212888-NhyvqPt5aIuJ.jpg -> 200",
+    "[12:00:00.551] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21-ELSYx3yMPcKM.jpg -> 200",
+    "[12:00:01.057] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx159042-GGFwlDskc5vR.png -> 200",
+    "[12:00:01.306] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b207329-6VPeZIDfF4Sr.png -> 200",
+    "[12:00:01.648] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx177704-f2TBC7j9d7ug.png -> 200",
+    "[12:00:01.649] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx189323-gHXhqIOBUY8F.jpg -> 200",
+    "[12:00:01.877] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204363-MtBgHE8uhEpJ.jpg -> 200",
+    "[12:00:01.878] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx186822-B2zr3LYps5Zh.png -> 200",
+    "[12:00:01.888] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:02.066] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx171630-JDUHqR6V2prg.jpg -> 200",
+    "[12:00:02.278] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:00:02.374] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx169579-KxMH0iq7jlPr.png -> 200",
+    "[12:00:03.225] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx20-dE6UHbFFg1A5.jpg",
+    "[12:00:03.225] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/10075.jpg",
+    "[12:00:03.225] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx162561-Uk4eZAwcmcWk.jpg",
+    "[12:00:03.226] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx155348-4ipji8SvTjyh.jpg",
+    "[12:00:03.226] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1735-kGfVm0YqCPcu.png",
+    "[12:00:03.226] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx936-P1ogcIs07UR8.jpg",
+    "[12:00:03.226] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/10659.jpg",
+    "[12:00:03.227] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/21579-AKxouF9BidMD.jpg",
+    "[12:00:03.227] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx8246-KAi3bLLdJ4OI.jpg",
+    "[12:00:03.227] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx6325-WaJPWmdnzgiI.jpg",
+    "[12:00:03.227] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx10589-VhXWWMm24Dso.jpg",
+    "[12:00:03.228] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx13667-gAKuIXI2avRq.jpg",
+    "[12:00:03.468] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx162561-Uk4eZAwcmcWk.jpg -> 200",
+    "[12:00:03.801] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx20-dE6UHbFFg1A5.jpg -> 200",
+    "[12:00:03.802] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/10075.jpg -> 200",
+    "[12:00:03.997] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx155348-4ipji8SvTjyh.jpg -> 200",
+    "[12:00:03.998] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1735-kGfVm0YqCPcu.png -> 200",
+    "[12:00:03.998] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx936-P1ogcIs07UR8.jpg -> 200",
+    "[12:00:03.998] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/10659.jpg -> 200",
+    "[12:00:04.256] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/21579-AKxouF9BidMD.jpg -> 200",
+    "[12:00:04.258] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx8246-KAi3bLLdJ4OI.jpg -> 200",
+    "[12:00:04.258] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx6325-WaJPWmdnzgiI.jpg -> 200",
+    "[12:00:04.259] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx10589-VhXWWMm24Dso.jpg -> 200",
+    "[12:00:04.259] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx13667-gAKuIXI2avRq.jpg -> 200",
+    "[err] [12:00:06.354] [NETWORK ] ERR GET https://api.jikan.moe/v4/top/anime?limit=18&sfw=true -> ERROR: net::ERR_ABORTED",
+    "[12:00:07.055] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/top/anime?limit=18&sfw=true",
+    "[err] [1061896:1218/120008.332198:ERROR:ui/gl/gl_surface_presentation_helper.cc:260] GetVSyncParametersIfAvailable() failed for 3 times!",
+    "[12:00:09.931] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/745xqHbiUWwO51TM60MXRCR4Onm.jpg -> 200",
+    "[12:00:11.608] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/ki2DwqPbI2LcWeOQrq7dtaDIHFB.png -> 200",
+    "[12:00:14.848] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:15.440] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:00:15.458] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/banner/21-wf37VakJmZqs.jpg",
+    "[12:00:15.460] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/full",
+    "[12:00:15.485] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/37854/episode_groups",
+    "[12:00:15.486] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/37854/images?include_image_language=en,null",
+    "[err] [12:00:15.566] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/37854/images?include_image_language=en,null -> 401 HTTP/1.1 401",
+    "[err] [12:00:15.566] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/37854/episode_groups -> 401 HTTP/1.1 401",
+    "[12:00:15.571] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/37854/season/1?language=en-US",
+    "[err] [12:00:15.641] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/37854/season/1?language=en-US -> 401 HTTP/1.1 401",
+    "[12:00:15.645] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/episodes?id=37854&season=1",
+    "[12:00:15.683] [NETWORK ] DBG GET https://img1.ak.crunchyroll.com/i/spire4-tmb/d80b3fbce742e6deb4d2caf37d08ca6e1395451246_full.jpg -> 200",
+    "[12:00:15.688] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg -> 200",
+    "[12:00:15.692] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/9F7daAmibx8ZHTE17CdM5FAwiHE.png -> 200",
+    "[12:00:15.777] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/v38qp4bySLTXYu3MF8r5GD51FN3.jpg -> 200",
+    "[12:00:15.860] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/statistics",
+    "[err] [12:00:16.054] [NETWORK ] ERR GET https://api.jikan.moe/v4/top/anime?limit=18&sfw=true -> ERROR: net::ERR_ABORTED",
+    "[12:00:16.459] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/banner/21-wf37VakJmZqs.jpg -> 200",
+    "[12:00:16.572] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb/episodes?id=37854&season=1 -> 200",
+    "[12:00:17.455] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/top/anime?limit=18&sfw=true",
+    "[12:00:21.235] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/4Mt7WHox67uJ1yErwTBFcV8KWgG.jpg -> 200",
+    "[12:00:22.969] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:23.583] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:00:23.600] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21-ELSYx3yMPcKM.jpg",
+    "[12:00:23.602] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:23.603] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21-ELSYx3yMPcKM.jpg -> 200",
+    "[err] [rpc] ZENKAI_DISCORD_APP_ID not set — Discord Rich Presence disabled",
+    "[12:00:23.612] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/servers-available?id=21&ep=1&title=ONE+PIECE",
+    "[12:00:23.613] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/filler?t=ONE%20PIECE&t=ONE%20PIECE",
+    "[12:00:23.613] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/episodes?page=1",
+    "[12:00:23.614] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=megaplay&audio=sub&title=ONE+PIECE&format=TV",
+    "[12:00:23.807] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=megaplay&audio=sub&title=ONE+PIECE&format=TV -> 200",
+    "[12:00:23.837] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/subtitles?title=ONE+PIECE&ep=1&id=21&format=TV",
+    "[err] [12:00:23.889] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/subtitles?title=ONE+PIECE&ep=1&id=21&format=TV -> 401 HTTP/1.1 401",
+    "[12:00:23.892] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=vidstream&audio=sub&title=ONE+PIECE&format=TV",
+    "[12:00:23.893] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=flixcloud&audio=sub&title=ONE+PIECE&format=TV",
+    "[12:00:23.894] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=acdn&audio=sub&title=ONE+PIECE&format=TV",
+    "[12:00:23.908] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:00:23.909] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:23.937] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/qxDzdk87cJ6PB1d8m9ERN3TWf41.jpg -> 200",
+    "[12:00:23.956] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/b08je5NHtJwFnU5zXAH242fEuPT.jpg -> 200",
+    "[12:00:23.957] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/qTE8AafunxIsQv9m4sK8VB7zGJa.jpg -> 200",
+    "[12:00:23.960] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/jQFsHzYKQDxvIpX42PqszYUmpn5.jpg -> 200",
+    "[12:00:23.963] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/him2IAMOhTToCMGwCzBxHCD9cPf.jpg -> 200",
+    "[12:00:23.964] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/bx1Edb8ItY1B7SaDT9yS3VugOzh.jpg -> 200",
+    "[12:00:23.965] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/7dlCYKECzQDn2DlJlspR1nWn9V6.jpg -> 200",
+    "[12:00:23.966] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/1ovO4PrIv7kqnlzZ42ozTRNwSMi.jpg -> 200",
+    "[12:00:23.973] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/o1pUdqIr0CdNxZBg3Bn0sYqpfja.jpg -> 200",
+    "[12:00:23.974] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/4UJiy2qHw51qBcfT4wCiHwoe6of.jpg -> 200",
+    "[12:00:23.975] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/eEMUBvJRLhBqbJpNdORCnAATstc.jpg -> 200",
+    "[12:00:23.975] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/8I3LPJDrLilieh1EXEXzuCQw6pV.jpg -> 200",
+    "[12:00:23.976] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/dsP1wWbhhCOs7OruKqOmOPxvN6L.jpg -> 200",
+    "[12:00:23.976] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/5o58dYDGjB9dwpJiRxV5yZvQIoP.jpg -> 200",
+    "[12:00:23.976] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/kxD9r4qzHAcwPmOMJ9txzp8dOrF.jpg -> 200",
+    "[12:00:23.977] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/gUjPAnmZ2zEr2uJQaDN9Y84gqnC.jpg -> 200",
+    "[12:00:23.978] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/ZK41o4OIPD2PYC3fjEUNQZ5d1j.jpg -> 200",
+    "[12:00:23.979] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/1N8bpV584Hi4tv1oOLCEmVuaQBx.jpg -> 200",
+    "[12:00:23.980] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/fMBJQazBNwpA6dqWd0M78ELMsuZ.jpg -> 200",
+    "[12:00:23.982] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/8gqdS3yFEL1OvMXbeyftGGphUSz.jpg -> 200",
+    "[12:00:23.983] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/x1sa7mhf3J7514uGnnGczYydCL0.jpg -> 200",
+    "[12:00:23.984] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/bisy5k84xvYCquPx94Bz6MiO2jh.jpg -> 200",
+    "[12:00:23.984] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/7tQnl9cLghQfRqgtx5i7oc1vZJZ.jpg -> 200",
+    "[12:00:23.984] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/7a0bQdtRMeczMBFYXbTMkjnxFql.jpg -> 200",
+    "[12:00:23.985] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/x3CIxzC7szHLmwg6EV8CHzwszuv.jpg -> 200",
+    "[12:00:24.029] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/servers-available?id=21&ep=1&title=ONE+PIECE -> 200",
+    "[12:00:24.062] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fncdn.imgnex.top%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fmaster.m3u8&referer=https%3A%2F%2Fmeg",
+    "[12:00:24.070] [PLAYBACK] INF Playback state: PLAYING",
+    "[12:00:24.075] [NETWORK ] DBG GET https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1 -> 200",
+    "[err] [12:00:24.078] [NETWORK ] ERR GET file://www.gstatic.com/cast/sdk/libs/sender/1.0/cast_framework.js -> ERROR: net::ERR_FAILED",
+    "[err] [12:00:24.078] [NETWORK ] ERR GET file://www.gstatic.com/eureka/clank/156/cast_sender.js -> ERROR: net::ERR_FAILED",
+    "[err] [12:00:24.079] [NETWORK ] ERR GET file://www.gstatic.com/eureka/clank/155/cast_sender.js -> ERROR: net::ERR_FAILED",
+    "[err] [12:00:24.080] [NETWORK ] ERR GET chrome-extension://pkedcjkdefgpdelpbcmbmeomcjbeemfm/cast_sender.js -> ERROR: net::ERR_FAILED",
+    "[err] [12:00:24.080] [NETWORK ] ERR GET chrome-extension://enhhojjnijigcajfphajepfemndkmdlo/cast_sender.js -> ERROR: net::ERR_FAILED",
+    "[err] [12:00:24.081] [NETWORK ] ERR GET file://www.gstatic.com/eureka/clank/cast_sender.js -> ERROR: net::ERR_FAILED",
+    "[12:00:24.090] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2F4gmkc.mysubsplay.com%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fsubtitles%2Feng-2.vtt&referer=ht",
+    "[12:00:24.177] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fncdn.imgnex.top%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Findex-f1-v1-a1.m3u8&referer=https%3A%",
+    "[12:00:24.226] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:00:24.228] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:24.299] [NETWORK ] DBG GET https://api.aniskip.com/v2/skip-times/21/1?types=op&types=ed&types=mixed-op&types=mixed-ed&episodeLength=0 -> 200",
+    "[err] [12:00:24.459] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/full -> ERROR: net::ERR_ABORTED",
+    "[12:00:24.610] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-1-f1-v1-a1.png%3Fmod%3D1&referer",
+    "[12:00:24.672] [PLAYBACK] INF Playback state: PAUSED",
+    "[12:00:24.748] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[err] [12:00:24.859] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/statistics -> ERROR: net::ERR_ABORTED",
+    "[12:00:24.862] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/filler?t=ONE%20PIECE&t=ONE%20PIECE -> 200",
+    "[12:00:24.933] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=vidstream&audio=sub&title=ONE+PIECE&format=TV -> 200",
+    "[12:00:24.974] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-4-f1-v1-a1.png%3Fmod%3D1&referer",
+    "[12:00:25.129] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-7-f1-v1-a1.png%3Fmod%3D1&referer",
+    "[12:00:25.160] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/full",
+    "[12:00:25.552] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-8-f1-v1-a1.png%3Fmod%3D1&referer",
+    "[12:00:25.579] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/statistics",
+    "[12:00:25.726] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-10-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:25.754] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=flixcloud&audio=sub&title=ONE+PIECE&format=TV -> 200",
+    "[12:00:25.763] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx466-bVP54I7dCB2F.jpg",
+    "[12:00:25.765] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx459-Ivw65mUXackh.png",
+    "[12:00:25.766] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1094-H3YFJ1TR0ZZi.jpg",
+    "[12:00:25.767] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx460-p9HObfGUhWn0.jpg",
+    "[12:00:25.767] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx2385-06iBj9aNIadt.jpg",
+    "[12:00:25.767] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx461-DC9fMDl3AaK1.jpg",
+    "[12:00:25.767] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/2386-NQQkq1taHJ08.jpg",
+    "[12:00:25.768] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx462-Ig8zfdsFWcql.png",
+    "[12:00:25.768] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/1237.jpg",
+    "[12:00:25.768] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1238-Rf2wqBrCwgvO.jpg",
+    "[12:00:25.768] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx463-QDnETPoHp9oD.jpg",
+    "[12:00:25.769] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/2490-AL4WmnCJ5zvE.jpg",
+    "[12:00:25.769] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx464-g4wcZPjbhY5j.png",
+    "[12:00:25.769] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/2020.jpg",
+    "[12:00:25.769] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx465-qSRr0MKYhS0I.jpg",
+    "[12:00:25.769] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx2107-H8bRuRRbhCIJ.jpg",
+    "[12:00:25.770] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx3848-SCnYGTn34Llt.jpg",
+    "[12:00:25.770] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx4155-P5TDf6t6qFwX.png",
+    "[12:00:25.770] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b8740-oZajT3brPn7b.jpg",
+    "[12:00:25.770] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx9999-2icUDMDtpH2L.jpg",
+    "[12:00:25.770] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx12001-XX0NNNfaKZ3e.jpg",
+    "[12:00:26.333] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-11-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:26.433] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx466-bVP54I7dCB2F.jpg -> 200",
+    "[err] [12:00:26.455] [NETWORK ] ERR GET https://api.jikan.moe/v4/top/anime?limit=18&sfw=true -> ERROR: net::ERR_ABORTED",
+    "[12:00:26.463] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/stream?id=21&ep=1&server=acdn&audio=sub&title=ONE+PIECE&format=TV -> 200",
+    "[12:00:26.697] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-12-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:26.710] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx459-Ivw65mUXackh.png -> 200",
+    "[12:00:26.752] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1094-H3YFJ1TR0ZZi.jpg -> 200",
+    "[12:00:26.754] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx460-p9HObfGUhWn0.jpg -> 200",
+    "[12:00:27.310] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-13-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:27.311] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx2385-06iBj9aNIadt.jpg -> 200",
+    "[12:00:27.311] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/2386-NQQkq1taHJ08.jpg -> 200",
+    "[12:00:27.312] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx461-DC9fMDl3AaK1.jpg -> 200",
+    "[12:00:27.420] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx462-Ig8zfdsFWcql.png -> 200",
+    "[12:00:27.420] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/1237.jpg -> 200",
+    "[12:00:27.421] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1238-Rf2wqBrCwgvO.jpg -> 200",
+    "[12:00:27.422] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx463-QDnETPoHp9oD.jpg -> 200",
+    "[12:00:27.444] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/2490-AL4WmnCJ5zvE.jpg -> 200",
+    "[12:00:27.621] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-15-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:27.754] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx464-g4wcZPjbhY5j.png -> 200",
+    "[12:00:27.755] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/2020.jpg -> 200",
+    "[12:00:28.071] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx465-qSRr0MKYhS0I.jpg -> 200",
+    "[12:00:28.072] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx2107-H8bRuRRbhCIJ.jpg -> 200",
+    "[12:00:28.073] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx3848-SCnYGTn34Llt.jpg -> 200",
+    "[12:00:28.091] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-17-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:28.228] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b8740-oZajT3brPn7b.jpg -> 200",
+    "[12:00:28.229] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx4155-P5TDf6t6qFwX.png -> 200",
+    "[12:00:28.229] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx9999-2icUDMDtpH2L.jpg -> 200",
+    "[12:00:28.328] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx12001-XX0NNNfaKZ3e.jpg -> 200",
+    "[12:00:28.734] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-19-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:29.272] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-21-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:30.185] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-22-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:30.829] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-25-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:31.089] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-26-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:31.982] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-27-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[12:00:32.480] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-28-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[err] [12:00:32.612] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/episodes?page=1 -> ERROR: net::ERR_ABORTED",
+    "[12:00:33.314] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/episodes?page=1",
+    "[12:00:33.347] [NETWORK ] DBG GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-29-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[err] [12:00:34.064] [NETWORK ] ERR GET https://webpage-launchpad.lovable.app/api/public/proxy?url=https%3A%2F%2Fbb.veloxcdn.team%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fseg-31-f1-v1-a1.png%3Fmod%3D1&refere",
+    "[err] [12:00:34.160] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/full -> ERROR: net::ERR_ABORTED",
+    "[err] [12:00:34.578] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/statistics -> ERROR: net::ERR_ABORTED",
+    "[12:00:35.561] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/full",
+    "[12:00:35.979] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/statistics",
+    "[12:00:41.561] [NETWORK ] DBG GET https://wcvazatblggnbnrguopj.supabase.co/rest/v1/profiles?select=id%2Cusername%2Cdisplay_name%2Cavatar_url%2Cframe%2Clevel%2Ctotal_xp&username=not.is.null&total_xp=gt.0&order=total_xp.desc&limit=50 -> 200",
+    "[12:00:41.569] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/character/large/b130102-FO1VHNnEnLlB.png",
+    "[12:00:41.570] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/character/large/b126795-YJDrBD9Rvmiu.png",
+    "[12:00:41.570] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/character/large/b124381-2gAVq76HPfL2.png",
+    "[12:00:41.571] [NETWORK ] DBG POST https://wcvazatblggnbnrguopj.supabase.co/rest/v1/rpc/get_community_reactions -> 200",
+    "[12:00:41.572] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/character/large/246-wsRRr6z1kii8.png",
+    "[12:00:41.573] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/character/large/b14-9Kb1E5oel1ke.png",
+    "[12:00:41.573] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/character/large/b45627-CR68RyZmddGG.png",
+    "[12:00:41.821] [NETWORK ] DBG GET https://lh3.googleusercontent.com/a/ACg8ocJCE7qCp9Ow_L2BDiBhEi8DixTO8wm5QPonCFf1aENRfOcDylbu=s96-c -> 200",
+    "[12:00:41.921] [NETWORK ] DBG GET https://wcvazatblggnbnrguopj.supabase.co/storage/v1/object/public/share-cards/user_uploads/a7e1ed66-a2d6-4421-b5fe-9c97edb7ff00_avatar_1797311720555.jpg -> 200",
+    "[12:00:41.935] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/10_UFO.png -> 200",
+    "[err] [12:00:42.313] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/episodes?page=1 -> ERROR: net::ERR_ABORTED",
+    "[12:00:42.547] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/10_Constellations.png -> 200",
+    "[12:00:42.548] [NETWORK ] DBG GET https://wcvazatblggnbnrguopj.supabase.co/storage/v1/object/public/share-cards/user_uploads/789ed6f0-92fa-4295-b1ee-eb3dfbcc63f6_avatar_1797129257328.jpg -> 200",
+    "[12:00:42.817] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/6_Fire.png -> 200",
+    "[12:00:42.935] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/character/large/b130102-FO1VHNnEnLlB.png -> 200",
+    "[12:00:42.937] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/character/large/b126795-YJDrBD9Rvmiu.png -> 200",
+    "[12:00:43.023] [NETWORK ] DBG GET https://wcvazatblggnbnrguopj.supabase.co/rest/v1/profiles?select=id%2Cname_color%2Cequipped_text_effect%2Cequipped_font_style&id=in.%28789ed6f0-92fa-4295-b1ee-eb3dfbcc63f6%2C99e6bea9-b2b4-4092-94ce-4c004cec",
+    "[12:00:43.140] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/character/large/b124381-2gAVq76HPfL2.png -> 200",
+    "[12:00:43.197] [NETWORK ] DBG GET https://lh3.googleusercontent.com/a/ACg8ocJqGTdwN7JnSuMSStIRbxS81AC6nOeJFMa53-6SNeHtoq6qwQ=s96-c -> 200",
+    "[12:00:43.553] [NETWORK ] DBG GET https://wcvazatblggnbnrguopj.supabase.co/rest/v1/community_posts?select=*&order=pinned.desc%2Ccreated_at.desc&limit=150&category=eq.General -> 200",
+    "[12:00:43.555] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/8_reynas-leer.png -> 200",
+    "[12:00:43.613] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/character/large/246-wsRRr6z1kii8.png -> 200",
+    "[12:00:43.685] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/2_Glitch.png -> 200",
+    "[12:00:43.714] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/21/episodes?page=1",
+    "[12:00:43.731] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/character/large/b14-9Kb1E5oel1ke.png -> 200",
+    "[12:00:43.732] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/character/large/b45627-CR68RyZmddGG.png -> 200",
+    "[12:00:43.803] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/1_ki-energy.png -> 200",
+    "[12:00:43.940] [NETWORK ] DBG GET https://cdn.jsdelivr.net/gh/Nyyrox/SillyTavern-AvatarDecorations-CSS@c63faa39f5c863da5bfaa9a642720b50283de090/dc-decorations/1_In-Love.png -> 200",
+    "[err] [12:00:44.560] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/full -> ERROR: net::ERR_ABORTED",
+    "[err] [12:00:44.979] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/statistics -> ERROR: net::ERR_ABORTED",
+    "[err] [12:00:52.714] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/21/episodes?page=1 -> ERROR: net::ERR_ABORTED",
+    "[12:00:57.627] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:00:58.064] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:00:58.107] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498-buvcRTBx4NSm.jpg",
+    "[12:00:58.108] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg",
+    "[12:00:58.110] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx113415-LHBAeoZDIsnF.jpg",
+    "[12:00:58.110] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1535-kUgkcrfOrkUM.jpg",
+    "[12:00:58.110] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21459-nYh85uj2Fuwr.jpg",
+    "[12:00:58.111] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx11061-y5gsT1hoHuHw.png",
+    "[12:00:58.111] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21087-B5DHjqZ3kW4b.jpg",
+    "[12:00:58.111] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21-ELSYx3yMPcKM.jpg",
+    "[12:00:58.112] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b20605-k665mVkSug8D.jpg",
+    "[12:00:58.112] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20958-HuFJyr54Mmir.jpg",
+    "[12:00:58.112] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx5114-nSWCgQlmOMtj.jpg",
+    "[12:00:58.113] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg",
+    "[12:00:58.113] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20954-sYRfE5jQRtSB.jpg",
+    "[12:00:58.113] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx11757-SxYDUzdr9rh2.jpg",
+    "[12:00:58.113] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21519-SUo3ZQuCbYhJ.png",
+    "[12:00:58.114] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx99147-AiPDD8cwlCfi.jpg",
+    "[12:00:58.114] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21856-gutauxhWAwn6.png",
+    "[12:00:58.114] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx110277-sKUNXAsWMNFw.jpg",
+    "[12:00:58.115] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx127230-DdP4vAdssLoz.png",
+    "[12:00:58.115] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101759-8UR7r9MNVpz2.jpg",
+    "[12:00:58.115] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21355-wRVUrGxpvIQQ.jpg",
+    "[12:00:58.116] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21507-6YUSbh2m0N1p.jpg",
+    "[12:00:58.116] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20755-dWrhs569YGUO.jpg",
+    "[12:00:58.116] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20665-TLgkL8T8IRFd.png",
+    "[12:00:58.118] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg -> 200",
+    "[12:00:58.662] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498-buvcRTBx4NSm.jpg -> 200",
+    "[12:00:59.037] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx113415-LHBAeoZDIsnF.jpg -> 200",
+    "[12:00:59.079] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1535-kUgkcrfOrkUM.jpg -> 200",
+    "[12:00:59.232] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21459-nYh85uj2Fuwr.jpg -> 200",
+    "[12:01:00.159] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:01:00.587] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:01:00.607] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21087-B5DHjqZ3kW4b.jpg -> 200",
+    "[12:01:01.246] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx104578-k61nx3LPjvgd.jpg",
+    "[12:01:01.247] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1735-kGfVm0YqCPcu.png",
+    "[12:01:01.249] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21234-XmqW39aQ9o7O.jpg",
+    "[12:01:01.249] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx100166-jUCZYbzn2XLw.jpg",
+    "[12:01:01.249] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx97940-fyh8o7gNbha0.png",
+    "[12:01:01.249] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx9253-tIUXF2gfU8Sg.jpg",
+    "[12:01:01.250] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20464-ooZUyBe4ptp9.png",
+    "[12:01:01.250] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101291-wfEdgPqtfU0l.jpg",
+    "[12:01:01.250] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx140960-Kb6R5nYQfjmP.jpg",
+    "[12:01:01.250] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101921-ufrjLzhSz7L1.jpg",
+    "[12:01:01.251] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx105333-GybuoSoOZfpH.jpg",
+    "[12:01:01.251] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101348-2fhDFPCuMNiz.jpg",
+    "[12:01:01.252] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx124080-3i22mRVPBS0T.jpg",
+    "[12:01:01.252] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21827-ubzq619ZA2E9.png",
+    "[12:01:01.252] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx4224-PXVMBLNwy2aF.jpg",
+    "[12:01:01.253] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20613-HXHpec4bemk5.jpg",
+    "[12:01:01.253] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b19815-sEOQ9yQaPKlk.jpg",
+    "[12:01:01.254] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20447-EoQXeygHaVCK.jpg",
+    "[12:01:01.254] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx104276-SnEowMvesWIE.png",
+    "[12:01:01.254] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx269-d2GmRkJbMopq.png",
+    "[12:01:01.254] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20789-Ma5ouSYPkru9.jpg",
+    "[12:01:01.255] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21202-mPOr80AEjUcZ.png",
+    "[12:01:01.255] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx112151-1qlQwPB1RrJe.png",
+    "[12:01:01.255] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1575-hsmWM2ydNm1m.jpg",
+    "[12:01:01.259] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx269-d2GmRkJbMopq.png -> 200",
+    "[12:01:01.260] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx5114-nSWCgQlmOMtj.jpg -> 200",
+    "[12:01:01.387] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b20605-k665mVkSug8D.jpg -> 200",
+    "[12:01:01.388] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20958-HuFJyr54Mmir.jpg -> 200",
+    "[12:01:01.389] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg -> 200",
+    "[12:01:01.389] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx11061-y5gsT1hoHuHw.png -> 200",
+    "[12:01:01.593] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21-ELSYx3yMPcKM.jpg -> 200",
+    "[12:01:02.349] [SECURITY] DBG Injected barrier & origin headers -> https://graphql.anilist.co/",
+    "[12:01:02.778] [NETWORK ] DBG POST https://graphql.anilist.co/ -> 200",
+    "[12:01:02.783] [SECURITY] DBG Injected barrier & origin headers -> https://s4.anilist.co/file/anilistcdn/media/anime/banner/16498-8jpFCOcDmneX.jpg",
+    "[12:01:02.802] [SECURITY] DBG Injected barrier & origin headers -> https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:16498",
+    "[12:01:02.803] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/16498/full",
+    "[12:01:02.882] [NETWORK ] DBG GET https://img1.ak.crunchyroll.com/i/spire1-tmb/b199406edeebc19a7f4e4412d6e1dfcc1365964779_full.jpg -> 200",
+    "[err] [12:01:03.026] [NETWORK ] WRN GET https://anibridge.eliasbenb.dev/api/mappings?source.descriptor=anilist:16498 -> 404 HTTP/1.1 404",
+    "[12:01:03.026] [SECURITY] DBG Injected barrier & origin headers -> https://arm.haglund.dev/api/v2/ids?source=anilist&id=16498",
+    "[12:01:03.203] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/16498/statistics",
+    "[12:01:03.448] [NETWORK ] DBG GET https://arm.haglund.dev/api/v2/ids?source=anilist&id=16498 -> 200",
+    "[12:01:03.450] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/1429?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_l",
+    "[err] [12:01:03.502] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/1429?language=en-US&append_to_response=images,videos,credits,external_ids,content_ratings,release_dates,watch/providers&include_image_language=en,null -> 401 HTTP/1.1 4",
+    "[12:01:03.504] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb?id=16498&title=Attack+on+Titan&format=TV",
+    "[12:01:03.784] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21856-gutauxhWAwn6.png -> 200",
+    "[12:01:04.075] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21519-SUo3ZQuCbYhJ.png -> 200",
+    "[12:01:04.899] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb?id=16498&title=Attack+on+Titan&format=TV -> 200",
+    "[12:01:04.909] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/1429/episode_groups",
+    "[12:01:04.909] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/1429/images?include_image_language=en,null",
+    "[err] [12:01:04.964] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/1429/images?include_image_language=en,null -> 401 HTTP/1.1 401",
+    "[err] [12:01:04.973] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/1429/episode_groups -> 401 HTTP/1.1 401",
+    "[12:01:04.976] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/tv/1429/season/1?language=en-US",
+    "[err] [12:01:05.032] [NETWORK ] WRN GET https://zenkaii.pages.dev/api/tmdb/tv/1429/season/1?language=en-US -> 401 HTTP/1.1 401",
+    "[12:01:05.034] [SECURITY] DBG Injected barrier & origin headers -> https://zenkaii.pages.dev/api/tmdb/episodes?id=1429&season=1",
+    "[12:01:05.241] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx11757-SxYDUzdr9rh2.jpg -> 200",
+    "[12:01:05.241] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx110277-sKUNXAsWMNFw.jpg -> 200",
+    "[12:01:05.242] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21355-wRVUrGxpvIQQ.jpg -> 200",
+    "[12:01:05.494] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20755-dWrhs569YGUO.jpg -> 200",
+    "[12:01:05.501] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/eHMfVTIwen9anB4HuvQlFRGZFms.png -> 200",
+    "[12:01:05.598] [NETWORK ] DBG GET https://zenkaii.pages.dev/api/tmdb/episodes?id=1429&season=1 -> 200",
+    "[12:01:05.619] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w500/hTP1DtLGFamjfu8WqjnuQdP1n4i.jpg -> 200",
+    "[12:01:05.711] [NETWORK ] DBG GET https://image.tmdb.org/t/p/w1280/rqbCbjB19amtOtFQbb3K2lgm2zv.jpg -> 200",
+    "[12:01:06.334] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20665-TLgkL8T8IRFd.png -> 200",
+    "[12:01:06.709] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20954-sYRfE5jQRtSB.jpg -> 200",
+    "[12:01:06.710] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx99147-AiPDD8cwlCfi.jpg -> 200",
+    "[12:01:06.710] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101759-8UR7r9MNVpz2.jpg -> 200",
+    "[12:01:06.711] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21507-6YUSbh2m0N1p.jpg -> 200",
+    "[12:01:06.804] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx127230-DdP4vAdssLoz.png -> 200",
+    "[12:01:07.891] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1735-kGfVm0YqCPcu.png -> 200",
+    "[12:01:07.892] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx100166-jUCZYbzn2XLw.jpg -> 200",
+    "[12:01:07.892] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21234-XmqW39aQ9o7O.jpg -> 200",
+    "[12:01:08.492] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx104578-k61nx3LPjvgd.jpg -> 200",
+    "[12:01:08.661] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx9253-tIUXF2gfU8Sg.jpg -> 200",
+    "[12:01:08.769] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx97940-fyh8o7gNbha0.png -> 200",
+    "[12:01:10.780] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/banner/16498-8jpFCOcDmneX.jpg -> 200",
+    "[12:01:10.861] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101291-wfEdgPqtfU0l.jpg -> 200",
+    "[12:01:10.862] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx140960-Kb6R5nYQfjmP.jpg -> 200",
+    "[12:01:10.862] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101921-ufrjLzhSz7L1.jpg -> 200",
+    "[12:01:10.862] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx105333-GybuoSoOZfpH.jpg -> 200",
+    "[12:01:10.863] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101348-2fhDFPCuMNiz.jpg -> 200",
+    "[12:01:10.863] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx124080-3i22mRVPBS0T.jpg -> 200",
+    "[12:01:11.041] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx4224-PXVMBLNwy2aF.jpg -> 200",
+    "[12:01:11.042] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20613-HXHpec4bemk5.jpg -> 200",
+    "[12:01:11.042] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b19815-sEOQ9yQaPKlk.jpg -> 200",
+    "[12:01:11.042] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20447-EoQXeygHaVCK.jpg -> 200",
+    "[12:01:11.043] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20464-ooZUyBe4ptp9.png -> 200",
+    "[12:01:11.143] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21827-ubzq619ZA2E9.png -> 200",
+    "[12:01:11.266] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20789-Ma5ouSYPkru9.jpg -> 200",
+    "[12:01:11.437] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx104276-SnEowMvesWIE.png -> 200",
+    "[12:01:11.753] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21202-mPOr80AEjUcZ.png -> 200",
+    "[err] [12:01:11.821] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/16498/full -> ERROR: net::ERR_ABORTED",
+    "[12:01:11.981] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1575-hsmWM2ydNm1m.jpg -> 200",
+    "[12:01:12.022] [NETWORK ] DBG GET https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx112151-1qlQwPB1RrJe.png -> 200",
+    "[err] [12:01:12.202] [NETWORK ] ERR GET https://api.jikan.moe/v4/anime/16498/statistics -> ERROR: net::ERR_ABORTED",
+    "[12:01:12.522] [SECURITY] DBG Injected barrier & origin headers -> https://api.jikan.moe/v4/anime/16498/full",
+    "[err] Debugger ending on ws://127.0.0.1:42335/59417d7f-f7ce-42e0-bf3d-c60454b3412f",
+    "[err] For help, see: https://nodejs.org/learn/getting-started/debugging",
+    "[12:01:12.566] [MAIN    ] INF Application will quit — unregistering shortcuts"
+  ],
+  "finalVisible": {
+    "visible": false,
+    "title": "Browse — Zenkai"
+  },
+  "finishedAt": "2026-12-18T06:31:12.655Z"
+}

@@ -1,13 +1,11 @@
-// Zenkai Shield & Barrier (server): proof-of-work challenge -> short-lived HMAC token, plus per-IP rate limits
-// and an APK barrier restricting backend access to only the official Zenkai Web and Zenkai APK.
+// Zenkai Shield (server): proof-of-work challenge -> short-lived HMAC tokens/capabilities and per-IP rate limits.
 // Web-standard APIs only, so it runs in Cloudflare Pages Functions and in the Vite dev server.
 
 const TOKEN_TTL = 86400; // seconds a token stays valid (24 hours, covers the entire session)
 const CHALLENGE_TTL = 90;
+const PROXY_CAPABILITY_TTL = 4 * 60 * 60;
+const MAX_PROXY_CAPABILITY_TTL = 6 * 60 * 60;
 const DIFFICULTY = 3; // leading hex zeros (~4k hashes, a few ms in the browser)
-
-// Barrier Secret Token shared with the Zenkai APK
-const DEFAULT_BARRIER_TOKEN = "zenkai-barrier-apk-2026-v1";
 
 // [max requests, per 60s]
 const LIMITS = { shield: [30, 60], proxy: [180, 60], stream: [30, 60], subtitles: [40, 60], novel: [60, 60], manga: [60, 60], default: [120, 60] };
@@ -101,6 +99,42 @@ async function tokenOk(token, request, secret) {
   return safeEq(await hmac(`${ih}.${exp}`, secret), sig) && safeEq(ih, await ipHash(request, secret));
 }
 
+function normalizeProxyHost(targetUrl) {
+  const target = new URL(targetUrl);
+  if (target.protocol !== "http:" && target.protocol !== "https:") throw new Error("Unsupported proxy target");
+  return target.hostname.toLowerCase();
+}
+
+/** Mint a short-lived IP-bound capability scoped to one target hostname and GET/HEAD. */
+export async function mintProxyCapability(request, env, targetUrl, ttlSeconds = PROXY_CAPABILITY_TTL) {
+  const secret = env?.SHIELD_SECRET;
+  if (typeof secret !== "string" || !secret) throw new Error("Shield configuration unavailable");
+  const host = normalizeProxyHost(targetUrl);
+  const ttl = Math.max(1, Math.min(MAX_PROXY_CAPABILITY_TTL, Number(ttlSeconds) || PROXY_CAPABILITY_TTL));
+  const expires = Math.floor(Date.now() / 1000) + ttl;
+  const ih = await ipHash(request, secret);
+  const signature = await hmac(`proxy:${host}:GET,HEAD:${ih}:${expires}`, secret);
+  return { token: `${expires}.${ih}.${signature}`, expiresIn: ttl };
+}
+
+/** Verify the query capability against the target hostname, IP and request method. */
+export async function verifyProxyCapability(request, env, targetUrl) {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  const secret = env?.SHIELD_SECRET;
+  if (typeof secret !== "string" || !secret) return false;
+  let host;
+  try { host = normalizeProxyHost(targetUrl); } catch { return false; }
+  const supplied = new URL(request.url).searchParams.get("cap") || "";
+  const [rawExp, ih, signature] = supplied.split(".");
+  const expires = Number(rawExp);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(expires) || expires <= now || expires > now + MAX_PROXY_CAPABILITY_TTL || !ih || !signature) return false;
+  const expectedIpHash = await ipHash(request, secret);
+  if (!safeEq(ih, expectedIpHash)) return false;
+  const expected = await hmac(`proxy:${host}:GET,HEAD:${ih}:${expires}`, secret);
+  return safeEq(signature, expected);
+}
+
 /* ---------- rate limit (per isolate; cheap burst control) ---------- */
 const hits = new Map();
 function limited(ip, cat) {
@@ -137,37 +171,25 @@ function isAllowedDomain(urlStr) {
   }
 }
 
-function isApkAuthorized(request, env) {
-  const barrierToken = env?.ZENKAI_BARRIER || DEFAULT_BARRIER_TOKEN;
-  const reqBarrier = request.headers.get("X-Zenkai-Barrier");
-  if (reqBarrier && (reqBarrier === barrierToken || reqBarrier === DEFAULT_BARRIER_TOKEN)) {
-    return true;
-  }
-  const clientHeader = request.headers.get("X-Zenkai-Client") || "";
-  const ua = request.headers.get("User-Agent") || "";
-  if (clientHeader.startsWith("Zenkai-Android") && (/Zenkai/i.test(ua) || /Aniverse/i.test(ua))) {
-    return true;
-  }
-  return false;
-}
-
 /**
  * Called first thing in handle(). Returns a Response when the request is answered or blocked here,
  * or null to let it continue. `json(data, status)` is the handler's own JSON helper (keeps CORS headers).
  */
 export async function shield(request, env, path, json) {
   if (env?.IS_DEV) return null;
-  const secret = env?.SHIELD_SECRET || "zenkai-shield-v1-secret-2026";
+  if (request.method !== "OPTIONS" && (path.startsWith("/api/") || path === "/proxy") &&
+      (typeof env?.SHIELD_SECRET !== "string" || env.SHIELD_SECRET.length === 0)) {
+    return json({ error: "Shield configuration unavailable", code: "SHIELD_CONFIG_UNAVAILABLE" }, 503);
+  }
+  const secret = env?.SHIELD_SECRET;
 
   const origin = request.headers.get("Origin");
   const referer = request.headers.get("Referer");
-  const isApk = isApkAuthorized(request, env);
 
-  // Barrier enforcement: if a browser is calling cross-origin from an external third-party website, block it!
-  if ((origin && !isAllowedDomain(origin)) || (referer && !isAllowedDomain(referer) && !referer.includes("/embed"))) {
-    if (!isApk) {
-      return json({ error: "Access denied by Zenkai barrier", code: "SHIELD_BARRIER_BLOCKED" }, 403);
-    }
+  // Origins and referrers are useful for rejecting obvious cross-site requests,
+  // but never authorize a request. All protected API clients need a Shield token.
+  if ((origin && !isAllowedDomain(origin)) || (referer && !isAllowedDomain(referer))) {
+    return json({ error: "Access denied by Zenkai barrier", code: "SHIELD_BARRIER_BLOCKED" }, 403);
   }
 
   // Web Challenge / Verify endpoints
@@ -180,36 +202,44 @@ export async function shield(request, env, path, json) {
     return out.token ? json({ success: true, ...out }) : json({ error: "Verification failed", code: out.code }, 403);
   }
 
+  if (path === "/api/shield/proxy-capability") {
+    if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    const token = request.headers.get("X-Zenkai-Shield");
+    if (!(await tokenOk(token, request, secret))) {
+      return json({ error: "Invalid or missing shield token", code: "SHIELD_TOKEN_INVALID" }, token ? 403 : 401);
+    }
+    const retry = limited(clientIp(request), "proxy");
+    if (retry) return json({ error: "Too many requests", retryAfter: retry }, 429);
+    const body = await request.json().catch(() => null);
+    if (typeof body?.targetUrl !== "string") {
+      return json({ error: "Missing proxy target" }, 400);
+    }
+    try {
+      const capability = await mintProxyCapability(request, env, body.targetUrl, body.ttlSeconds);
+      return json({ success: true, ...capability }, 200);
+    } catch {
+      return json({ error: "Invalid proxy target" }, 400);
+    }
+  }
+
   if (request.method === "OPTIONS" || !(path.startsWith("/api/") || path === "/proxy")) return null;
 
   const cat = categoryOf(path);
   const retry = limited(clientIp(request), cat);
   if (retry) return json({ error: "Too many requests", retryAfter: retry }, 429);
 
-  // The Zenkai APK passes through the barrier directly
-  if (isApk) return null;
-
-  // Media (hls.js / <img>), iframe embeds (/api/embed/*) and server/audio availability queries:
-  const isEmbedReq = referer && (referer.includes("/embed") || request.headers.has("X-Zenkai-Embed"));
-  const isWebOrigin = isAllowedDomain(origin) || isAllowedDomain(referer);
-
   if (cat === "proxy") {
-    // Media range streaming and file downloads from <video> and <a download> cannot carry custom headers
-    return null;
+    const token = request.headers.get("X-Zenkai-Shield");
+    if (token && await tokenOk(token, request, secret)) return null;
+    const target = new URL(request.url).searchParams.get("url");
+    if (target && await verifyProxyCapability(request, env, target)) return null;
+    const hasCredential = Boolean(token || new URL(request.url).searchParams.has("cap"));
+    return json({ error: token ? "Invalid shield token" : "Proxy authorization required", code: token ? "SHIELD_TOKEN_INVALID" : "SHIELD_VERIFICATION_REQUIRED" }, hasCredential ? 403 : 401);
   }
 
-  if (
-    isEmbedReq ||
-    path.startsWith("/api/embed/") ||
-    path.startsWith("/api/servers-available") ||
-    path.startsWith("/api/stream/servers") ||
-    path.startsWith("/api/movies/") ||
-    path.startsWith("/api/stream")
-  ) {
-    if (isWebOrigin || isEmbedReq) return null;
-  }
-
-  // Web frontend requests require valid shield token
+  // All protected API endpoints, including embed/stream endpoints, require a
+  // proof-of-work token bound to this client's IP. Marker, Origin and Referer
+  // headers are client-controlled and never grant authorization.
   const token = request.headers.get("X-Zenkai-Shield");
   if (!token) {
     return json({ error: "Verification required", code: "SHIELD_VERIFICATION_REQUIRED" }, 401);

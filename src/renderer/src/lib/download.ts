@@ -1,5 +1,6 @@
 import { isCompanionActive, companionHas } from './useCompanion'
 import { toast } from './toast'
+import { withProxyCapability } from './shield'
 
 export interface DownloadMediaOptions {
   url?: string             // Proxied or direct download URL
@@ -31,7 +32,7 @@ export function sanitizeDownloadFilename(name?: string): string {
  *    Triggers download via a programmatic hidden anchor click without target="_blank",
  *    saving directly to the user's Downloads folder without leaving the page.
  */
-export function downloadMedia({ url, rawUrl, filename }: DownloadMediaOptions): void {
+export async function downloadMedia({ url, rawUrl, filename }: DownloadMediaOptions): Promise<void> {
   const cleanName = sanitizeDownloadFilename(filename)
 
   // 1. Resolve effective proxy download URL
@@ -57,6 +58,7 @@ export function downloadMedia({ url, rawUrl, filename }: DownloadMediaOptions): 
     toast('Download URL is unavailable for this video stream.', 'error')
     return
   }
+  targetUrl = await withProxyCapability(targetUrl)
 
   // 2. Helper to trigger native browser anchor download
   const triggerAnchorDownload = () => {

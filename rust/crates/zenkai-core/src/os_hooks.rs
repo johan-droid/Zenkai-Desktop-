@@ -66,9 +66,10 @@ pub fn start_single_instance_listener(sock_path: PathBuf) -> Option<mpsc::Receiv
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let mut s = stream;
+                let s = stream;
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(500)));
                 let mut buf = String::new();
-                if s.read_to_string(&mut buf).is_ok() {
+                if s.take(8192).read_to_string(&mut buf).is_ok() {
                     let trimmed = buf.trim();
                     if let Some(action) = parse_deep_link(trimmed) {
                         let _ = tx.send(InstanceEvent::DeepLink(action));
@@ -87,8 +88,52 @@ pub fn start_single_instance_listener(sock_path: PathBuf) -> Option<mpsc::Receiv
     }
 }
 
-/// Watches Linux logind/screensaver DBus signals for sleep/wake and notifies caller.
-pub fn start_power_pause_listener() -> Option<mpsc::Receiver<PowerEvent>> {
+/// RAII handle that terminates and reaps the `dbus-monitor` power-event child
+/// process when dropped or explicitly shut down.
+pub struct PowerPauseGuard {
+    #[cfg(target_os = "linux")]
+    child: std::sync::Arc<std::sync::Mutex<Option<std::process::Child>>>,
+}
+
+impl PowerPauseGuard {
+    #[cfg(target_os = "linux")]
+    fn from_child(
+        child: std::process::Child,
+    ) -> (
+        Self,
+        std::sync::Arc<std::sync::Mutex<Option<std::process::Child>>>,
+    ) {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(Some(child)));
+        (
+            Self {
+                child: std::sync::Arc::clone(&shared),
+            },
+            shared,
+        )
+    }
+
+    /// Terminates and reaps the backing `dbus-monitor` child process, if still running.
+    pub fn shutdown(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+impl Drop for PowerPauseGuard {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Watches Linux logind/screensaver DBus signals for sleep/wake and notifies caller,
+/// returning a [`PowerPauseGuard`] that terminates and reaps `dbus-monitor` on exit.
+pub fn start_power_pause_listener_guarded() -> Option<(mpsc::Receiver<PowerEvent>, PowerPauseGuard)>
+{
     #[cfg(target_os = "linux")]
     {
         use std::io::{BufRead, BufReader};
@@ -103,6 +148,7 @@ pub fn start_power_pause_listener() -> Option<mpsc::Receiver<PowerEvent>> {
             .spawn()
             .ok()?;
         let stdout = child.stdout.take()?;
+        let (guard, shared_child) = PowerPauseGuard::from_child(child);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let reader = BufReader::new(stdout);
@@ -117,8 +163,35 @@ pub fn start_power_pause_listener() -> Option<mpsc::Receiver<PowerEvent>> {
                     _ => {}
                 }
             }
-            let _ = child.wait();
+            if let Ok(mut c_guard) = shared_child.lock() {
+                if let Some(mut c) = c_guard.take() {
+                    let _ = c.wait();
+                }
+            }
         });
+        Some((rx, guard))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Watches Linux logind/screensaver DBus signals for sleep/wake and notifies caller.
+/// Prefer [`start_power_pause_listener_guarded`] so the `dbus-monitor` child process
+/// is terminated and reaped on shutdown.
+pub fn start_power_pause_listener() -> Option<mpsc::Receiver<PowerEvent>> {
+    #[cfg(target_os = "linux")]
+    {
+        static GLOBAL_GUARDS: std::sync::OnceLock<std::sync::Mutex<Vec<PowerPauseGuard>>> =
+            std::sync::OnceLock::new();
+        let (rx, guard) = start_power_pause_listener_guarded()?;
+        if let Ok(mut list) = GLOBAL_GUARDS
+            .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+            .lock()
+        {
+            list.push(guard);
+        }
         Some(rx)
     }
     #[cfg(not(target_os = "linux"))]
@@ -338,10 +411,29 @@ pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
     }
 }
 
+/// Resolves the persistent executable path for Linux `.desktop` registration.
+/// Prefers `$APPIMAGE` when running from an AppImage and refuses ephemeral
+/// `/tmp/.mount_*` paths when `$APPIMAGE` is unavailable.
+pub fn resolve_protocol_exec_path(exec_path: &str, appimage_env: Option<&str>) -> Option<String> {
+    if let Some(appimage) = appimage_env.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(appimage.to_string());
+    }
+    let trimmed = exec_path.trim();
+    if trimmed.is_empty() || trimmed.contains("/.mount_") {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
 /// Registers `zenkai://` URL scheme handler on Linux XDG desktops (idempotent, updates stale Exec).
 pub fn register_linux_protocol_handler(exec_path: &str) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
+        let appimage_env = std::env::var("APPIMAGE").ok();
+        let Some(target_exec) = resolve_protocol_exec_path(exec_path, appimage_env.as_deref())
+        else {
+            return Ok(());
+        };
         let home = std::env::var("HOME").unwrap_or_default();
         if home.is_empty() {
             return Ok(());
@@ -350,24 +442,24 @@ pub fn register_linux_protocol_handler(exec_path: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(&apps)?;
         let desktop_file = apps.join("zenkai-desktop.desktop");
         let body = format!(
-            "[Desktop Entry]\nName=Zenkai Desktop\nExec=\"{exec_path}\" %u\nType=Application\nTerminal=false\nCategories=AudioVideo;Video;\nStartupWMClass=zenkai-ui\nMimeType=x-scheme-handler/zenkai;\n"
+            "[Desktop Entry]\nName=Zenkai Desktop\nExec=\"{target_exec}\" %u\nType=Application\nTerminal=false\nCategories=AudioVideo;Video;\nStartupWMClass=zenkai-ui\nMimeType=x-scheme-handler/zenkai;\n"
         );
         let needs_write = std::fs::read_to_string(&desktop_file)
             .map(|existing| existing != body)
             .unwrap_or(true);
         if needs_write {
             std::fs::write(&desktop_file, body)?;
+            let _ = std::process::Command::new("update-desktop-database")
+                .arg(&apps)
+                .status();
+            let _ = std::process::Command::new("xdg-mime")
+                .args([
+                    "default",
+                    "zenkai-desktop.desktop",
+                    "x-scheme-handler/zenkai",
+                ])
+                .status();
         }
-        let _ = std::process::Command::new("update-desktop-database")
-            .arg(&apps)
-            .status();
-        let _ = std::process::Command::new("xdg-mime")
-            .args([
-                "default",
-                "zenkai-desktop.desktop",
-                "x-scheme-handler/zenkai",
-            ])
-            .status();
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -578,5 +670,45 @@ mod tests {
             None
         );
         assert_eq!(parse_portal_uris(0, &[]), None);
+    }
+
+    #[test]
+    fn protocol_exec_path_prefers_appimage_and_skips_ephemeral_mount() {
+        assert_eq!(
+            resolve_protocol_exec_path(
+                "/tmp/.mount_Zenkai123/usr/bin/zenkai-desktop",
+                Some("/home/user/Applications/Zenkai-Desktop.AppImage")
+            ),
+            Some("/home/user/Applications/Zenkai-Desktop.AppImage".to_string())
+        );
+        assert_eq!(
+            resolve_protocol_exec_path("/tmp/.mount_Zenkai123/usr/bin/zenkai-desktop", None),
+            None
+        );
+        assert_eq!(
+            resolve_protocol_exec_path("/usr/bin/zenkai-desktop", None),
+            Some("/usr/bin/zenkai-desktop".to_string())
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn power_pause_guard_terminates_and_reaps_child_process() {
+        let child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id();
+        let (mut guard, shared) = PowerPauseGuard::from_child(child);
+        guard.shutdown();
+        assert!(
+            shared.lock().unwrap().is_none(),
+            "child handle must be consumed and reaped on shutdown"
+        );
+        let proc_dir = std::path::PathBuf::from(format!("/proc/{pid}"));
+        assert!(
+            !proc_dir.exists(),
+            "reaped process {pid} must not linger as zombie or orphan"
+        );
     }
 }

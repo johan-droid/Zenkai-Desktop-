@@ -1,0 +1,20 @@
+{
+  "started_utc": "2026-12-18T09:12:55.019Z",
+  "branch": "integration/web-upstream-202612",
+  "commit": "fea47ba2d2a8d6f4edf67a404db61d135f8b9e7c",
+  "main_sha256": "245ab4cf846fc84be3289a080fc78ad181ea12ad5d6275abc582308e8ba8061f",
+  "isolated_profile": "/tmp/zenkai-security-closure-nQ8ZWh",
+  "window": {
+    "title": "Zenkai — Watch Anime Online Free in HD · English Sub & Dub",
+    "rootRendered": true,
+    "hrefScheme": "file:",
+    "isDesktopBridgePresent": true
+  },
+  "untrusted_ipc_probe": {
+    "bridgeMarker": true,
+    "privilegedCallRejected": true,
+    "error": "Error invoking remote method 'app:version': Error: Unauthorized IPC sender for app:version"
+  },
+  "page_errors": [],
+  "finished_utc": "2026-12-18T09:12:58.294Z"
+}

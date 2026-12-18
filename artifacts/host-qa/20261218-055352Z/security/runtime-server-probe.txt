@@ -1,0 +1,49 @@
+# Agent 7 runtime server probe
+timestamp_utc=2026-12-18T06:39:30.060Z
+node=v24.22.1
+isolated_tmp=/tmp/hostqa-agent7-server/run-FDyteP
+network_policy=no intentional external requests; loopback listener used only as an SSRF-negative sink
+default_barrier_token_loaded_from_source=true (value redacted)
+PASS  shield: /api/stream without token is blocked — BLOCK(401) {"error":"Verification required","code":"SHIELD_VERIFICATION_REQUIRED"}
+PASS  shield: missing env secrets + default barrier token bypasses (SEC-03) — ALLOW(null)
+PASS  shield: default barrier token still accepted when env token differs (SEC-03) — ALLOW(null)
+PASS  shield: wrong barrier token does not bypass — BLOCK(401) {"error":"Verification required","code":"SHIELD_VERIFICATION_REQUIRED"}
+PASS  shield: configured env barrier token accepted — ALLOW(null)
+PASS  shield: spoofed Referer containing /embed bypasses token (no Origin) — ALLOW(null)
+PASS  shield: X-Zenkai-Embed header alone without Referer does NOT bypass shield — BLOCK(401) {"error":"Verification required","code":"SHIELD_VERIFICATION_REQUIRED"}
+PASS  shield: spoofed Origin on embed referer is barrier-blocked — BLOCK(403) {"error":"Access denied by Zenkai barrier","code":"SHIELD_BARRIER_BLOCKED"}
+PASS  shield: /proxy always returns null (unauthenticated proxy gate, SEC-04) — ALLOW(null)
+PASS  handler: /api/stream rejects cross-site private extraction without embed spoof — {"status":403,"headers":{"access-control-allow-headers":"*","access-control-allow-methods":"GET, HEAD, POST, OPTIONS","access-control-allow-origin":"*","access-control-allow-private-network":"true","access-control-expose-headers":"Content-Length, Content-Range, Accept-Ranges, Content-Disposition","content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Direct stream extraction is private. Please use the Zenkai Player embed at /embed.\"}"}
+PASS  handler: X-Zenkai-Embed spoof skips /api/stream private guard (SEC-05) — {"status":400,"headers":{"access-control-allow-headers":"*","access-control-allow-methods":"GET, HEAD, POST, OPTIONS","access-control-allow-origin":"*","access-control-allow-private-network":"true","access-control-expose-headers":"Content-Length, Content-Range, Accept-Ranges, Content-Disposition","content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Missing id or title\"}"}
+PASS  combined: spoofed /embed Referer bypasses shield+handler private guard via real env — {"status":400,"headers":{"access-control-allow-headers":"*","access-control-allow-methods":"GET, HEAD, POST, OPTIONS","access-control-allow-origin":"*","access-control-allow-private-network":"true","access-control-expose-headers":"Content-Length, Content-Range, Accept-Ranges, Content-Disposition","content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Missing id or title\"}"}
+PASS  ssrf: blocked http://127.0.0.1:9/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked http://localhost:9/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked http://[::1]:9/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked http://169.254.169.254/latest/meta-data/ — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked http://10.0.0.1/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked http://192.168.1.1/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked http://foo.local/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked https://<redacted>@example.com/stream.m3u8 — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: blocked file:///etc/passwd — validateProxyUrl.valid=false assertSafeUrl=BLOCKED(BlockedUrlError)
+PASS  ssrf: loose allow/plain-http heuristic accepts http://example.com/stream.m3u8 (SEC-04) — valid=true
+PASS  ssrf: loose allow/plain-http heuristic accepts http://example.com/random.mp4 (SEC-04) — valid=true
+PASS  ssrf: loose allow/plain-http heuristic accepts https://evil-stream-host.example/anything (SEC-04) — valid=true
+PASS  ssrf: loose allow/plain-http heuristic accepts https://cdn.evil.example/anything (SEC-04) — valid=true
+PASS  ssrf: non-media host/path is rejected by validateProxyUrl (baseline) — valid=false
+(node:1074065) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/server/handler.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/ashutoshsahoo/Downloads/Zenkai Desktop/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS  handler: /proxy rejects loopback target before fetch (SEC-04) — status=403 body={"error":"Target host restricted (SSRF prevention)"}
+PASS  handler: /proxy error response has wildcard CORS — {"access-control-allow-headers":"*","access-control-allow-methods":"GET, HEAD, POST, OPTIONS","access-control-allow-origin":"*","access-control-allow-private-network":"true","access-control-expose-headers":"Content-Length, Content-Range, Accept-Ranges, Content-Disposition","content-type":"application/json; charset=utf-8"}
+PASS  handler: /proxy rejects localhost target before fetch — status=403 sinkHits=0
+PASS  handler: /proxy rejects metadata IP target — status=403 body={"error":"Target host restricted (SSRF prevention)"}
+PASS  handler: /api/ returns wildcard CORS + Allow-Private-Network — {"status":200,"headers":{"access-control-allow-headers":"*","access-control-allow-methods":"GET, HEAD, POST, OPTIONS","access-control-allow-origin":"*","access-control-allow-private-network":"true","access-control-expose-headers":"Content-Length, Content-Range, Accept-Ranges, Content-Disposition","content-type":"application/json; charset=utf-8"}}
+PASS  local-media: serves allowed file inside root — {"status":200,"headers":{"content-type":"video/mp4"},"body":"AGENT7_MEDIA_TEST_CONTENT"}
+PASS  local-media: honors byte range — {"status":206,"headers":{"content-range":"bytes 0-5/25","content-type":"video/mp4"},"body":"AGENT7"}
+PASS  local-media: rejects disallowed extension — {"status":403,"headers":{"content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Access denied: unsupported media extension\"}"}
+PASS  local-media: rejects traversal outside root — {"status":403,"headers":{"content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Access denied: path outside download root\"}"}
+PASS  local-media: rejects symlink escape outside root — {"status":403,"headers":{"content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Access denied: path escapes download root\"}"}
+PASS  local-media: rejects NUL byte path — {"status":403,"headers":{"content-type":"application/json; charset=utf-8"},"body":"{\"error\":\"Invalid file path\"}"}
+
+SUMMARY total=37 passed=37 failed=0

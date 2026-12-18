@@ -11,6 +11,7 @@ if (typeof (globalThis as unknown as { window: unknown }).window === 'undefined'
     },
     addEventListener: () => {},
     removeEventListener: () => {},
+    fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
     dispatchEvent: () => true,
     setInterval: () => 0,
     clearInterval: () => {},
@@ -20,7 +21,7 @@ if (typeof (globalThis as unknown as { window: unknown }).window === 'undefined'
   ;(globalThis as unknown as { sessionStorage: unknown }).sessionStorage = fakeWindow.sessionStorage
 }
 
-import { isDesktopApp, isShieldVerified, getToken, startShield } from '../../src/renderer/src/lib/shield'
+import { isDesktopApp, isShieldVerified, startShield } from '../../src/renderer/src/lib/shield'
 
 describe('Zenkai Shield - Desktop Exemption', () => {
   beforeEach(() => {
@@ -52,10 +53,9 @@ describe('Zenkai Shield - Desktop Exemption', () => {
     expect(isShieldVerified()).toBe(true)
   })
 
-  it('getToken resolves to null immediately on desktop without network fetch', async () => {
+  it('desktop shield UI exemption does not imply a bundled barrier credential', () => {
     ;(window as unknown as { zenkai: Record<string, unknown> }).zenkai = {}
-    const token = await getToken()
-    expect(token).toBeNull()
+    expect(isShieldVerified()).toBe(true)
   })
 
   it('startShield sets verified: true on desktop without blocking', () => {

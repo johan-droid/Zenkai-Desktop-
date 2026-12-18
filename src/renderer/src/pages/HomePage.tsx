@@ -35,17 +35,26 @@ export default function HomePage() {
 
   const rows = useMemo(
     () => ({
-      trending: home.data?.trending.map(mediaToCard),
-      season: home.data?.season.map(mediaToCard),
-      popular: home.data?.popular.map(mediaToCard),
-      top: home.data?.top.map(mediaToCard),
-      upcoming: home.data?.upcoming.map(mediaToCard),
+      trending: home.data?.trending?.map(mediaToCard),
+      season: home.data?.season?.map(mediaToCard),
+      popular: home.data?.popular?.map(mediaToCard),
+      top: home.data?.top?.map(mediaToCard),
+      upcoming: home.data?.upcoming?.map(mediaToCard),
       mal: malTop.data?.map(malToCard),
     }),
     [home.data, malTop.data],
   )
 
   const err = home.error?.message
+  const homeEmpty =
+    !home.loading &&
+    !err &&
+    !!home.data &&
+    !rows.trending?.length &&
+    !rows.season?.length &&
+    !rows.popular?.length &&
+    !rows.top?.length &&
+    !rows.upcoming?.length
 
   return (
     <main>
@@ -57,6 +66,10 @@ export default function HomePage() {
       ) : err ? (
         <div className="grid min-h-[60svh] place-items-center px-4 pt-20">
           <ErrorState message={err} onRetry={home.reload} />
+        </div>
+      ) : homeEmpty ? (
+        <div className="grid min-h-[60svh] place-items-center px-4 pt-20">
+          <ErrorState message="No anime titles came back right now." onRetry={home.reload} />
         </div>
       ) : (
         <HeroCarousel items={heroItems} />
@@ -82,8 +95,6 @@ export default function HomePage() {
           title="Trending Anime"
           items={rows.trending}
           loading={home.loading}
-          error={err}
-          onRetry={home.reload}
         />
 
         {/* Airing Season Anime Shelf */}
@@ -94,8 +105,6 @@ export default function HomePage() {
           title="Airing This Season"
           items={rows.season}
           loading={home.loading}
-          error={err}
-          onRetry={home.reload}
         />
 
         {/* All-Time Popular Anime */}
@@ -106,8 +115,6 @@ export default function HomePage() {
           title="All-Time Popular"
           items={rows.popular}
           loading={home.loading}
-          error={err}
-          onRetry={home.reload}
         />
 
         {/* AniList Top 18 */}
@@ -118,8 +125,6 @@ export default function HomePage() {
           title="Top 18 on AniList"
           items={rows.top}
           loading={home.loading}
-          error={err}
-          onRetry={home.reload}
           ranked
         />
 
@@ -140,8 +145,6 @@ export default function HomePage() {
           title="Coming Soon"
           items={rows.upcoming}
           loading={home.loading}
-          error={err}
-          onRetry={home.reload}
         />
 
         <AppPromo posters={rows.trending?.slice(0, 8).map((c) => c.image)} />

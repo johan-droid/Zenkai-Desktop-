@@ -69,4 +69,14 @@
 
 ## 3. Final Certification Sign-Off
 
-All 6 quality gates (Gates A through F) are implemented and verified. The release and update infrastructure is certified production-ready.
+All 6 quality gates (Gates A through F) are implemented and verified for the Electron baseline.
+
+---
+
+## 4. Native Rust Release Track Checklist (`rust-ci.yml` / `rust-release.yml`)
+
+- [x] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` pass on clean workspace.
+- [x] Signed archive updater E2E (`rust/scripts/updater_e2e.sh`) passes 42/42 checks; `.deb` and `AppImage` fail closed before download/staging.
+- [x] Linux packaging (`rust/scripts/package_linux.sh`) and clean `ubuntu:24.04` `.deb` install/reinstall pass (`Ubuntu 24.04+` / `Pop!_OS 24.04+` baseline).
+- [ ] Windows clean VM extraction, GUI walkthrough, and playback smoke test verified (deferred until Windows VM is available).
+- [ ] macOS distribution remains explicitly labeled **experimental, unsigned, arm64-only, external-mpv** until Developer ID signing, Hardened Runtime, notarization, stapling, and dylib bundling are implemented and verified on physical Apple Silicon hardware (see [MACOS_RELEASE_READINESS.md](MACOS_RELEASE_READINESS.md)).

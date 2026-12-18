@@ -1,0 +1,51 @@
+{
+  "verified_utc": "2026-12-18T06:22:20.066420Z",
+  "binary_sha256": [
+    "721a18e40498a3bd57e80ebd00ccd39036c39d5c5e0a8d22c03b65b748e86534",
+    325348864
+  ],
+  "prod_now": {
+    "/home/ashutoshsahoo/Applications/Zenkai/Zenkai-Desktop.AppImage": {
+      "exists": true,
+      "size": 155106781,
+      "mtime_ns": 1797530196438951212,
+      "sha256": null
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db": {
+      "exists": true,
+      "size": 143360,
+      "mtime_ns": 1796739768142212274,
+      "sha256": "d61033fdb672e2f1d48828ff6f8914d96778955afe1989f7ed93cc1c9f5fbb43"
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db-wal": {
+      "exists": true,
+      "size": 0,
+      "mtime_ns": 1797533012173438490,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db-shm": {
+      "exists": true,
+      "size": 32768,
+      "mtime_ns": 1797533012174683048,
+      "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+    },
+    "/home/ashutoshsahoo/.local/share/applications/zenkai-desktop.desktop": {
+      "exists": true,
+      "size": 241,
+      "mtime_ns": 1797533012162438448,
+      "sha256": "5910aa57c174c81a7319fda9e2fd6a94139e32c7b834b0a78f8fa5526596b1b2"
+    },
+    "/home/ashutoshsahoo/.config/zenkai-desktop/settings.json": {
+      "exists": true,
+      "size": 468,
+      "mtime_ns": 1797530225783108471,
+      "sha256": "11887b6984ec67abc44d8fd1ea5fc667c046cfc14bc132b9e80a39d1f89efa69"
+    }
+  },
+  "disk_df": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p7  146G  136G  2.8G  99% /",
+  "candidate_processes_after": [],
+  "prod_socket_stat": "/run/user/1000/zenkai-desktop-instance.sock socket inode=438 mtime=2026-12-18 00:32:47.884781923 +0530",
+  "isolated_socket_files_after": [],
+  "prod_matches_prod_before_startup-result-cli.json": true,
+  "prod_matches_prod_after_startup-result-socket.json": true
+}

@@ -1,0 +1,72 @@
+# Agent 7 isolated Electron runtime probe
+timestamp_utc=2026-12-18T06:56:31.617Z
+isolated_tmp=/tmp/hostqa-agent7-electron/run-574lLT
+deep_link_sentinel=<redacted:33 chars>
+node=v24.22.1
+network_policy=no intentional external navigation; untrusted external-open calls redirected to fake PATH shims
+candidate=out/main/index.js + out/preload/index.js + out/renderer/index.html
+runtime_wrapper=strip Playwright --no-sandbox + --ozone-platform=x11 under xvfb-run; WAYLAND_DISPLAY/XDG_SESSION_TYPE unset
+storage_early_redacted={"session":[{"key":"zenkai_shield_exp","len":13,"containsSentinel":false},{"key":"zenkai_shield_token","len":21,"containsSentinel":false},{"key":"zk:trail","len":9,"containsSentinel":false}],"local":[{"key":"zenkai-theme","len":4,"containsSentinel":false},{"key":"zk:act:daily_login:2026-12-18:2026-12-18","len":1,"containsSentinel":false},{"key":"zk:ascension:v2","len":1973,"containsSentinel":false}],"shield":{"tokenPresent":true,"tokenLength":21,"expiryPresent":true,"expiresInDays":3650,"containsSentinel":false}}
+initial_url_scheme=file:
+initial_url_suffix=out/renderer/index.html
+PASS  Electron window loaded local renderer file — out/renderer/index.html
+webPreferences={"windowCount":1,"url":"file:///home/ashutoshsahoo/Downloads/Zenkai%20Desktop/out/renderer/index.html","contextIsolation":true,"sandbox":true,"nodeIntegration":false,"nodeIntegrationInWorker":false,"nodeIntegrationInSubFrames":false,"webSecurity":true,"allowRunningInsecureContent":false,"webviewTag":false,"preloadSuffix":"undefined"}
+PASS  webPreferences contextIsolation=true
+PASS  webPreferences sandbox=true
+PASS  webPreferences nodeIntegration=false
+PASS  webPreferences webSecurity=true + allowRunningInsecureContent=false + webviewTag=false
+sandbox_probe={"noSandboxSwitch":false,"hasInspect":true,"mainPid":1103946,"pid":1104016,"wcType":"window","wcUrlSuffix":"renderer/index.html","metrics":[{"pid":1103946,"type":"Browser"},{"pid":1104006,"type":"GPU"},{"pid":1104010,"type":"Utility"},{"pid":1104016,"type":"Tab"}],"proc":{"readable":true,"seccomp":"2","noNewPrivs":"1","userNsDiffersFromProbe":true,"cmdlineHasNoSandbox":false,"mainCmdlineHasNoSandbox":false,"metricType":"Tab"}}
+PASS  candidate main has no --no-sandbox switch (wrapper stripped Playwright-injected flag) — {"switch":false,"mainCmdlineHasNoSandbox":false}
+PASS  renderer is a distinct Tab process per app.getAppMetrics with no --no-sandbox — {"mainPid":1103946,"rendererPid":1104016,"metricType":"Tab","cmdlineHasNoSandbox":false}
+PASS  renderer process has seccomp filter + namespace isolation — seccomp=2 no_new_privs=1 userns_differs=true
+bridge={"isDesktop":true,"isElectron":true,"typeofRequire":"undefined","typeofProcess":"undefined","typeofModule":"undefined","typeofBuffer":"undefined","zenkaiKeys":["app","downloads","gpu","isDesktop","onAuthCallback","onNotifyClick","onPlaybackPause","platform","rpc","settings"],"appKeys":["checkUpdate","diagnostics","flags","installUpdate","loadWebPortal","onStatus","openFile","startUpdateDownload","version"],"version":"1.3.0","versionErr":null,"typedArraysOk":"function"}
+PASS  preload bridge present and typed
+PASS  renderer has no raw node globals — require=undefined process=undefined module=undefined buffer=undefined
+PASS  trusted local IPC round-trip works (app.version) — 1.3.0
+storage_redacted={"session":[{"key":"zk:notes-shown","len":1,"containsSentinel":false},{"key":"zk:trail","len":9,"containsSentinel":false}],"local":[{"key":"zenkai-theme","len":4,"containsSentinel":false},{"key":"zk:act:daily_login:2026-12-18:2026-12-18","len":1,"containsSentinel":false},{"key":"zk:ascension:v2","len":1973,"containsSentinel":false},{"key":"zk:showcase:v1","len":21447,"containsSentinel":false}]}
+PASS  preload seeds hardcoded placeholder shield token in sessionStorage (SEC-07 runtime-confirmed) — {"earlyTokenKeyLen":21,"earlyShield":{"tokenPresent":true,"tokenLength":21,"expiryPresent":true,"expiresInDays":3650,"containsSentinel":false}}
+PASS  preload seeds long-lived shield expiry in sessionStorage (SEC-07 ~10 years) — early_expiry_len=13 expires_in_days=3650
+PASS  only auth-like storage keys in fresh isolated profile are the two preload-seeded placeholder keys — {"localAuthLike":[],"extraSessionAuthLike":[],"seededKeys":["zenkai_shield_token"]}
+PASS  deep-link sentinel not present in early/late session or local storage
+preload_file_storage_probe={"bridge":true,"sessionKeys":["zenkai_shield_token","zenkai_shield_exp"],"tokenPresent":true}
+PASS  fresh file page with candidate preload also seeds placeholder shield token (SEC-07) — {"bridge":true,"sessionKeys":["zenkai_shield_token","zenkai_shield_exp"],"tokenPresent":true}
+PASS  trusted IPC rejects malformed settings payload — {"rejected":true,"err":"Error invoking remote method 'settings:set': Error: invalid payload for settings:set"}
+PASS  https navigation prevented in-app — still_local=true
+PASS  https navigation routed to external opener shim — xdg-open https://example.com/agent7-nav
+PASS  data: navigation prevented in-app — stayed local
+PASS  plain http navigation prevented and not opened externally (extra scheme check) — still_local=true shim_http=false
+PASS  window.open(https) denied (no new window) — count=1
+PASS  window.open(https) external-open routed to shim — xdg-open https://example.com/agent7-nav
+xdg-open https://example.com/agent7-popup
+PASS  window.open(data:) denied (no new window) — count=1
+PASS  window.open(arbitrary file://) creates second in-app window (SEC-01) — ["run-574lLT/agent7-outside.html","renderer/index.html"]
+PASS  file popup cleanup leaves isolated app window — count=1
+untrusted_ipc_probe={"bridge":true,"versionRejected":false,"version":"1.3.0","versionErr":"","settingsOk":true,"settingsKeys":12,"settingsErr":"","senderUrlScheme":"data:"}
+PASS  untrusted data: frame successfully invokes privileged IPC handlers in built candidate (SEC-02 runtime bypass) — {"versionRejected":false,"settingsOk":true,"senderUrlScheme":"data:"}
+PASS  second-instance deep-link process exited cleanly — {"code":0,"signal":null}
+PASS  second-instance deep-link log does not leak token sentinel — second_log_bytes=1886
+storage_after_deeplink_sentinel_keys=[]
+PASS  deep-link sentinel not persisted into session/local storage by local renderer — []
+arbitrary_file_session_keys=["zk:notes-shown","zenkai_shield_exp","zk:trail","zenkai_shield_token"]
+PASS  arbitrary file:// navigation loads in-app (SEC-01) — url_ends=agent7-outside.html marker=true
+PASS  preload bridge still injected into arbitrary local file page (SEC-01 impact) — {"isDesktop":true,"req":"undefined","proc":"undefined"}
+PASS  deep-link auth token sentinel not leaked to main/stdout/stderr logs — log_bytes=8714 second_log_bytes=1886
+PASS  deep-link auth token sentinel not leaked to renderer console capture — console_entries=8
+PASS  seeded placeholder shield token not echoed in captured logs/console — checked_len=21
+updater_probe={"appIsPackaged":false,"logLines":[],"rendererUpdaterLogMentions":0}
+PASS  deep link processed with redacted log line — [protocol] auth link received (token redacted)
+security_log_summary=["[security] opened external: https://example.com","[security] rejected external scheme: http:","[security] opened external: https://example.com","[security] rejected external scheme: data:"]
+PASS  untrusted external scheme logged rejected (http/data) — [security] rejected external scheme: http: || [security] rejected external scheme: data:
+PASS  IPC wrapper did not reject/log untrusted sender in built candidate (SEC-02 runtime confirmation) — rejection_log_lines=0
+PASS  renderer-updater OTA not wired at runtime (no renderer-updater/manifest logs) — renderer_updater_mentions=0 updater_lines=0
+PASS  candidate runs unpackaged so auto-updater setup is disabled by app.isPackaged guard — {"appIsPackaged":false,"updaterLogLines":[],"sourceGuard":"src/main/updater.ts:452"}
+userdata_probe={"userDataIsIsolatedProfile":true,"otaDirExists":false}
+PASS  no renderer-updates OTA directory created in isolated profile (SEC-06 dormant runtime) — ota_dir_exists=false
+isolated_run_disk_token_scan={"files_scanned":328,"bytes_scanned":10722110,"sentinel_hits":0,"hit_paths":[]}
+PASS  deep-link auth token sentinel not persisted in isolated run files (redacted scan) — files=328 bytes=10722110 hits=0
+open_external_shim_log=["xdg-open https://example.com/agent7-nav","xdg-open https://example.com/agent7-popup"]
+storage_session_keys=["zk:notes-shown","zk:trail"]
+storage_local_keys=["zenkai-theme","zk:act:daily_login:2026-12-18:2026-12-18","zk:ascension:v2","zk:showcase:v1"]
+prefs_summary={"contextIsolation":true,"sandbox":true,"nodeIntegration":false,"webSecurity":true,"webviewTag":false}
+
+SUMMARY total=42 passed=42 failed=0

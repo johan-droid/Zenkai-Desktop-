@@ -4,24 +4,7 @@ import { tmdbDirect, tmdbEpisodesDirect } from './tmdbDirect'
 import { isCompanionActive, companionHas } from '../lib/useCompanion'
 import { resolveAcdnClient, getResolveTrace, type ClientStream } from '../lib/acdnClient'
 import { toast } from '../lib/toast'
-import { isDesktopApp } from '../lib/shield'
-
-/**
- * Contexts that must announce themselves to the API as a Zenkai player. The API refuses direct stream
- * extraction without it (403 "Direct stream extraction is private"). The desktop build loads
- * file:///.../index.html and routes with HashRouter, so pathname alone is not enough — the hash counts too.
- */
-export const isPlayerContext = (
-  loc: { pathname: string; hash: string },
-  inFrame: boolean,
-  desktop: boolean,
-): boolean =>
-  desktop ||
-  inFrame ||
-  loc.pathname.startsWith('/watch') ||
-  loc.pathname.startsWith('/embed') ||
-  loc.hash.startsWith('#/watch') ||
-  loc.hash.startsWith('#/embed')
+import { withProxyCapability } from '../lib/shield'
 
 /** Cloudflare answers 429 (or its own HTML error page) once the free Workers quota is used up. */
 export const failMsg = (res: Response, data: { error?: string } | null) =>
@@ -36,16 +19,7 @@ async function getJson<T>(path: string, timeout = 20000): Promise<T> {
   const ctl = new AbortController()
   const t = window.setTimeout(() => ctl.abort(), timeout)
   try {
-    const isZenkaiPlayer = isPlayerContext(
-      window.location,
-      window.self !== window.top,
-      isDesktopApp(),
-    )
-    const headers: Record<string, string> = {
-      ...(isZenkaiPlayer ? { 'X-Zenkai-Embed': '1' } : {}),
-      'X-Zenkai-Barrier': 'zenkai-barrier-apk-2026-v1',
-    }
-    const res = await fetch(apiUrl(path), { signal: ctl.signal, headers })
+    const res = await fetch(apiUrl(path), { signal: ctl.signal })
     const data = await res.json().catch(() => null)
     if (!res.ok) throw new Error(failMsg(res, data as { error?: string } | null))
     return data as T
@@ -230,7 +204,7 @@ async function resolveInBrowser(p: StreamParams): Promise<StreamResult | null> {
     multiAudio: true,
     streamUrl: c.streamUrl,
     rawStreamUrl: c.streamUrl,
-    fallbackStreamUrl: apiUrl(viaProxy),
+    fallbackStreamUrl: await withProxyCapability(apiUrl(viaProxy)),
     referer: c.referer,
     subtitles: c.subtitles,
     intro: null,
@@ -263,7 +237,7 @@ async function fetchStreamFromApi(p: StreamParams): Promise<StreamResult> {
   if (p.format) q.set('format', p.format)
   const r = await getJson<StreamResult & { success: boolean; rawStreamUrl?: string; referer?: string }>(`/api/stream?${q}`, 40000)
 
-  const proxyUrl = apiUrl(r.streamUrl)
+  const proxyUrl = await withProxyCapability(apiUrl(r.streamUrl))
   const hasCompanion = isCompanionActive()
   let activeUrl = proxyUrl
 
@@ -291,12 +265,14 @@ async function fetchStreamFromApi(p: StreamParams): Promise<StreamResult> {
   return {
     ...r,
     streamUrl: activeUrl,
-    fallbackStreamUrl: (r as any).fallbackStreamUrl ? apiUrl((r as any).fallbackStreamUrl) : proxyUrl,
+    fallbackStreamUrl: (r as any).fallbackStreamUrl
+      ? await withProxyCapability(apiUrl((r as any).fallbackStreamUrl))
+      : proxyUrl,
     rawStreamUrl: r.rawStreamUrl,
-    subtitles: (r.subtitles || []).map((s) => ({
+    subtitles: await Promise.all((r.subtitles || []).map(async (s) => ({
       ...s,
-      file: apiUrl(s.file),
-    })),
+      file: await withProxyCapability(apiUrl(s.file)),
+    }))),
   }
 }
 

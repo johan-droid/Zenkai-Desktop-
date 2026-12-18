@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { API_BASE } from "../../shared/config";
 import { cuesToSrt, parseSubtitles } from "../../shared/subtitles";
-import { fetchViaProxy } from "../api/proxy";
+import { fetchViaProxy, ProxyProtocolDenied } from "../api/proxy";
 import { getMapping, getSubtitles } from "../api/routes";
+import { assertSafeExternalUrl, safeFetch } from "../api/ssrf";
 
 export interface DownloadSubtitlesParams {
   anilistId: number;
@@ -104,11 +105,19 @@ export async function downloadSubtitles(
   let subContent = "";
   try {
     if (subUrl.startsWith("http://") || subUrl.startsWith("https://")) {
+      await assertSafeExternalUrl(subUrl);
       const parsedHost = new URL(subUrl).hostname.toLowerCase();
       const hosts = [...allowedHosts, parsedHost];
-      const res = await fetchViaProxy(subUrl, hosts, referer).catch(() =>
-        fetch(subUrl),
-      );
+      let res: Response;
+      try {
+        res = await fetchViaProxy(subUrl, hosts, referer);
+      } catch (proxyErr) {
+        if (proxyErr instanceof ProxyProtocolDenied) {
+          throw proxyErr;
+        }
+        // Only fall back to direct fetch when URL and every redirect hop pass strict SSRF checks.
+        res = await safeFetch(subUrl, { signal: AbortSignal.timeout(15000) });
+      }
       if (!res.ok) {
         return { saved: false, reason: "download_failed" };
       }
@@ -117,7 +126,7 @@ export async function downloadSubtitles(
       // Relative or internal path resolved against API_BASE
       const base = API_BASE.replace(/\/+$/, "");
       const baseHost = new URL(base).hostname.toLowerCase();
-      const relPath = subUrl.startsWith("/") ? subUrl : `/${subUrl}`;
+      const relPath = `/${subUrl.replace(/^\/+/, "")}`;
       const res = await fetchViaProxy(
         `${base}${relPath}`,
         [...allowedHosts, baseHost],

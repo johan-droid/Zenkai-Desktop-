@@ -17,7 +17,7 @@ use zenkai_media::MediaEngine;
 
 pub(crate) const APP_VERSION: &str = match option_env!("ZENKAI_BUILD_VERSION") {
     Some(v) if !v.is_empty() => v,
-    _ => "1.3.0",
+    _ => env!("CARGO_PKG_VERSION"),
 };
 
 /// Primary update-trust anchor for THIS binary (Phase 8.4 strict policy).
@@ -290,7 +290,27 @@ fn main() -> anyhow::Result<()> {
     init_tracing();
     let rt = tokio::runtime::Runtime::new()?;
 
-    if std::env::args().any(|a| a == "--probe") {
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "zenkai-ui {APP_VERSION}\n\
+             Usage: zenkai-ui [OPTIONS]\n\n\
+             Options:\n\
+               --help, -h                  Print this help message and exit\n\
+               --version                   Print version and exit\n\
+               --probe                     Probe GPU adapters, libmpv, and platform capabilities\n\
+               --self-check [--data-dir D] Verify SQLite storage integrity and exit\n\
+               --playback-smoke <path|url> Decode and verify a non-black video frame via libmpv\n\
+               --apply-update --manifest M --signature S --asset A [--data-dir D]\n\
+               --route <path>              Start GUI on an initial app route\n\
+               --data-dir <dir>            Use an isolated application data directory\n\
+               --gpu-bench | --realtime-bench [secs] | --playback-matrix [secs] | --soak-720p [secs]"
+        );
+        return Ok(());
+    }
+
+    if args.iter().any(|a| a == "--probe") {
         let gpus = rt.block_on(probe_gpu())?;
         for g in &gpus {
             println!(
@@ -309,8 +329,6 @@ fn main() -> anyhow::Result<()> {
         println!("platform={:?}", probe_platform_capabilities());
         return Ok(());
     }
-
-    let args: Vec<String> = std::env::args().collect();
 
     // ---- Update CLI: signed-manifest application flow ----
     // Ceremony and threat model: docs/reports/PHASE_8_3_UPDATER_SECURITY.md
@@ -337,12 +355,25 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if let Some(pos) = args.iter().position(|a| a == "--playback-smoke") {
-        let media_path = args
+        let raw_media_path = args
             .get(pos + 1)
             .ok_or_else(|| anyhow::anyhow!("--playback-smoke requires a media file path"))?;
+        let media_path = if raw_media_path.starts_with("http://")
+            || raw_media_path.starts_with("https://")
+            || raw_media_path.starts_with("file://")
+        {
+            raw_media_path.clone()
+        } else {
+            let p = Path::new(raw_media_path);
+            if p.exists() {
+                std::fs::canonicalize(p)?.to_string_lossy().into_owned()
+            } else {
+                raw_media_path.clone()
+            }
+        };
         let mut mpv = MpvEngine::open(false)?;
         mpv.set_prop("ao", "null")?;
-        mpv.load(media_path)?;
+        mpv.load(&media_path)?;
         let load_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !mpv.is_file_loaded() && std::time::Instant::now() < load_deadline {
             mpv.poll_events(0.05);
@@ -518,17 +549,27 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    if std::env::var("ZENKAI_SCREENSHOT_PATH").is_err() && try_forward_to_running_instance(&args) {
+    let data_dir_override = cli_flag_value(&args, "--data-dir").map(PathBuf::from);
+    if std::env::var("ZENKAI_SCREENSHOT_PATH").is_err()
+        && data_dir_override.is_none()
+        && try_forward_to_running_instance(&args)
+    {
         return Ok(());
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = register_linux_protocol_handler(&exe.to_string_lossy());
+    if std::env::var("ZENKAI_SCREENSHOT_PATH").is_err() && data_dir_override.is_none() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = register_linux_protocol_handler(&exe.to_string_lossy());
+        }
     }
 
     let initial_route = cli_flag_value(&args, "--route");
     let disable_startup_update_check =
         std::env::var("ZENKAI_DISABLE_STARTUP_UPDATE_CHECK").as_deref() == Ok("1");
-    webview::run_webview_app(initial_route, disable_startup_update_check)?;
+    webview::run_webview_app(
+        initial_route,
+        disable_startup_update_check,
+        data_dir_override,
+    )?;
     Ok(())
 }
 
@@ -661,6 +702,13 @@ fn bench_realtime_clip_cfg(
     let t_start = std::time::Instant::now();
     let mut next_ckpt_s = 60u64;
     let target = std::time::Duration::from_secs(duration_secs);
+    let upscale_kind = if preset.to_ascii_lowercase().contains("cnn") {
+        UpscaleKind::Anime4kCnnX2m
+    } else if let Some(p) = Anime4kPreset::from_mode_str(preset) {
+        UpscaleKind::Anime4k(p)
+    } else {
+        UpscaleKind::Anime4k(Anime4kPreset::Fast)
+    };
     while t_start.elapsed() < target {
         let tf = std::time::Instant::now();
         mpv.poll_events(0.0);
@@ -672,22 +720,12 @@ fn bench_realtime_clip_cfg(
             // exclude every measurement from the reported statistics.
             warmup_seen += 1;
             if do_upscale {
-                let _ = upscaler.process_rgba(
-                    UpscaleKind::Anime4k(Anime4kPreset::Fast),
-                    &rgba,
-                    src_w,
-                    src_h,
-                )?;
+                let _ = upscaler.process_rgba(upscale_kind, &rgba, src_w, src_h)?;
             }
             continue;
         }
         if do_upscale {
-            let (_out, _dw, _dh, tm) = upscaler.process_rgba(
-                UpscaleKind::Anime4k(Anime4kPreset::Fast),
-                &rgba,
-                src_w,
-                src_h,
-            )?;
+            let (_out, _dw, _dh, tm) = upscaler.process_rgba(upscale_kind, &rgba, src_w, src_h)?;
             upload_times.push(tm.upload_ms);
             shader_times.push(tm.shader_ms);
             gpu_times.push(tm.upload_and_shader_ms);

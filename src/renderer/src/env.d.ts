@@ -36,27 +36,6 @@ declare global {
         onStatus: (cb: (p: IpcEvents["updater:status"]) => void) => () => void;
         flags: { disableStartupUpdateCheck: boolean };
       };
-      vision: {
-        getHardwareProfile: IpcContract["vision:getHardwareProfile"];
-        runDiagnostics: IpcContract["vision:runDiagnostics"];
-        getWorkerStatus: IpcContract["vision:getWorkerStatus"];
-        startWorker: IpcContract["vision:startWorker"];
-        stopWorker: IpcContract["vision:stopWorker"];
-        getModels: IpcContract["vision:getModels"];
-        verifyModel: IpcContract["vision:verifyModel"];
-        runBenchmark: IpcContract["vision:runBenchmark"];
-        probeVideo: IpcContract["vision:probeVideo"];
-        getJobs: IpcContract["vision:getJobs"];
-        createJob: IpcContract["vision:createJob"];
-        pauseJob: IpcContract["vision:pauseJob"];
-        resumeJob: IpcContract["vision:resumeJob"];
-        cancelJob: IpcContract["vision:cancelJob"];
-        deleteJob: IpcContract["vision:deleteJob"];
-        clearCompletedJobs: IpcContract["vision:clearCompletedJobs"];
-        onWorkerStatusChanged: (cb: (p: IpcEvents["vision:workerStatusChanged"]) => void) => () => void;
-        onJobProgress: (cb: (p: IpcEvents["vision:jobProgress"]) => void) => () => void;
-        onJobListChanged: (cb: (p: IpcEvents["vision:jobListChanged"]) => void) => () => void;
-      };
       gpu: {
         getDiagnostics: IpcContract["gpu:getDiagnostics"];
       };
@@ -72,6 +51,8 @@ declare global {
         close: () => Promise<void>;
         seek: (position: number) => Promise<void>;
         setMuted: (muted: boolean) => Promise<void>;
+        setVolume?: (volume: number) => Promise<{ volume: number }>;
+        setFullscreen?: (fullscreen: boolean) => Promise<{ fullscreen: boolean }>;
         setSpeed: (speed: number) => Promise<void>;
         setUpscale: (enabled: boolean) => Promise<{ aiUpscale: boolean; gpuInitialized: boolean }>;
         renderFrame: (width: number, height: number) => Promise<{

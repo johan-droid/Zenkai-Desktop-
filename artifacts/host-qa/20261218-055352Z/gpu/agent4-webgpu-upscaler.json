@@ -1,0 +1,60 @@
+{
+  "utc": "2026-12-18T06:50:17.457Z",
+  "result": {
+    "adapter": {
+      "vendor": "google",
+      "architecture": "swiftshader",
+      "description": "SwiftShader Device (Subzero)",
+      "isFallback": true
+    },
+    "stage": "done",
+    "frames": 5,
+    "slows": [],
+    "warns": [],
+    "errors": [],
+    "video": {
+      "w": 1280,
+      "h": 720,
+      "dur": 3
+    },
+    "canvas": {
+      "w": 1920,
+      "h": 1080
+    },
+    "metrics": [
+      {
+        "t": 1515,
+        "fps": 0.7,
+        "renderTimeMs": 1471.4,
+        "dropped": 0
+      },
+      {
+        "t": 2480,
+        "fps": 1,
+        "renderTimeMs": 957.4,
+        "dropped": 0
+      },
+      {
+        "t": 3364,
+        "fps": 1.1,
+        "renderTimeMs": 1828,
+        "dropped": 0
+      },
+      {
+        "t": 4309,
+        "fps": 1.1,
+        "renderTimeMs": 1823.2,
+        "dropped": 0
+      },
+      {
+        "t": 5189,
+        "fps": 1.1,
+        "renderTimeMs": 1818.9,
+        "dropped": 0
+      }
+    ],
+    "videoTime": 3,
+    "videoPaused": true
+  },
+  "ended_utc": "2026-12-18T06:50:28.877Z"
+}

@@ -1,0 +1,11 @@
+{
+  "canPlayH264": "probably",
+  "canPlayMp4": "maybe",
+  "file": {
+    "ok": true,
+    "w": 1280,
+    "h": 720,
+    "dur": 3,
+    "ready": 4
+  }
+}

@@ -1,40 +1,57 @@
-import { ipcMain, type IpcMainInvokeEvent } from "electron";
+import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { log } from "../logger";
+import { isAllowedOrigin } from "../security";
 
-// Intercept ipcMain.handle to log all incoming IPC messages in the terminal
-const originalHandle = ipcMain.handle.bind(ipcMain);
-(ipcMain as unknown as { handle: typeof originalHandle }).handle = (
-  channel: string,
-  listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
-) => {
-  return originalHandle(channel, async (event, ...args) => {
+export function assertTrustedSender(event: IpcMainInvokeEvent | IpcMainEvent, channel: string): void {
+  const senderUrl = event?.senderFrame?.url;
+  if (!senderUrl || !isAllowedOrigin(senderUrl)) {
+    log.security.warn(
+      `Rejected IPC [${channel}] from untrusted sender frame: ${senderUrl ?? "<missing>"}`,
+    );
+    throw new Error(`Unauthorized IPC sender for ${channel}`);
+  }
+}
+
+/** Install guards before loading modules that register IPC handlers. */
+export async function registerIpc(): Promise<void> {
+  const originalHandle = ipcMain.handle.bind(ipcMain);
+  (ipcMain as unknown as { handle: typeof originalHandle }).handle = (
+    channel: string,
+    listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+  ) => originalHandle(channel, async (event, ...args) => {
+    assertTrustedSender(event, channel);
     const start = Date.now();
     log.ipc.debug(`-> [${channel}]`, args.length > 0 ? args[0] : "");
     try {
       const result = await listener(event, ...args);
-      const elapsed = Date.now() - start;
-      log.ipc.debug(`<- [${channel}] OK (${elapsed}ms)`);
+      log.ipc.debug(`<- [${channel}] OK (${Date.now() - start}ms)`);
       return result;
     } catch (err) {
-      const elapsed = Date.now() - start;
       log.ipc.error(
-        `<- [${channel}] FAILED (${elapsed}ms):`,
+        `<- [${channel}] FAILED (${Date.now() - start}ms):`,
         (err as Error)?.message || err,
       );
       throw err;
     }
   });
-};
 
-// Side-effect registration of all IPC handlers. Add one import per *.ipc.ts file.
-import "./app.ipc";
-import "./downloads.ipc";
-import "./rpc.ipc";
-import "./settings.ipc";
-import "./updater.ipc";
-import "./playback.ipc";
-import "./open-file.ipc";
-import "./gpu.ipc";
-import { registerWindowIpc } from "./window.ipc";
+  const originalOn = ipcMain.on.bind(ipcMain);
+  (ipcMain as unknown as { on: typeof originalOn }).on = (channel, listener) =>
+    originalOn(channel, (event, ...args) => {
+      assertTrustedSender(event, channel);
+      listener(event, ...args);
+    });
 
-registerWindowIpc();
+  // Dynamic imports ensure the wrappers above are installed before side-effect
+  // registration in any handler module. Keep registration order stable.
+  await import("./app.ipc");
+  await import("./downloads.ipc");
+  await import("./rpc.ipc");
+  await import("./settings.ipc");
+  await import("./updater.ipc");
+  await import("./playback.ipc");
+  await import("./open-file.ipc");
+  await import("./gpu.ipc");
+  const { registerWindowIpc } = await import("./window.ipc");
+  registerWindowIpc();
+}

@@ -6,6 +6,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { resolveStream } from "../api/stream";
+import { safeFetch } from "../api/ssrf";
 import { log } from "../logger";
 import { showNotification } from "../notify";
 import { getSettings } from "../settings";
@@ -405,12 +406,18 @@ async function downloadDirect(
     offset = 0;
   }
 
+  const allowLoopbackFixture =
+    process.env.VITEST === "true" &&
+    process.env.NODE_ENV === "test" &&
+    process.env.ZENKAI_ENFORCE_STRICT_SSRF !== "1";
+
   let append = false;
   let res: Response;
   if (offset > 0) {
-    res = await fetch(e.url!, {
+    res = await safeFetch(e.url!, {
       headers: { Range: `bytes=${offset}-` },
       signal,
+      allowLoopback: allowLoopbackFixture,
     });
     if (res.status === 206) {
       append = true;
@@ -418,12 +425,18 @@ async function downloadDirect(
       void res.body?.cancel().catch(() => {});
       fs.rmSync(part, { force: true });
       offset = 0;
-      res = await fetch(e.url!, { signal });
+      res = await safeFetch(e.url!, {
+        signal,
+        allowLoopback: allowLoopbackFixture,
+      });
     } else {
       offset = 0;
     }
   } else {
-    res = await fetch(e.url!, { signal });
+    res = await safeFetch(e.url!, {
+      signal,
+      allowLoopback: allowLoopbackFixture,
+    });
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 

@@ -30,6 +30,7 @@ try {
 
 let off = false
 let pending: Promise<string | null> | null = null
+const proxyCapabilities = new Map<string, { token: string; exp: number }>()
 
 export const isDesktopApp = (): boolean =>
   typeof window !== 'undefined' &&
@@ -160,9 +161,45 @@ async function fetchToken(): Promise<string | null> {
 }
 
 export function getToken(): Promise<string | null> {
-  if (off || import.meta.env.DEV || isDesktopApp()) return Promise.resolve(null)
+  // Desktop UI may skip the browser shield overlay, but the backend still
+  // requires its IP-bound proof token for protected API routes.
+  if (off || (import.meta.env.DEV && !isDesktopApp())) return Promise.resolve(null)
   if (token && Date.now() < exp - 30_000) return Promise.resolve(token)
   return (pending ??= fetchToken().finally(() => (pending = null)))
+}
+
+/**
+ * Add a short-lived host/IP-bound capability to a proxy URL used by browser
+ * media elements, which cannot attach X-Zenkai-Shield request headers.
+ */
+export async function withProxyCapability(input: string, ttlSeconds = 4 * 60 * 60): Promise<string> {
+  try {
+    const base = typeof location !== 'undefined' ? location.href : API
+    const proxyUrl = new URL(input, base)
+    if (!['/proxy', '/api/proxy'].includes(proxyUrl.pathname)) return input
+    const targetUrl = proxyUrl.searchParams.get('url')
+    if (!targetUrl) return input
+    const target = new URL(targetUrl)
+    const cacheKey = `${target.hostname.toLowerCase()}:${ttlSeconds}`
+    let capability = proxyCapabilities.get(cacheKey)
+    if (!capability || Date.now() >= capability.exp - 15_000) {
+      const shieldToken = await getToken()
+      if (!shieldToken) return input
+      const response = await nativeFetch(`${API}/api/shield/proxy-capability`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Zenkai-Shield': shieldToken },
+        body: JSON.stringify({ targetUrl, ttlSeconds }),
+      })
+      const payload = await response.json().catch(() => null)
+      if (!response.ok || typeof payload?.token !== 'string') return input
+      capability = { token: payload.token, exp: Date.now() + Number(payload.expiresIn) * 1000 }
+      proxyCapabilities.set(cacheKey, capability)
+    }
+    proxyUrl.searchParams.set('cap', capability.token)
+    return proxyUrl.href
+  } catch {
+    return input
+  }
 }
 
 const forget = () => {
@@ -230,8 +267,7 @@ function install() {
     const send = (tok: string | null) => {
       const h = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
       if (tok && !h.has('X-Zenkai-Shield')) h.set('X-Zenkai-Shield', tok)
-      if (isDesktopApp() && !h.has('X-Zenkai-Barrier')) h.set('X-Zenkai-Barrier', 'zenkai-barrier-apk-2026-v1')
-      return nativeFetch(input, { ...init, headers: h })
+      return nativeFetch(input, { ...init, headers: h, redirect: 'error' })
     }
     let res = await send(await getToken())
     if (res.status === 401 || res.status === 403) {

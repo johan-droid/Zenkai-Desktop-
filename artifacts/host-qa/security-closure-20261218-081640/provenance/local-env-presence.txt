@@ -1,0 +1,4 @@
+SHIELD_SECRET: absent
+ZENKAI_BARRIER: absent
+ZENKAI_API_BASE: absent
+VITE_API_BASE: absent

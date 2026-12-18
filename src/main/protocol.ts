@@ -18,12 +18,43 @@ export function findDeepLink(argv: readonly string[]): string | undefined {
   return argv.find((a) => a.startsWith(`${PROTOCOL}://`));
 }
 
+function extractAuthParam(u: URL, key: string): string | null {
+  const fromQuery = u.searchParams.get(key);
+  if (fromQuery && fromQuery.length > 0) return fromQuery;
+  if (u.hash && u.hash.length > 1) {
+    const cleanHash = u.hash.replace(/^#/, "").replace(/^\?/, "");
+    const hashParams = new URLSearchParams(cleanHash);
+    const fromHash = hashParams.get(key);
+    if (fromHash && fromHash.length > 0) return fromHash;
+  }
+  return null;
+}
+
 export function handleDeepLink(raw: string): void {
   let token: string | null = null;
   try {
     const u = new URL(raw);
     if (u.protocol !== `${PROTOCOL}:`) return;
-    token = u.searchParams.get("token");
+    if (u.hostname === "auth") {
+      const direct = extractAuthParam(u, "token");
+      if (direct && direct.length <= 8192) {
+        token = direct;
+      } else {
+        const access = extractAuthParam(u, "access_token");
+        if (access && access.length <= 4096) {
+          const refresh = extractAuthParam(u, "refresh_token");
+          if (refresh && refresh.length <= 4096) {
+            const payload = new URLSearchParams({
+              access_token: access,
+              refresh_token: refresh,
+            }).toString();
+            if (payload.length <= 8192) token = payload;
+          } else {
+            token = access;
+          }
+        }
+      }
+    }
   } catch {
     // never log the raw URL or the error message — both can carry the token
     console.log("[protocol] malformed deep link ignored");

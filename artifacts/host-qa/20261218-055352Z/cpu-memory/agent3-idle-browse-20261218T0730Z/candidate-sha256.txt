@@ -1,0 +1,1 @@
+721a18e40498a3bd57e80ebd00ccd39036c39d5c5e0a8d22c03b65b748e86534  rust/target/debug/zenkai-ui

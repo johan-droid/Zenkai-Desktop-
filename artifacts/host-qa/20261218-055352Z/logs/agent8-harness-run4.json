@@ -1,0 +1,87 @@
+{
+  "startedAt": "2026-12-18T06:35:11.093Z",
+  "checks": {
+    "landingTheme": {
+      "landingToggleVisible": true,
+      "before": {
+        "cls": "dark",
+        "label": "Switch to light theme"
+      },
+      "afterClick": {
+        "cls": "light",
+        "label": "Switch to dark theme",
+        "ls": "light"
+      },
+      "afterSecond": {
+        "cls": "dark",
+        "label": "Switch to light theme"
+      }
+    },
+    "settingsTheme": {
+      "prefTabVisible": true,
+      "themeRow": {
+        "count": 2,
+        "items": [
+          {
+            "t": "Dark",
+            "pressed": "true"
+          },
+          {
+            "t": "Light",
+            "pressed": "false"
+          }
+        ]
+      },
+      "initial": {
+        "cls": "dark",
+        "ls": "dark",
+        "pressed": [
+          "Dark=true",
+          "Light=false"
+        ],
+        "toast": false
+      },
+      "afterLight": {
+        "cls": "light",
+        "ls": "light",
+        "pressed": [
+          "Dark=false",
+          "Light=true"
+        ],
+        "toast": true
+      },
+      "afterDark": {
+        "cls": "dark",
+        "ls": "dark",
+        "pressed": [
+          "Dark=true",
+          "Light=false"
+        ],
+        "toast": true
+      }
+    },
+    "searchEnterNav": {
+      "before": "#/home",
+      "after": "#/anime/171630",
+      "title": "THE ONE PIECE — Zenkai",
+      "dialogOpen": false
+    },
+    "genreSearch": {
+      "genreBtnVisible": true,
+      "dialog": "Action Attack on Titan TV · 2013 · Action, Drama 8.5 Demon Slayer: Kimetsu no Yaiba TV · 2019 · Action, Adventure 8.2 JUJUTSU KAISEN TV · 2020 · Action, Drama 8.4 My Hero Academia ",
+      "closed": true
+    },
+    "notFoundCta": {
+      "ctaText": "",
+      "ctaVisible": true,
+      "hashAfterCta": "#/nope-nope"
+    }
+  },
+  "shots": [
+    {
+      "file": "agent8-14-landing-light-theme.png",
+      "bytes": 617519
+    }
+  ],
+  "finishedAt": "2026-12-18T06:35:50.686Z"
+}

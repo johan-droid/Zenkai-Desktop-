@@ -1,6 +1,6 @@
 import { app, BrowserWindow, globalShortcut, session } from "electron";
-import { log } from "./logger";
-import "./ipc";
+import { log, redactUrl } from "./logger";
+import { registerIpc } from "./ipc";
 import { buildMenu } from "./menu";
 import { registerPlayback } from "./playback";
 import { registerPower } from "./power";
@@ -25,6 +25,7 @@ log.main.info("========================================================");
 // Hardware acceleration and WebGPU enablement driven by platform and user settings
 const initialSettings = getSettings();
 configureGpuSwitches(initialSettings);
+const ipcReady = registerIpc();
 
 // T11: must run before app ready (single-instance lock + protocol registration).
 registerProtocol();
@@ -36,7 +37,8 @@ function setupWindow(): BrowserWindow {
   return win;
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await ipcReady;
   log.main.info("Electron app ready event fired — initializing services");
   registerSecurity();
   setupWindow();
@@ -47,7 +49,7 @@ app.whenReady().then(() => {
   // first instance launched directly with a zenkai:// link
   const initial = findDeepLink(process.argv);
   if (initial) {
-    log.main.info("Launched with deep link argument:", initial);
+    log.main.info("Launched with deep link argument:", redactUrl(initial));
     handleDeepLink(initial);
   }
 

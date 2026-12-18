@@ -1,0 +1,84 @@
+2026-12-18T07:29:33Z
+1143788 zenkai-ui        600 49020       0
+MemAvailable:    6436476 kB
+SwapFree:       10708072 kB
+edge:         +47.0°C  
+PPT:          21.00 W  
+Tctl:         +50.6°C  
+2026-12-18T07:29:38Z
+1143788 zenkai-ui       15.6 176124      5
+MemAvailable:    6155576 kB
+SwapFree:       10709080 kB
+edge:         +55.0°C  
+PPT:          36.00 W  
+Tctl:         +59.4°C  
+2026-12-18T07:29:44Z
+1143788 zenkai-ui       10.4 176196     10
+MemAvailable:    6361800 kB
+SwapFree:       10697816 kB
+edge:         +53.0°C  
+PPT:          16.00 W  
+Tctl:         +65.0°C  
+2026-12-18T07:29:49Z
+1143788 zenkai-ui        7.0 176220     15
+MemAvailable:    6363044 kB
+SwapFree:       10697828 kB
+edge:         +52.0°C  
+PPT:          10.00 W  
+Tctl:         +61.5°C  
+2026-12-18T07:29:54Z
+1143788 zenkai-ui        5.3 176224     20
+MemAvailable:    6371432 kB
+SwapFree:       10697836 kB
+edge:         +52.0°C  
+PPT:           6.00 W  
+Tctl:         +58.8°C  
+2026-12-18T07:29:59Z
+1143788 zenkai-ui        4.2 176232     25
+MemAvailable:    6366352 kB
+SwapFree:       10703820 kB
+edge:         +50.0°C  
+PPT:          11.00 W  
+Tctl:         +56.9°C  
+2026-12-18T07:30:04Z
+1143788 zenkai-ui        3.6 176232     31
+MemAvailable:    6359152 kB
+SwapFree:       10703832 kB
+edge:         +51.0°C  
+PPT:          23.00 W  
+Tctl:         +55.8°C  
+2026-12-18T07:30:09Z
+1143788 zenkai-ui        3.1 176236     36
+MemAvailable:    6351504 kB
+SwapFree:       10706808 kB
+edge:         +51.0°C  
+PPT:          20.00 W  
+Tctl:         +55.5°C  
+2026-12-18T07:30:15Z
+1143788 zenkai-ui        2.7 176240     41
+MemAvailable:    6335892 kB
+SwapFree:       10709232 kB
+edge:         +51.0°C  
+PPT:          10.00 W  
+Tctl:         +55.2°C  
+2026-12-18T07:30:20Z
+1143788 zenkai-ui        2.4 176196     46
+MemAvailable:    6323620 kB
+SwapFree:       10709332 kB
+edge:         +50.0°C  
+PPT:           7.00 W  
+Tctl:         +55.6°C  
+2026-12-18T07:30:25Z
+1143788 zenkai-ui        2.2 176196     51
+MemAvailable:    6323428 kB
+SwapFree:       10709336 kB
+edge:         +52.0°C  
+PPT:           7.00 W  
+Tctl:         +54.8°C  
+2026-12-18T07:30:30Z
+1143788 zenkai-ui        2.0 176200     56
+MemAvailable:    6322812 kB
+SwapFree:       10709560 kB
+edge:         +50.0°C  
+PPT:          16.00 W  
+Tctl:         +54.2°C  

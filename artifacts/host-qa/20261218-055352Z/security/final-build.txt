@@ -1,0 +1,166 @@
+$ electron-vite build
+vite v8.3.8 building ssr environment for production...
+transforming...
+✓ 40 modules transformed.
+rendering chunks...
+out/main/chunks/gpu.ipc-C-g3MLB9.js            0.35 kB
+out/main/chunks/playback.ipc-C6ahde-D.js       0.50 kB
+out/main/chunks/window.ipc-ClfK1yZ1.js         0.62 kB
+out/main/chunks/app.ipc-Q-6IDVZV.js            0.99 kB
+out/main/chunks/rolldown-runtime-CmQyd0Gu.js   1.10 kB
+out/main/chunks/updater.ipc-CBYa9jBL.js        2.50 kB
+out/main/chunks/rpc.ipc-0-JYWj5Y.js            2.86 kB
+out/main/chunks/settings.ipc-BnNW8aKs.js       3.24 kB
+out/main/chunks/settings-Dg0of5Yu.js           3.34 kB
+out/main/chunks/open-file.ipc-BCRw51Dg.js      4.05 kB
+out/main/chunks/logger-CWy_iM9k.js             5.74 kB
+out/main/chunks/downloads.ipc-Z1ipnrq_.js     60.62 kB
+out/main/index.js                             78.67 kB
+
+✓ built in 73ms
+vite v8.3.8 building ssr environment for production...
+transforming...
+✓ 2 modules transformed.
+rendering chunks...
+out/preload/index.js  2.80 kB
+
+✓ built in 10ms
+vite v8.3.8 building client environment for production...
+transforming...
+✓ 2806 modules transformed.
+rendering chunks...
+out/renderer/index.html                                   5.25 kB
+out/renderer/assets/Tour-C9bAL92j.css                     2.83 kB
+out/renderer/assets/embedGuard-CRKBKF_7.css              44.74 kB
+out/renderer/assets/index-DBwN3O-w.css                  307.73 kB
+out/renderer/assets/NotFoundPage-C2jT31wr.js              0.37 kB
+out/renderer/assets/chevron-down-DL1F47Ha.js              0.58 kB
+out/renderer/assets/apiBase-B0vgO_P8.js                   0.58 kB
+out/renderer/assets/plus-DrLIdbl8.js                      0.59 kB
+out/renderer/assets/clock-DuA_vOmB.js                     0.62 kB
+out/renderer/assets/arrow-left-DLSPFSz1.js                0.62 kB
+out/renderer/assets/Reveal-DZmkppkA.js                    0.63 kB
+out/renderer/assets/arrow-up-right-DM1qvaDW.js            0.63 kB
+out/renderer/assets/rotate-ccw-DqfaJy6X.js                0.66 kB
+out/renderer/assets/lock-CoYfoW3E.js                      0.67 kB
+out/renderer/assets/user-round-BETst65w.js                0.67 kB
+out/renderer/assets/smartphone-DcL9OdgH.js                0.68 kB
+out/renderer/assets/pause-BBAvI8MC.js                     0.69 kB
+out/renderer/assets/copy-CFQrKIoX.js                      0.70 kB
+out/renderer/assets/lock-open-Bxb4nbjq.js                 0.71 kB
+out/renderer/assets/shield-B1JIw8O0.js                    0.71 kB
+out/renderer/assets/pencil-B4KdmTAT.js                    0.72 kB
+out/renderer/assets/send-Jxdmc8IQ.js                      0.73 kB
+out/renderer/assets/folder-open-DE2RUwrK.js               0.74 kB
+out/renderer/assets/bookmark-check-DY1QpsFy.js            0.75 kB
+out/renderer/assets/arrow-up-down-C2K2dd01.js             0.76 kB
+out/renderer/assets/useTmdb-PatrmScY.js                   0.77 kB
+out/renderer/assets/calendar-C2T1WwaH.js                  0.77 kB
+out/renderer/assets/monitor-C6MrTNQl.js                   0.79 kB
+out/renderer/assets/circle-question-mark-B5ax0GsK.js      0.81 kB
+out/renderer/assets/list-C1EJBK7t.js                      0.82 kB
+out/renderer/assets/user-x-Cq31y64I.js                    0.84 kB
+out/renderer/assets/trash-iQTzvHcL.js                     0.86 kB
+out/renderer/assets/shuffle-CejImRLH.js                   0.90 kB
+out/renderer/assets/eye-off-KqKsyOZc.js                   0.92 kB
+out/renderer/assets/layout-grid-DUJhxmNk.js               0.93 kB
+out/renderer/assets/toast-heZNjl0J.js                     0.93 kB
+out/renderer/assets/StarBorder-C3YzPaOD.js                0.97 kB
+out/renderer/assets/BlurText-DtBjlyW6.js                  1.03 kB
+out/renderer/assets/palette-DWGW6OI2.js                   1.08 kB
+out/renderer/assets/RankingPage-BRWziyeJ.js               1.11 kB
+out/renderer/assets/useAsync-BrQg0aJL.js                  1.13 kB
+out/renderer/assets/Img-CP342343.js                       1.29 kB
+out/renderer/assets/AniListCallbackPage-DL_UF13l.js       1.30 kB
+out/renderer/assets/Magnet-BcAwC-WQ.js                    1.31 kB
+out/renderer/assets/useFlag-DXKPWwIy.js                   1.34 kB
+out/renderer/assets/crown-Itqm6Gu2.js                     1.35 kB
+out/renderer/assets/rolldown-runtime-SbdDWaPq.js          1.43 kB
+out/renderer/assets/jsx-runtime-Br5k7N3E.js               1.44 kB
+out/renderer/assets/minimize-CeV9wbwU.js                  1.51 kB
+out/renderer/assets/Marquee-NkjXkcJX.js                   1.52 kB
+out/renderer/assets/picture-in-picture-2-CY4_zEtt.js      1.53 kB
+out/renderer/assets/SpotlightCard-uLWWJs7g.js             1.58 kB
+out/renderer/assets/LoadingGrid-B42G7d7e.js               1.61 kB
+out/renderer/assets/cpu-C6DyL2FI.js                       1.94 kB
+out/renderer/assets/utils-DNheJSrs.js                     1.96 kB
+out/renderer/assets/BookGrid-D-z1jSMm.js                  2.02 kB
+out/renderer/assets/movieCards-BNZYzA4Q.js                2.07 kB
+out/renderer/assets/nameStyles-DEozUas0.js                2.20 kB
+out/renderer/assets/movieFilters-4yg_FWRC.js              2.22 kB
+out/renderer/assets/reading-Yb9OpEXd.js                   2.63 kB
+out/renderer/assets/TrailerModal-ryng0hmW.js              2.92 kB
+out/renderer/assets/Tabs-CoV8JvpT.js                      3.12 kB
+out/renderer/assets/BookRow-CY-OxQsx.js                   3.15 kB
+out/renderer/assets/useCompanion-BYrS4pbY.js              3.18 kB
+out/renderer/assets/BustedPage-0uJmHnpa.js                3.20 kB
+out/renderer/assets/ListPage-Dhg6XE5A.js                  3.25 kB
+out/renderer/assets/share-CD_5TfVb.js                     3.26 kB
+out/renderer/assets/chapter-cache-CH-jXK0S.js             3.72 kB
+out/renderer/assets/servers-Bm07IT5n.js                   4.83 kB
+out/renderer/assets/progress-BfuLCwGs.js                  4.95 kB
+out/renderer/assets/novel--IWtRelJ.js                     5.14 kB
+out/renderer/assets/BookCard-B7QFMMNk.js                  5.42 kB
+out/renderer/assets/Leaderboard-W2u2l_86.js               5.91 kB
+out/renderer/assets/ContinueRow-iaS-FSgc.js               5.94 kB
+out/renderer/assets/CustomSelect-C1uDpx06.js              6.68 kB
+out/renderer/assets/DiscoverHero-Bgwh63pI.js              7.32 kB
+out/renderer/assets/NovelHomePage--Yvd_ifM.js             7.36 kB
+out/renderer/assets/Tour-DAK2lULB.js                      7.49 kB
+out/renderer/assets/AnimeCard-fhHHWpBj.js                 9.00 kB
+out/renderer/assets/ExtensionGuidePage-Bpj6ys8N.js        9.14 kB
+out/renderer/assets/shareCard-9TUXsERf.js                 9.15 kB
+out/renderer/assets/MangaHomePage-BxtAI_M1.js             9.28 kB
+out/renderer/assets/StreamProblem-DETjAFCT.js             9.57 kB
+out/renderer/assets/shield-B7WYvR3p.js                    9.63 kB
+out/renderer/assets/createLucideIcon-BsqtEzFd.js         10.08 kB
+out/renderer/assets/EmbedPage-DEWXu1P9.js                11.10 kB
+out/renderer/assets/CatalogPage-BzQh3MmE.js              11.15 kB
+out/renderer/assets/SchedulePage-Du91V2OD.js             11.49 kB
+out/renderer/assets/MangaBrowsePage-DyzQSzq8.js          11.54 kB
+out/renderer/assets/FindPage-5fGTSLRo.js                 11.90 kB
+out/renderer/assets/MoviesBrowsePage-CO34ZQCJ.js         12.17 kB
+out/renderer/assets/AuthCallbackPage-C78fickJ.js         12.85 kB
+out/renderer/assets/MoviesHomePage-BAWMCYgk.js           13.87 kB
+out/renderer/assets/banners-CZq_nkmK.js                  13.93 kB
+out/renderer/assets/WatchlistPanel-BwI6tgtl.js           13.93 kB
+out/renderer/assets/manga-BQUdQZCq.js                    14.13 kB
+out/renderer/assets/react-D_cYyMSg.js                    16.52 kB
+out/renderer/assets/EpisodeList-tiiyhI-D.js              16.59 kB
+out/renderer/assets/MovieDetailsPage-CPu9Tf7V.js         17.52 kB
+out/renderer/assets/NovelDetailsPage-2S0DqFtd.js         17.98 kB
+out/renderer/assets/MangaDetailsPage-B_DHwOHq.js         18.14 kB
+out/renderer/assets/PhoneMockup-CTiZQdUj.js              18.30 kB
+out/renderer/assets/WatchPartyPage-Dj_ONMRn.js           18.31 kB
+out/renderer/assets/sync-CeBarNYZ.js                     18.59 kB
+out/renderer/assets/ExtensionPage-BcjdECx9.js            19.04 kB
+out/renderer/assets/CallPage-CQpyFli3.js                 21.37 kB
+out/renderer/assets/PublicProfilePage-MT-sdQ4P.js        21.83 kB
+out/renderer/assets/DownloadsPage-CvQxGg5g.js            22.70 kB
+out/renderer/assets/LandingPage-InYafLtS.js              26.16 kB
+out/renderer/assets/NativePlayerView-D48xZIxc.js         28.07 kB
+out/renderer/assets/NovelReaderPage-DBgbeGbz.js          29.49 kB
+out/renderer/assets/DocsPage-BhOUxvhC.js                 33.36 kB
+out/renderer/assets/MessagesPage-DrdH6mRl.js             38.00 kB
+out/renderer/assets/constants-DYcKIBfW.js                45.07 kB
+out/renderer/assets/AppPage-BwUw2ltj.js                  48.10 kB
+out/renderer/assets/MangaReaderPage-QZ_Bo45e.js          50.50 kB
+out/renderer/assets/ascensionStore-yDA2Pdqj.js           52.23 kB
+out/renderer/assets/DetailsPage-Cyuibvp-.js              55.55 kB
+out/renderer/assets/SupportPage-Cr1UJNci.js              55.95 kB
+out/renderer/assets/AscensionPage-D6759xFT.js            58.63 kB
+out/renderer/assets/MovieWatchPage-Dgx6RiSn.js           59.53 kB
+out/renderer/assets/webrtcWatchTogether-BjFSjm5D.js      63.37 kB
+out/renderer/assets/avatars-tx7xFNYw.js                  66.50 kB
+out/renderer/assets/HomePage-EGLytgk3.js                 66.77 kB
+out/renderer/assets/chunk-6KYCQHYJ-Cce-Ni6X.js           84.41 kB
+out/renderer/assets/CommunityPage-D-i6cMfN.js           100.64 kB
+out/renderer/assets/WatchPage-4IOS66Xe.js               132.24 kB
+out/renderer/assets/ProfilePage-Cl0Ebw3U.js             225.74 kB
+out/renderer/assets/proxy-C3CLwgjj.js                   423.96 kB
+out/renderer/assets/supabase-CNTvaYKk.js                753.29 kB
+out/renderer/assets/index-C5HWmEWN.js                 1,263.00 kB
+out/renderer/assets/embedGuard-C7IhQbfB.js            1,541.65 kB
+out/renderer/assets/lib-DOg8BndC.js                   3,516.85 kB
+
+✓ built in 996ms

@@ -1,5 +1,6 @@
 import { app, ipcMain } from "electron";
 import { z } from "zod";
+import { assertSafeExternalUrl, validateExternalUrlSync } from "../api/ssrf";
 import { resolveStream } from "../api/stream";
 import {
   listDownloads,
@@ -13,9 +14,13 @@ import {
 } from "../downloads/manager";
 
 const HttpUrl = z.string().url().refine((u) => {
-  const proto = new URL(u).protocol;
-  return proto === "http:" || proto === "https:";
-}, "only http/https URLs are allowed");
+  try {
+    validateExternalUrlSync(u);
+    return true;
+  } catch {
+    return false;
+  }
+}, "only safe public http/https URLs are allowed");
 
 const SafeThumbnailUrl = HttpUrl.max(2048);
 
@@ -91,6 +96,9 @@ ipcMain.handle("downloads:resolve", async (_e, raw: unknown) => {
 ipcMain.handle("downloads:start", async (_e, raw: unknown) => {
   const parsed = StartInput.safeParse(raw);
   if (!parsed.success) reject("downloads:start", parsed.error.issues);
+  if ("url" in parsed.data) {
+    await assertSafeExternalUrl(parsed.data.url);
+  }
   startDownload(parsed.data);
 });
 

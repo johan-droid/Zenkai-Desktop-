@@ -1,0 +1,489 @@
+{
+  "started_utc": "2026-12-18T06:20:21.690960Z",
+  "isolated_root": "/tmp/hostqa-agent2-socket",
+  "env": {
+    "HOME": "/tmp/hostqa-agent2-socket/home",
+    "XDG_DATA_HOME": "/tmp/hostqa-agent2-socket/xdg_data",
+    "XDG_CONFIG_HOME": "/tmp/hostqa-agent2-socket/xdg_config",
+    "XDG_CACHE_HOME": "/tmp/hostqa-agent2-socket/xdg_cache",
+    "XDG_RUNTIME_DIR": "/tmp/hostqa-agent2-socket/run",
+    "XDG_STATE_HOME": "/tmp/hostqa-agent2-socket/xdg_state",
+    "DISPLAY": ":1",
+    "GDK_BACKEND": "x11"
+  },
+  "socket_path_source": "zenkai_core::os_hooks::single_instance_socket_path() = (XDG_RUNTIME_DIR or temp_dir)/zenkai-desktop-instance.sock; listener skipped when --data-dir or ZENKAI_SCREENSHOT_PATH is set",
+  "socket_path": "/tmp/hostqa-agent2-socket/run/zenkai-desktop-instance.sock",
+  "prod_before": {
+    "/home/ashutoshsahoo/Applications/Zenkai/Zenkai-Desktop.AppImage": {
+      "exists": true,
+      "size": 155106781,
+      "mtime_ns": 1797530196438951212,
+      "sha256": null
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db": {
+      "exists": true,
+      "size": 143360,
+      "mtime_ns": 1796739768142212274,
+      "sha256": "d61033fdb672e2f1d48828ff6f8914d96778955afe1989f7ed93cc1c9f5fbb43"
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db-wal": {
+      "exists": true,
+      "size": 0,
+      "mtime_ns": 1797533012173438490,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db-shm": {
+      "exists": true,
+      "size": 32768,
+      "mtime_ns": 1797533012174683048,
+      "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+    },
+    "/home/ashutoshsahoo/.local/share/applications/zenkai-desktop.desktop": {
+      "exists": true,
+      "size": 241,
+      "mtime_ns": 1797533012162438448,
+      "sha256": "5910aa57c174c81a7319fda9e2fd6a94139e32c7b834b0a78f8fa5526596b1b2"
+    },
+    "/home/ashutoshsahoo/.config/zenkai-desktop/settings.json": {
+      "exists": true,
+      "size": 468,
+      "mtime_ns": 1797530225783108471,
+      "sha256": "11887b6984ec67abc44d8fd1ea5fc667c046cfc14bc132b9e80a39d1f89efa69"
+    }
+  },
+  "stale_socket_preexisting": {
+    "exists": true,
+    "connect_refused": true,
+    "connect_error": "[Errno 111] Connection refused"
+  },
+  "primary1": {
+    "pid": 1037876,
+    "cmd": [
+      "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui"
+    ],
+    "t_spawn_wall": 1797574821.691662,
+    "t_spawn_utc": "2026-12-18T06:20:21.691662+00:00",
+    "env_subset": {
+      "ZENKAI_WEB_DIR": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/renderer",
+      "ZENKAI_DISABLE_STARTUP_UPDATE_CHECK": "1",
+      "GDK_BACKEND": "x11",
+      "DISPLAY": ":1",
+      "XDG_RUNTIME_DIR": "/tmp/hostqa-agent2-socket/run",
+      "HOME": "/tmp/hostqa-agent2-socket/home",
+      "XDG_DATA_HOME": "/tmp/hostqa-agent2-socket/xdg_data",
+      "XDG_CONFIG_HOME": "/tmp/hostqa-agent2-socket/xdg_config",
+      "XDG_CACHE_HOME": "/tmp/hostqa-agent2-socket/xdg_cache"
+    },
+    "spawn_overhead_ms": 0.7,
+    "window": {
+      "window_id": "0x800001",
+      "name": "Zenkai Desktop",
+      "width": 1280,
+      "height": 640,
+      "x": 0,
+      "y": 0,
+      "created_ms": 175.99,
+      "viewable_ms": 226.78,
+      "viewable": true,
+      "render_ms": 1700.81,
+      "render_metrics": {
+        "patches": {
+          "unique_quant": 103,
+          "nonblack_frac": 0.2862482543333607,
+          "sampled": 24346
+        },
+        "note": "patch-sampled X11 metrics; full built-in screenshot verified separately"
+      }
+    },
+    "timings_ms": {
+      "window_created_ms": 175.99,
+      "window_viewable_ms": 226.78,
+      "first_nonblank_frame_ms": 1700.81
+    },
+    "log_analysis": {
+      "raw_bytes": 0,
+      "line_count": 0,
+      "error_lines": [],
+      "warn_lines": [],
+      "crash_lines": [],
+      "dom_lines": []
+    },
+    "socket_exists_after_start": true,
+    "socket_stat": {
+      "is_socket": true,
+      "inode": 1466723
+    },
+    "isolated_db_files": [
+      "xdg_data/zenkai-desktop/zenkai.db (4096)",
+      "xdg_data/zenkai-desktop/zenkai.db-shm (32768)",
+      "xdg_data/zenkai-desktop/zenkai.db-wal (210152)",
+      "xdg_data/zenkai-ui/hsts-storage.sqlite (12288)",
+      "xdg_data/zenkai-ui/localstorage/zenkai-app_localhost_0.localstorage (4096)",
+      "xdg_data/zenkai-ui/localstorage/zenkai-app_localhost_0.localstorage-shm (32768)",
+      "xdg_data/zenkai-ui/localstorage/zenkai-app_localhost_0.localstorage-wal (41232)",
+      "xdg_data/zenkai-ui/mediakeys/v1/salt (8)",
+      "xdg_data/zenkai-ui/storage/salt (8)"
+    ],
+    "isolated_desktop_file": "/tmp/hostqa-agent2-socket/home/.local/share/applications/zenkai-desktop.desktop",
+    "isolated_desktop_file_exists": true,
+    "isolated_desktop_file_content": "[Desktop Entry]\nName=Zenkai Desktop\nExec=\"/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui\" %u\nType=Application\nTerminal=false\nCategories=AudioVideo;Video;\nStartupWMClass=zenkai-ui\nMimeType=x-scheme-handler/zenkai;\n",
+    "exit_code": 0,
+    "exit_ms_from_wm_delete": 32.02,
+    "socket_exists_after_graceful_close": false,
+    "stats": {
+      "samples": 57,
+      "sample_interval_s": 0.05,
+      "max_process_count": 3,
+      "count_series": [
+        0,
+        1,
+        3
+      ],
+      "peak_total_rss_kb": 531888,
+      "median_total_rss_kb": 487432,
+      "mean_total_rss_kb": 377753,
+      "total_cpu_ticks_all_pids": 229,
+      "total_cpu_seconds": 2.29,
+      "comms_observed": [
+        "WebKitNetworkPr",
+        "WebKitWebProces",
+        "zenkai-ui"
+      ],
+      "known": {
+        "1037876": {
+          "pid": 1037876,
+          "starttime": 12574981,
+          "comm": "zenkai-ui",
+          "cmdline": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui",
+          "ppid": 1037873,
+          "max_ticks": 46,
+          "max_rss_kb": 178508,
+          "first_seen_t": 0.0,
+          "last_seen_t": 2.757,
+          "max_threads": 69
+        },
+        "1037971": {
+          "pid": 1037971,
+          "starttime": 12575015,
+          "comm": "WebKitWebProces",
+          "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 49",
+          "ppid": 1037876,
+          "max_ticks": 164,
+          "max_rss_kb": 284804,
+          "first_seen_t": 0.36,
+          "last_seen_t": 2.757,
+          "max_threads": 56
+        },
+        "1037968": {
+          "pid": 1037968,
+          "starttime": 12575015,
+          "comm": "WebKitNetworkPr",
+          "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 2 46",
+          "ppid": 1037876,
+          "max_ticks": 19,
+          "max_rss_kb": 70368,
+          "first_seen_t": 0.36,
+          "last_seen_t": 2.757,
+          "max_threads": 18
+        }
+      }
+    },
+    "log_analysis_final": {
+      "raw_bytes": 0,
+      "line_count": 0,
+      "error_lines": [],
+      "warn_lines": [],
+      "crash_lines": [],
+      "dom_lines": []
+    },
+    "orphans_after_1s": []
+  },
+  "second_instance_forward": {
+    "exit_code": 0,
+    "duration_ms": 33.68,
+    "output": "",
+    "primary_still_alive": true,
+    "primary_window_viewable": true
+  },
+  "primary2": {
+    "pid": 1038131,
+    "cmd": [
+      "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui"
+    ],
+    "t_spawn_wall": 1797574824.7792785,
+    "t_spawn_utc": "2026-12-18T06:20:24.779279+00:00",
+    "env_subset": {
+      "ZENKAI_WEB_DIR": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/renderer",
+      "ZENKAI_DISABLE_STARTUP_UPDATE_CHECK": "1",
+      "GDK_BACKEND": "x11",
+      "DISPLAY": ":1",
+      "XDG_RUNTIME_DIR": "/tmp/hostqa-agent2-socket/run",
+      "HOME": "/tmp/hostqa-agent2-socket/home",
+      "XDG_DATA_HOME": "/tmp/hostqa-agent2-socket/xdg_data",
+      "XDG_CONFIG_HOME": "/tmp/hostqa-agent2-socket/xdg_config",
+      "XDG_CACHE_HOME": "/tmp/hostqa-agent2-socket/xdg_cache"
+    },
+    "spawn_overhead_ms": 0.82,
+    "window": {
+      "window_id": "0x800001",
+      "name": "Zenkai Desktop",
+      "width": 1280,
+      "height": 640,
+      "x": 0,
+      "y": 0,
+      "created_ms": 139.48,
+      "viewable_ms": 192.52,
+      "viewable": true,
+      "render_ms": 971.2,
+      "render_metrics": {
+        "patches": {
+          "unique_quant": 10,
+          "nonblack_frac": 0.017004846792080835,
+          "sampled": 24346
+        },
+        "note": "patch-sampled X11 metrics; full built-in screenshot verified separately"
+      }
+    },
+    "timings_ms": {
+      "window_created_ms": 139.48,
+      "window_viewable_ms": 192.52,
+      "first_nonblank_frame_ms": 971.2
+    },
+    "log_analysis": {
+      "raw_bytes": 0,
+      "line_count": 0,
+      "error_lines": [],
+      "warn_lines": [],
+      "crash_lines": [],
+      "dom_lines": []
+    },
+    "exit_code": -9,
+    "socket_exists_after_sigkill": true,
+    "socket_stat_after_sigkill": {
+      "is_socket": true,
+      "inode": 1466723
+    },
+    "orphans_after_kill": []
+  },
+  "primary3_stale_recovery": {
+    "pid": 1038320,
+    "cmd": [
+      "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui"
+    ],
+    "t_spawn_wall": 1797574827.1052935,
+    "t_spawn_utc": "2026-12-18T06:20:27.105294+00:00",
+    "env_subset": {
+      "ZENKAI_WEB_DIR": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/renderer",
+      "ZENKAI_DISABLE_STARTUP_UPDATE_CHECK": "1",
+      "GDK_BACKEND": "x11",
+      "DISPLAY": ":1",
+      "XDG_RUNTIME_DIR": "/tmp/hostqa-agent2-socket/run",
+      "HOME": "/tmp/hostqa-agent2-socket/home",
+      "XDG_DATA_HOME": "/tmp/hostqa-agent2-socket/xdg_data",
+      "XDG_CONFIG_HOME": "/tmp/hostqa-agent2-socket/xdg_config",
+      "XDG_CACHE_HOME": "/tmp/hostqa-agent2-socket/xdg_cache"
+    },
+    "spawn_overhead_ms": 0.78,
+    "window": {
+      "window_id": "0x800001",
+      "name": "Zenkai Desktop",
+      "width": 1280,
+      "height": 640,
+      "x": 0,
+      "y": 0,
+      "created_ms": 143.29,
+      "viewable_ms": 196.98,
+      "viewable": true,
+      "render_ms": 1020.88,
+      "render_metrics": {
+        "patches": {
+          "unique_quant": 10,
+          "nonblack_frac": 0.017004846792080835,
+          "sampled": 24346
+        },
+        "note": "patch-sampled X11 metrics; full built-in screenshot verified separately"
+      }
+    },
+    "timings_ms": {
+      "window_created_ms": 143.29,
+      "window_viewable_ms": 196.98,
+      "first_nonblank_frame_ms": 1020.88
+    },
+    "log_analysis": {
+      "raw_bytes": 0,
+      "line_count": 0,
+      "error_lines": [],
+      "warn_lines": [],
+      "crash_lines": [],
+      "dom_lines": []
+    },
+    "socket_exists_after_start": true,
+    "socket_stat": {
+      "is_socket": true,
+      "inode": 1466723
+    },
+    "second_instance_forward": {
+      "exit_code": 0,
+      "duration_ms": 35.48,
+      "output": "",
+      "primary_still_alive": true,
+      "primary_window_viewable": true
+    },
+    "exit_code": 0,
+    "exit_ms_from_wm_delete": 31.72,
+    "socket_exists_after_graceful_close": false,
+    "stats": {
+      "samples": 46,
+      "sample_interval_s": 0.05,
+      "max_process_count": 3,
+      "count_series": [
+        0,
+        1,
+        3
+      ],
+      "peak_total_rss_kb": 494928,
+      "median_total_rss_kb": 475298,
+      "mean_total_rss_kb": 339232,
+      "total_cpu_ticks_all_pids": 160,
+      "total_cpu_seconds": 1.6,
+      "comms_observed": [
+        "WebKitNetworkPr",
+        "WebKitWebProces",
+        "zenkai-ui"
+      ],
+      "known": {
+        "1038320": {
+          "pid": 1038320,
+          "starttime": 12575522,
+          "comm": "zenkai-ui",
+          "cmdline": "/home/ashutoshsahoo/Downloads/Zenkai Desktop/rust/target/debug/zenkai-ui",
+          "ppid": 1037873,
+          "max_ticks": 51,
+          "max_rss_kb": 176008,
+          "first_seen_t": 0.0,
+          "last_seen_t": 2.095,
+          "max_threads": 69
+        },
+        "1038404": {
+          "pid": 1038404,
+          "starttime": 12575555,
+          "comm": "WebKitWebProces",
+          "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 49",
+          "ppid": 1038320,
+          "max_ticks": 96,
+          "max_rss_kb": 253480,
+          "first_seen_t": 0.366,
+          "last_seen_t": 2.095,
+          "max_threads": 51
+        },
+        "1038401": {
+          "pid": 1038401,
+          "starttime": 12575554,
+          "comm": "WebKitNetworkPr",
+          "cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 2 46",
+          "ppid": 1038320,
+          "max_ticks": 13,
+          "max_rss_kb": 65608,
+          "first_seen_t": 0.366,
+          "last_seen_t": 2.095,
+          "max_threads": 19
+        }
+      }
+    },
+    "orphans_after_1s": []
+  },
+  "self_check_isolated_xdg": {
+    "exit_code": 0,
+    "output": "self-check ok version=1.3.0 db=/tmp/hostqa-agent2-socket/xdg_data/zenkai-desktop/zenkai.db recovered=false",
+    "duration_ms": 43.97
+  },
+  "isolated_db_inspect": {
+    "path": "/tmp/hostqa-agent2-socket/xdg_data/zenkai-desktop/zenkai.db",
+    "exists": true,
+    "size": 131072,
+    "sha256": "450521fa550742c4a34a5c4510a008611a1668138a6f7ada1f1734d363f5ff40",
+    "integrity_check": [
+      [
+        "ok"
+      ]
+    ],
+    "quick_check": [
+      [
+        "ok"
+      ]
+    ],
+    "journal_mode": [
+      [
+        "wal"
+      ]
+    ],
+    "tables": [
+      "ascension_rewards",
+      "ascension_state",
+      "downloads",
+      "installed_extensions",
+      "kv_settings",
+      "manga_progress",
+      "media_metadata_cache",
+      "migration_history",
+      "movie_progress",
+      "novel_progress",
+      "offline_chapters",
+      "playback_progress",
+      "schema_migrations",
+      "sqlite_sequence",
+      "user_identifiers",
+      "watchlist"
+    ],
+    "schema_migrations_count": 7,
+    "schema_versions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "prod_after": {
+    "/home/ashutoshsahoo/Applications/Zenkai/Zenkai-Desktop.AppImage": {
+      "exists": true,
+      "size": 155106781,
+      "mtime_ns": 1797530196438951212,
+      "sha256": null
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db": {
+      "exists": true,
+      "size": 143360,
+      "mtime_ns": 1796739768142212274,
+      "sha256": "d61033fdb672e2f1d48828ff6f8914d96778955afe1989f7ed93cc1c9f5fbb43"
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db-wal": {
+      "exists": true,
+      "size": 0,
+      "mtime_ns": 1797533012173438490,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/home/ashutoshsahoo/.local/share/zenkai-desktop/zenkai.db-shm": {
+      "exists": true,
+      "size": 32768,
+      "mtime_ns": 1797533012174683048,
+      "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+    },
+    "/home/ashutoshsahoo/.local/share/applications/zenkai-desktop.desktop": {
+      "exists": true,
+      "size": 241,
+      "mtime_ns": 1797533012162438448,
+      "sha256": "5910aa57c174c81a7319fda9e2fd6a94139e32c7b834b0a78f8fa5526596b1b2"
+    },
+    "/home/ashutoshsahoo/.config/zenkai-desktop/settings.json": {
+      "exists": true,
+      "size": 468,
+      "mtime_ns": 1797530225783108471,
+      "sha256": "11887b6984ec67abc44d8fd1ea5fc667c046cfc14bc132b9e80a39d1f89efa69"
+    }
+  },
+  "socket_path_isolated_under_tmp": true,
+  "finished_utc": "2026-12-18T06:20:29.562616Z"
+}

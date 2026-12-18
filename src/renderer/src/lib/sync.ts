@@ -1,20 +1,152 @@
-import { supabase } from './supabase'
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase'
 import type { HistoryItem, ListItem } from './library'
 import type { ReadingItem } from './reading'
 import { getProfile, saveProfile, syncProfileToCloud, type Profile } from './profile'
 import { ascensionCell, syncAscensionWithCloud, pushAscensionToCloud, updateProfileRow, COSMETICS_DIRTY_KEY } from './ascension/ascensionStore'
 
 export const LAST_SYNC_KEY = 'zk:cloud:last_sync'
+export const ACTIVE_USER_KEY = 'zk:auth:active_user_id'
 const ONE_DAY_MS = 24 * 60 * 60 * 1000 // 24 hours (once a day)
 
-/** Turn Supabase/network failures into something actionable. */
-function explain(e: any): string {
-  if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) return 'Cloud is not configured: VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are missing from this build.'
+const ACCOUNT_SCOPED_KEYS = [
+  'zk:history',
+  'zk:list',
+  'zk:custom_lists',
+  'zk:reading:v1',
+  LAST_SYNC_KEY,
+  'zk:watchlist_private',
+  'zk_my_sent_msgs',
+] as const
+
+export type SyncErrorCode =
+  | 'not_authenticated'
+  | 'session_expired'
+  | 'network'
+  | 'rls_denied'
+  | 'schema_missing'
+  | 'config_missing'
+  | 'unknown'
+
+export interface SyncResult {
+  success: boolean
+  count: number
+  error?: string
+  errorCode?: SyncErrorCode
+}
+
+/** Turn Supabase/network failures into structured, actionable sync errors without masking defaults. */
+export function classifySyncError(e: any): { error: string; errorCode: SyncErrorCode } {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return {
+      errorCode: 'config_missing',
+      error: 'Cloud is not configured: Supabase URL or key is missing from this build.',
+    }
+  }
+  const status = Number(e?.status ?? e?.statusCode ?? 0)
   const t = `${e?.code ?? ''} ${e?.message ?? ''}`
-  if (/42P01|PGRST205|does not exist|schema cache/i.test(t)) return 'The user_sync table is missing in Supabase. Run the setup SQL, then try again.'
-  if (/42501|row-level security|permission denied/i.test(t)) return 'Supabase refused access: check the row-level security policies on user_sync.'
-  if (/failed to fetch|networkerror|load failed/i.test(t)) return 'Could not reach the cloud. Check your connection.'
-  return e?.message || 'Sync failed'
+  if (
+    status === 401 ||
+    /PGRST301|jwt expired|invalid jwt|bad_jwt|invalid refresh token|refresh_token_not_found|session.*expired|not logged in/i.test(t)
+  ) {
+    return {
+      errorCode: 'session_expired',
+      error: 'Session expired. Please sign in again to sync.',
+    }
+  }
+  if (/42P01|PGRST205|does not exist|schema cache/i.test(t)) {
+    return {
+      errorCode: 'schema_missing',
+      error: 'The user_sync table is missing in Supabase. Run the setup SQL, then try again.',
+    }
+  }
+  if (/42501|row-level security|permission denied/i.test(t)) {
+    return {
+      errorCode: 'rls_denied',
+      error: 'Supabase refused access: check the row-level security policies on user_sync.',
+    }
+  }
+  if (/failed to fetch|networkerror|load failed|network|timeout|abort/i.test(t)) {
+    return {
+      errorCode: 'network',
+      error: 'Could not reach the cloud. Check your connection.',
+    }
+  }
+  return {
+    errorCode: 'unknown',
+    error: e?.message || 'Sync failed',
+  }
+}
+
+function notifyStorageKeys(keys: readonly string[]) {
+  if (typeof window === 'undefined') return
+  if (typeof StorageEvent !== 'undefined') {
+    for (const key of keys) {
+      try {
+        window.dispatchEvent(new StorageEvent('storage', { key }))
+      } catch {
+        // ignore environments where StorageEvent cannot be constructed
+      }
+    }
+  }
+}
+
+export function getActiveSyncUserId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_USER_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setActiveSyncUserId(userId: string | null) {
+  try {
+    if (userId) localStorage.setItem(ACTIVE_USER_KEY, userId)
+    else localStorage.removeItem(ACTIVE_USER_KEY)
+  } catch {
+    // ignore storage failures
+  }
+}
+
+/**
+ * Clear account-scoped watch history, watchlist, reading, and sync metadata from localStorage.
+ * Must ONLY be called on explicit user sign-out or when switching from User A to User B.
+ */
+export function clearAccountLocalData(userId?: string) {
+  try {
+    for (const key of ACCOUNT_SCOPED_KEYS) {
+      localStorage.removeItem(key)
+    }
+    if (userId) {
+      localStorage.removeItem(`zk:username_chosen:${userId}`)
+    }
+    localStorage.removeItem(COSMETICS_DIRTY_KEY)
+    localStorage.removeItem(ACTIVE_USER_KEY)
+  } catch {
+    // ignore
+  }
+  notifyStorageKeys(['zk:history', 'zk:list', 'zk:custom_lists', 'zk:reading:v1', 'zk:profile'])
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('zk:sync', { detail: { type: 'clear', time: Date.now() } }))
+    } catch {}
+  }
+}
+
+/**
+ * Ensure User A's local watch/watchlist/reading state never leaks into User B on account switch.
+ * Guest -> User A preserves local guest data so first sign-in can merge it cleanly.
+ * Returns true if an authenticated account switch (User A -> User B) was detected and cleared.
+ */
+export function prepareAccountSwitch(nextUserId: string): boolean {
+  if (!nextUserId) return false
+  const prev = getActiveSyncUserId()
+  if (prev && prev !== nextUserId) {
+    clearAccountLocalData(prev)
+    setActiveSyncUserId(nextUserId)
+    return true
+  }
+  setActiveSyncUserId(nextUserId)
+  return false
 }
 
 /** Safely parse JSON from localStorage */
@@ -53,11 +185,13 @@ export function formatLastSync(t: number | null): string {
 
 /**
  * PUSH local watch history, watchlist, reading & profile to Supabase.
- * Updates local cache timestamp and only makes 1 request.
+ * Updates local cache timestamp and never destroys local data on failure.
  */
-export async function pushWatchHistory(userId: string): Promise<{ success: boolean; count: number; error?: string }> {
+export async function pushWatchHistory(userId: string): Promise<SyncResult> {
   try {
-    if (!userId) throw new Error('Not logged in')
+    if (!userId) {
+      return { success: false, count: 0, error: 'Not logged in', errorCode: 'not_authenticated' }
+    }
 
     const history = readStorage<HistoryItem[]>('zk:history', [])
     const watchlist = readStorage<ListItem[]>('zk:list', [])
@@ -91,23 +225,31 @@ export async function pushWatchHistory(userId: string): Promise<{ success: boole
     try { localStorage.removeItem(COSMETICS_DIRTY_KEY) } catch {}
 
     const now = Date.now()
-    localStorage.setItem(LAST_SYNC_KEY, String(now))
-    window.dispatchEvent(new CustomEvent('zk:sync', { detail: { type: 'push', time: now } }))
+    try {
+      localStorage.setItem(LAST_SYNC_KEY, String(now))
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('zk:sync', { detail: { type: 'push', time: now } }))
+    }
 
     return { success: true, count: history.length }
   } catch (err: any) {
     console.error('[Sync] Push error:', err)
-    return { success: false, count: 0, error: explain(err) }
+    const classified = classifySyncError(err)
+    return { success: false, count: 0, ...classified }
   }
 }
 
 /**
  * PULL watch history from Supabase and merge it with local storage.
- * Local storage remains main; newer items take priority.
+ * Local storage remains preserved; newer items take priority (LWW).
+ * Failed pulls never modify localStorage.
  */
-export async function pullWatchHistory(userId: string): Promise<{ success: boolean; count: number; error?: string }> {
+export async function pullWatchHistory(userId: string): Promise<SyncResult> {
   try {
-    if (!userId) throw new Error('Not logged in')
+    if (!userId) {
+      return { success: false, count: 0, error: 'Not logged in', errorCode: 'not_authenticated' }
+    }
 
     const { data, error } = await supabase
       .from('user_sync')
@@ -145,7 +287,7 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
       localStorage.setItem('zk:custom_lists', JSON.stringify(Array.from(clMap.values())))
     }
 
-    // 1. Merge History (Continue Watching)
+    // 1. Merge History (Continue Watching) — LWW by timestamp `t`
     const localHistory = readStorage<HistoryItem[]>('zk:history', [])
     const historyMap = new Map<number, HistoryItem>()
     for (const h of localHistory) {
@@ -155,7 +297,7 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
       if (!rh || !rh.id) continue
       const nid = Number(rh.id)
       const existing = historyMap.get(nid)
-      if (!existing || (rh.t || 0) > (existing.t || 0)) {
+      if (!existing || (Number(rh.t) || 0) > (Number(existing.t) || 0)) {
         historyMap.set(nid, rh)
       }
     }
@@ -165,7 +307,7 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
 
     localStorage.setItem('zk:history', JSON.stringify(mergedHistory))
 
-    // 2. Merge Watchlist
+    // 2. Merge Watchlist — strict LWW by `updatedAt ?? addedAt` (progress tie-breaker only when timestamps match)
     const localList = readStorage<ListItem[]>('zk:list', [])
     const listMap = new Map<number, ListItem>()
     for (const item of localList) {
@@ -180,7 +322,10 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
       } else {
         const remoteTime = Number(ri.updatedAt ?? ri.addedAt) || 0
         const localTime = Number(existing.updatedAt ?? existing.addedAt) || 0
-        if (remoteTime > localTime || (ri.progress || 0) > (existing.progress || 0)) {
+        if (
+          remoteTime > localTime ||
+          (remoteTime === localTime && (Number(ri.progress) || 0) > (Number(existing.progress) || 0))
+        ) {
           listMap.set(nid, { ...existing, ...ri })
         }
       }
@@ -188,7 +333,7 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
     const mergedList = Array.from(listMap.values())
     localStorage.setItem('zk:list', JSON.stringify(mergedList))
 
-    // 3. Merge Reading (Novels / Manga)
+    // 3. Merge Reading (Novels / Manga) — LWW by timestamp `t`
     const localReading = readStorage<ReadingItem[]>('zk:reading:v1', [])
     const readingMap = new Map<string, ReadingItem>()
     for (const r of localReading) {
@@ -198,7 +343,7 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
       if (!rr || !rr.id) continue
       const key = `${rr.kind}:${rr.id}`
       const existing = readingMap.get(key)
-      if (!existing || (rr.t || 0) > (existing.t || 0)) {
+      if (!existing || (Number(rr.t) || 0) > (Number(existing.t) || 0)) {
         readingMap.set(key, rr)
       }
     }
@@ -211,22 +356,24 @@ export async function pullWatchHistory(userId: string): Promise<{ success: boole
     const now = Date.now()
     localStorage.setItem(LAST_SYNC_KEY, String(now))
 
-    // Notify all cells (zk:history, zk:list, zk:reading:v1, zk:profile) across the app to reload
-    window.dispatchEvent(new StorageEvent('storage', { key: 'zk:history' }))
-    window.dispatchEvent(new StorageEvent('storage', { key: 'zk:list' }))
-    window.dispatchEvent(new StorageEvent('storage', { key: 'zk:reading:v1' }))
-    window.dispatchEvent(new StorageEvent('storage', { key: 'zk:profile' }))
-    window.dispatchEvent(new CustomEvent('zk:sync', { detail: { type: 'pull', time: now } }))
+    notifyStorageKeys(['zk:history', 'zk:list', 'zk:custom_lists', 'zk:reading:v1', 'zk:profile'])
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('zk:sync', { detail: { type: 'pull', time: now } }))
+    }
 
     return { success: true, count: mergedHistory.length }
   } catch (err: any) {
     console.error('[Sync] Pull error:', err)
-    return { success: false, count: 0, error: explain(err) }
+    const classified = classifySyncError(err)
+    return { success: false, count: 0, ...classified }
   }
 }
 
-/** Two-way sync: merge the cloud into this device first, then upload the merged result (never overwrites the cloud with a stale device). */
-export async function syncNow(userId: string): Promise<{ success: boolean; count: number; error?: string }> {
+/** Two-way sync: merge the cloud into this device first, then upload the merged result (never overwrites the cloud with a stale/empty device on pull failure). */
+export async function syncNow(userId: string): Promise<SyncResult> {
+  if (!userId) {
+    return { success: false, count: 0, error: 'Not logged in', errorCode: 'not_authenticated' }
+  }
   // Equips are only saved locally while you edit; upload them first so pulling the cloud's older values can't undo them
   try {
     if (localStorage.getItem(COSMETICS_DIRTY_KEY)) {
@@ -235,18 +382,21 @@ export async function syncNow(userId: string): Promise<{ success: boolean; count
     }
   } catch {}
   // Always pull authoritative ascension stats (XP, level, streak, cosmetics) from cloud first
-  await syncAscensionWithCloud(userId, true)
+  try {
+    await syncAscensionWithCloud(userId, true)
+  } catch {}
   const pulled = await pullWatchHistory(userId)
   return pulled.success ? pushWatchHistory(userId) : pulled
 }
 
 /**
  * Checks if the daily sync is due (>= 24h since last sync).
- * If due and user is signed in, pushes current local state to cloud.
- * Returns true if a sync request was made, false otherwise.
+ * If due and user is signed in, performs two-way sync.
+ * Returns true if a sync succeeded, false otherwise.
  */
 export async function checkDailySync(userId?: string): Promise<boolean> {
   if (!userId) return false
+  prepareAccountSwitch(userId)
 
   const lastSync = getLastSyncTime()
   const now = Date.now()

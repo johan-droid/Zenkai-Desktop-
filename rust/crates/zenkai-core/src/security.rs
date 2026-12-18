@@ -167,12 +167,37 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
+const BLOCKED_EXECUTABLE_EXTS: &[&str] = &[
+    "exe", "sh", "bat", "cmd", "msi", "appimage", "com", "scr", "pif", "vbs", "vbe", "js",
+    "jse", "wsf", "wsh", "ps1", "psm1", "psd1", "msp", "msu", "cpl", "hta", "inf", "reg",
+    "lnk", "url", "bash", "zsh", "fish", "csh", "ksh", "run", "bin", "deb", "rpm", "apk",
+    "app", "command", "pkg", "dmg", "workflow", "action", "jar", "py", "rb", "pl", "php",
+    "elf", "so", "dll", "dylib", "desktop",
+];
+
+fn has_blocked_executable_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            let lower = ext.to_ascii_lowercase();
+            BLOCKED_EXECUTABLE_EXTS.contains(&lower.as_str())
+        })
+        .unwrap_or(false)
+}
+
+fn is_app_bundle(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+}
+
 pub fn validate_open_path(
     target: &Path,
     allowed_roots: &[PathBuf],
 ) -> Result<PathBuf, SecurityError> {
-    if target.as_os_str().to_string_lossy().starts_with("\\\\") {
-        return Err(SecurityError::PathEscape("UNC path rejected".to_string()));
+    let raw_lossy = target.as_os_str().to_string_lossy();
+    if raw_lossy.contains('\0') || raw_lossy.starts_with("\\\\") || raw_lossy.starts_with("//") {
+        return Err(SecurityError::PathEscape("UNC or unsafe path rejected".to_string()));
     }
     let canonical = target
         .canonicalize()
@@ -185,15 +210,27 @@ pub fn validate_open_path(
     if !in_root {
         return Err(SecurityError::PathEscape(canonical.display().to_string()));
     }
-    if let Some(ext) = canonical.extension().and_then(|e| e.to_str()) {
-        let lower = ext.to_ascii_lowercase();
-        if matches!(
-            lower.as_str(),
-            "exe" | "bat" | "cmd" | "sh" | "msi" | "appimage" | "app" | "vbs" | "ps1"
-        ) {
+    // macOS .app bundles are directories that launch executables via OS openers.
+    if is_app_bundle(target) || is_app_bundle(&canonical) {
+        return Err(SecurityError::BlockedExecutable(
+            canonical.display().to_string(),
+        ));
+    }
+    let meta = std::fs::metadata(&canonical).map_err(|e| SecurityError::Io(e.to_string()))?;
+    if !meta.is_dir() {
+        if has_blocked_executable_ext(target) || has_blocked_executable_ext(&canonical) {
             return Err(SecurityError::BlockedExecutable(
                 canonical.display().to_string(),
             ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if meta.is_file() && (meta.permissions().mode() & 0o111) != 0 {
+                return Err(SecurityError::BlockedExecutable(
+                    canonical.display().to_string(),
+                ));
+            }
         }
     }
     Ok(canonical)
@@ -359,4 +396,103 @@ pub fn safe_join_within(base_dir: &Path, raw_filename: &str) -> Result<PathBuf, 
         return Err(SecurityError::PathEscape(candidate.display().to_string()));
     }
     Ok(candidate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_open_path_blocks_all_dangerous_extensions_and_app_bundles() {
+        let base = std::env::temp_dir().join(format!("zenkai_sec_ext_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let safe = base.join("episode_01.mp4");
+        std::fs::write(&safe, b"mp4").unwrap();
+        assert!(validate_open_path(&safe, std::slice::from_ref(&base)).is_ok());
+
+        // Safe directory inside allowed root is permitted
+        let sub_dir = base.join("Season 1");
+        std::fs::create_dir_all(&sub_dir).unwrap();
+        assert!(validate_open_path(&sub_dir, std::slice::from_ref(&base)).is_ok());
+
+        // .app bundle directory must be blocked
+        let app_dir = base.join("Evil.app");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        assert!(matches!(
+            validate_open_path(&app_dir, std::slice::from_ref(&base)),
+            Err(SecurityError::BlockedExecutable(_))
+        ));
+
+        for ext in BLOCKED_EXECUTABLE_EXTS {
+            let candidate = base.join(format!("payload.{ext}"));
+            std::fs::write(&candidate, b"x").unwrap();
+            let res = validate_open_path(&candidate, std::slice::from_ref(&base));
+            assert!(
+                matches!(res, Err(SecurityError::BlockedExecutable(_))),
+                "extension .{ext} must be blocked, got {res:?}"
+            );
+        }
+
+        // UNC / network paths rejected
+        assert!(matches!(
+            validate_open_path(Path::new("\\\\server\\share\\file.mp4"), std::slice::from_ref(&base)),
+            Err(SecurityError::PathEscape(_))
+        ));
+        assert!(matches!(
+            validate_open_path(Path::new("//server/share/file.mp4"), std::slice::from_ref(&base)),
+            Err(SecurityError::PathEscape(_))
+        ));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn validate_open_path_blocks_unix_executable_files_and_symlink_escapes() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let base = std::env::temp_dir().join(format!("zenkai_sec_unix_{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("zenkai_sec_out_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        // Extensionless +x binary must be blocked
+        let bin = base.join("downloaded_runner");
+        std::fs::write(&bin, b"#!/bin/sh\necho pwn\n").unwrap();
+        let mut perms = std::fs::metadata(&bin).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).unwrap();
+        assert!(matches!(
+            validate_open_path(&bin, std::slice::from_ref(&base)),
+            Err(SecurityError::BlockedExecutable(_))
+        ));
+
+        // +x disguised as .mp4 must also be blocked on Unix
+        let disguised = base.join("movie.mp4");
+        std::fs::write(&disguised, b"#!/bin/sh\n").unwrap();
+        let mut perms2 = std::fs::metadata(&disguised).unwrap().permissions();
+        perms2.set_mode(0o700);
+        std::fs::set_permissions(&disguised, perms2).unwrap();
+        assert!(matches!(
+            validate_open_path(&disguised, std::slice::from_ref(&base)),
+            Err(SecurityError::BlockedExecutable(_))
+        ));
+
+        // Symlink inside allowed root pointing outside allowed root must be blocked
+        let outside_file = outside.join("secret.txt");
+        std::fs::write(&outside_file, b"secret").unwrap();
+        let escape_link = base.join("escape.txt");
+        symlink(&outside_file, &escape_link).unwrap();
+        assert!(matches!(
+            validate_open_path(&escape_link, std::slice::from_ref(&base)),
+            Err(SecurityError::PathEscape(_))
+        ));
+
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
 }

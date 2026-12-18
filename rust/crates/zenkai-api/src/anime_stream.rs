@@ -4,6 +4,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use zenkai_core::{assert_safe_url, validate_external_url};
 
+/// Default API base URL fallback — used when ZENKAI_API_BASE env var is not set
+/// or fails URL validation. Can be overridden at compile time or runtime.
+/// The compile-time default is https://zenkaii.pages.dev; override via:
+///   - ZENKAI_API_BASE environment variable (runtime)
+///   - ZENKAI_API_DEFAULT environment variable (runtime fallback)
+///   - Rebuilding with a different default (compile-time)
+///   - --cfg feature flag (compile-time)
 pub const DEFAULT_ZENKAI_API_BASE: &str = "https://zenkaii.pages.dev";
 
 /// Acceptance-test-only API base override. Compiled solely with the default-off
@@ -24,17 +31,53 @@ pub mod test_hooks {
     }
 }
 
+/// Resolution order for the API base URL:
+/// 1. Test fixture override (only when compiled with `test-local-fixtures`)
+/// 2. `ZENKAI_API_BASE` environment variable (if set and passes URL validation)
+/// 3. `ZENKAI_API_DEFAULT` environment variable (relaxed validation in debug/test builds only; strict SSRF validation in release)
+/// 4. Compile-time `DEFAULT_ZENKAI_API_BASE` constant
 pub fn zenkai_api_base() -> String {
     #[cfg(feature = "test-local-fixtures")]
-    if let Some(base) = test_hooks::override_base() {
-        return base;
+    if let Some(ov) = test_hooks::override_base() {
+        return ov.trim_end_matches('/').to_string();
     }
+
+    // Step 1: Strict env var override (validated URL)
     if let Ok(v) = std::env::var("ZENKAI_API_BASE") {
         let trimmed = v.trim().trim_end_matches('/');
         if !trimmed.is_empty() && validate_external_url(trimmed).is_ok() {
             return trimmed.to_string();
         }
+        // If env var set but invalid, fall through (don't silently use bad URL)
+        eprintln!(
+            "[zenkai-api] ZENKAI_API_BASE env var set but failed URL validation, falling back"
+        );
     }
+
+    // Step 2: ZENKAI_API_DEFAULT env var override (relaxed only in debug/test builds; fail-closed in release)
+    if let Ok(v) = std::env::var("ZENKAI_API_DEFAULT") {
+        let trimmed = v.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            #[cfg(any(debug_assertions, test, feature = "test-local-fixtures"))]
+            {
+                eprintln!(
+                    "[zenkai-api] ZENKAI_API_DEFAULT env var used (debug/test relaxed validation): {trimmed}"
+                );
+                return trimmed.to_string();
+            }
+            #[cfg(not(any(debug_assertions, test, feature = "test-local-fixtures")))]
+            {
+                if validate_external_url(trimmed).is_ok() {
+                    return trimmed.to_string();
+                }
+                eprintln!(
+                    "[zenkai-api] ZENKAI_API_DEFAULT failed release URL validation, falling back to default"
+                );
+            }
+        }
+    }
+
+    // Step 3: Compile-time default
     DEFAULT_ZENKAI_API_BASE.to_string()
 }
 
@@ -296,7 +339,7 @@ pub async fn proxy_fetch_asset(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let bytes = resp.bytes().await?.to_vec();
+    let bytes = crate::read_response_bytes_bounded(resp, 32 * 1024 * 1024).await?;
     Ok((bytes, ctype))
 }
 
@@ -308,11 +351,9 @@ pub async fn forward_zenkai_api_json(raw_path: &str) -> Result<serde_json::Value
     let base = zenkai_api_base();
     let url = format!("{base}{clean}");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(25)?;
+    let client = crate::safe_zenkai_http_client(25).await?;
     let resp = client
         .get(&url)
-        .header("X-Zenkai-Embed", "1")
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .header("Referer", format!("{base}/"))
         .header("User-Agent", DESKTOP_CHROME_UA)
         .send()
@@ -340,11 +381,9 @@ pub async fn fetch_anime_servers(
     let base = zenkai_api_base();
     let url = format!("{base}/api/servers");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(12)?;
+    let client = crate::safe_zenkai_http_client(12).await?;
     let resp = client
         .get(&url)
-        .header("X-Zenkai-Embed", "1")
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .header("Referer", format!("{base}/"))
         .header("User-Agent", DESKTOP_CHROME_UA)
         .query(&[
@@ -372,7 +411,7 @@ pub async fn resolve_anime_stream(
     let base = zenkai_api_base();
     let url = format!("{base}/api/stream");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(25)?;
+    let client = crate::safe_zenkai_http_client(25).await?;
     let mut q = vec![
         ("id", anilist_id.to_string()),
         ("ep", episode.max(1).to_string()),
@@ -385,8 +424,6 @@ pub async fn resolve_anime_stream(
     }
     let resp = client
         .get(&url)
-        .header("X-Zenkai-Embed", "1")
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .header("Referer", format!("{base}/"))
         .header("User-Agent", DESKTOP_CHROME_UA)
         .query(&q)
@@ -411,11 +448,9 @@ pub async fn fetch_episode_subtitles(
     let base = zenkai_api_base();
     let url = format!("{base}/api/subtitles");
     assert_safe_url(&url).await?;
-    let client = safe_http_client(12)?;
+    let client = crate::safe_zenkai_http_client(12).await?;
     let resp = client
         .get(&url)
-        .header("X-Zenkai-Embed", "1")
-        .header("X-Zenkai-Barrier", "zenkai-barrier-apk-2026-v1")
         .header("Referer", format!("{base}/"))
         .header("User-Agent", DESKTOP_CHROME_UA)
         .query(&[
@@ -727,5 +762,39 @@ mod tests {
                 "must filter out unsafe subtitle URL: {bad}"
             );
         }
+    }
+
+    #[test]
+    fn bounded_asset_read_enforces_32_mib_size_limit() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let srv = tokio::spawn(async move {
+                if let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = [0u8; 512];
+                    let _ = sock.read(&mut buf).await;
+                    let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 33554433\r\nConnection: close\r\n\r\n";
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            });
+
+            let client = crate::safe_http_client(5).unwrap();
+            let resp = client.get(format!("http://{addr}/oversized.bin")).send().await.unwrap();
+            let err = crate::read_response_bytes_bounded(resp, 32 * 1024 * 1024)
+                .await
+                .unwrap_err();
+            srv.abort();
+            assert!(
+                err.to_string().contains("33554432") || err.to_string().to_lowercase().contains("limit"),
+                "expected 32 MiB size limit error, got: {err}"
+            );
+
+            // proxy_fetch_asset must still reject localhost SSRF fail-closed
+            assert!(proxy_fetch_asset(&format!("http://{addr}/oversized.bin"), None).await.is_err());
+        });
     }
 }

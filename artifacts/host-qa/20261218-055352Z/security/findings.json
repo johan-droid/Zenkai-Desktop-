@@ -1,0 +1,240 @@
+{
+  "candidate": {
+    "captured_utc": "2026-12-18T06:03:55Z",
+    "hostname": "pop-os",
+    "branch": "integration/web-upstream-202612",
+    "head": "fea47ba2d2a8d6f4edf67a404db61d135f8b9e7c",
+    "worktree_dirty_entries": 72,
+    "worktree_diff_sha256": "0ac4ff6bdac11fdcfe11a9d51fbeda4d72d7aac8cc9ff29eee1a8a07ec44c0e8",
+    "production_appimage_sha256": "c832bacac4a4195b625472a50f8ee10c04cdfe5347c310ec3c3fbf2721574152",
+    "built_candidate": {
+      "rust_binary": {
+        "path": "rust/target/debug/zenkai-ui",
+        "sha256": "721a18e40498a3bd57e80ebd00ccd39036c39d5c5e0a8d22c03b65b748e86534"
+      },
+      "electron_main": {
+        "path": "out/main/index.js",
+        "sha256": "fb27ae2ac3100aca3857556a0af812625e0df9ba4bf58291cc00feba1d6a3ad3"
+      },
+      "electron_preload": {
+        "path": "out/preload/index.js",
+        "sha256": "c827c3993fa39a58e1eacefff97a99750cb9993a7337a4ac00b889d7d5e56b2e"
+      }
+    }
+  },
+  "scope": {
+    "static_review": "complete",
+    "targeted_unit_tests": "5 files / 34 tests passed, exit 0",
+    "runtime_candidate_probes": "executed 2026-12-18T06:39Z-06:56Z in isolated /tmp/hostqa-agent7-* dirs; server 37/37, Electron 42/42, Rust socket probe completed",
+    "production_profile_modified": false,
+    "source_config_modified": false,
+    "runtime_evidence": "runtime-evidence.md; runtime-server-probe.txt; runtime-electron-probe.txt; runtime-rust-socket-probe.txt",
+    "hardware_physical_verification": "not claimed"
+  },
+  "findings": [
+    {
+      "id": "SEC-01",
+      "title": "Electron trusts every file: URL for navigation, popups, and IPC sender validation",
+      "severity": "Medium",
+      "status": "runtime-confirmed",
+      "locations": [
+        "src/main/security.ts:51-60",
+        "src/main/security.ts:185-195",
+        "src/main/ipc/index.ts:12-17",
+        "src/main/window.ts:173-181",
+        "src/preload/index.ts:23-77"
+      ],
+      "evidence": "isAllowedOrigin returns true for any file: URL; will-navigate allows it; setWindowOpenHandler allows it; IPC wrapper accepts any sender whose URL passes isAllowedOrigin. Preload exposes typed window.zenkai bridge to the main frame.",
+      "impact": "Any local HTML/file content loaded into the main window would be treated as trusted and receive the privileged preload bridge. Runtime reachability via external-to-file navigation/popup was not tested.",
+      "recommendation": "Restrict file: trust to the exact active renderer path/canonical directory; reject other file: URLs in navigation, window-open, and IPC origin checks; add runtime navigation/popup/IPC tests with an isolated profile.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "Isolated built Electron candidate allowed in-app navigation and window.open to arbitrary local file:// HTML, injecting the preload bridge (window.zenkai) into that page; https/http external opens went only to the xdg-open shim and data: navigation/popup were denied.",
+      "runtime_artifact": "runtime-electron-probe.txt (file navigation/popup checks; untrusted data frame check; prefs/sandbox checks)"
+    },
+    {
+      "id": "SEC-02",
+      "title": "IPC sender validation only wraps ipcMain.handle and fails open when senderFrame.url is absent",
+      "severity": "Low",
+      "status": "runtime-confirmed; root cause expanded in SEC-09",
+      "locations": [
+        "src/main/ipc/index.ts:6-18",
+        "src/main/ipc/window.ipc.ts:5",
+        "src/main/ipc/playback.ipc.ts:9-14",
+        "src/preload/index.ts:34",
+        "src/preload/index.ts:75-77"
+      ],
+      "evidence": "Wrapper checks only `if (senderUrl && !isAllowedOrigin(senderUrl))`; ipcMain.on channels window:loadWebPortal and playback:state are not wrapped.",
+      "impact": "Messages from unvalidated frames or when senderFrame.url is unavailable bypass sender-origin checks; current exposed impact is limited to triggering web-portal load/external open and spoofing playback state, but the pattern is unsafe for future ipcMain.on handlers.",
+      "recommendation": "Validate all IPC entry points (handle and on) with fail-closed senderFrame.webContents/origin checks; reject missing senderFrame.url instead of allowing it.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "A data: frame with the candidate preload invoked app:version (1.3.0) and settings:get (12 keys) without rejection; main log had 0 \"Rejected IPC\" lines. Built bundle installs the wrapper after all 25 ipcMain.handle registrations, so none are wrapped; ipcMain.on channels remain unwrapped by design.",
+      "runtime_artifact": "runtime-electron-probe.txt (untrusted_ipc_probe; IPC wrapper rejection count); runtime-evidence.md SEC-09 bundle ordering"
+    },
+    {
+      "id": "SEC-03",
+      "title": "Server shield/barrier relies on public hardcoded defaults, wildcard *.pages.dev trust, and spoofable embed headers",
+      "severity": "Medium",
+      "status": "runtime-confirmed",
+      "locations": [
+        "server/shield.js:10",
+        "server/shield.js:122-145",
+        "server/shield.js:160",
+        "server/shield.js:193-210",
+        "src/shared/config.ts:15-16",
+        "src/renderer/src/lib/shield.ts:11",
+        "src/preload/index.ts:18-20"
+      ],
+      "evidence": "isApkAuthorized accepts the hardcoded default barrier token even when ZENKAI_BARRIER is configured; isAllowedDomain accepts any *.pages.dev and *.zenkai.cfd; missing SHIELD_SECRET falls back to a hardcoded HMAC secret; isEmbedReq is true on X-Zenkai-Embed header or any Referer containing /embed, causing shield bypass to stream/embed/movies/server endpoints; barrier token is shipped in client code.",
+      "impact": "The claimed official-Web/APK barrier and proof-of-work token gate can be bypassed by clients that know the public token/source or that supply spoofed headers; rate limiting remains the only practical control for some paths.",
+      "recommendation": "Remove hardcoded secret fallbacks (fail closed if env secrets are missing); rotate and stop accepting the legacy default barrier token; restrict domain checks to exact production hosts; do not rely on referer/header heuristics for authorization; require real signed/shield tokens server-side.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "Server probe confirmed missing env secrets + hardcoded default barrier token yields ALLOW; default barrier token still accepted when configured env barrier differs; configured env barrier accepted; spoofed Referer containing /embed bypasses shield without Origin, while X-Zenkai-Embed header alone did not bypass shield; evil Origin with /embed referer was barrier-blocked 403.",
+      "runtime_artifact": "runtime-server-probe.txt (shield checks; summary 37/37)"
+    },
+    {
+      "id": "SEC-04",
+      "title": "Public /proxy endpoint has a heuristic target allowlist and wildcard CORS",
+      "severity": "Medium",
+      "status": "runtime-confirmed (DNS rebinding/TOCTOU still untested)",
+      "locations": [
+        "server/shield.js:196-199",
+        "server/handler.js:43-49",
+        "server/handler.js:252-270",
+        "server/handler.js:779",
+        "server/ssrf.js:211-268"
+      ],
+      "evidence": "Shield returns null for every /proxy request (after rate limit). validateProxyUrl accepts any host matching keyword regexes (cdn/stream/video/...), any path containing stream/anime/subtitles/sora, or media extensions, in addition to ALLOWED_STREAM_DOMAINS. Responses use CORS Access-Control-Allow-Origin: *. assertSafeUrl blocks private/loopback IP literals and DNS answers at validation time.",
+      "impact": "The proxy acts as an unauthenticated relay for arbitrary public internet targets matching loose heuristics, contrary to the intended streaming-domain allowlist. Static SSRF checks block obvious private targets, but DNS re-resolution between validation and fetch (DNS rebinding TOCTOU) remains to be tested at runtime.",
+      "recommendation": "Replace heuristic validation with strict allowlisted host/domain matching; require a valid shield token or signed request for /proxy; remove wildcard CORS if browser embedding does not require it; pin DNS resolution/connection or validate resolved IPs at egress; add runtime SSRF/DNS-rebinding tests.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "Shield returned null for /proxy (unauthenticated). validateProxyUrl accepted plain http and loose media-keyword hosts/paths. Handler /proxy rejected loopback, localhost, and metadata targets with 403 before fetch (sinkHits=0). /api/ and /proxy errors returned wildcard CORS * and Allow-Private-Network: true. No live external target fetch or DNS-rebinding test was performed.",
+      "runtime_artifact": "runtime-server-probe.txt (proxy/CORS/SSRF checks; sinkHits=0)"
+    },
+    {
+      "id": "SEC-05",
+      "title": "/api/stream private-extraction guard is spoofable by headers/referer",
+      "severity": "Low",
+      "status": "runtime-confirmed",
+      "locations": [
+        "server/handler.js:813-837"
+      ],
+      "evidence": "isEmbedPlayer becomes true when request host is localhost/127.0.0.1/*.zenkai.cfd, Referer contains /embed, /watch, localhost, 127.0.0.1, zenkai.cfd, or X-Zenkai-Embed header is present; when true, both Origin and Sec-Fetch-Site: cross-site checks are skipped.",
+      "impact": "The code comment says direct stream extraction is private, but any client can satisfy the condition with X-Zenkai-Embed: 1 or a crafted Referer; this is not an authentication boundary.",
+      "recommendation": "Treat stream endpoint as public unless protected by real auth; if privacy is required, implement server-verifiable signed tokens/embed sessions rather than header/referer heuristics.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "Without spoof, /api/stream returned 403 private extraction. X-Zenkai-Embed: 1 alone skipped the handler guard to 400 Missing id or title; combined /embed Referer spoof bypassed shield and handler guard on the configured-env server path.",
+      "runtime_artifact": "runtime-server-probe.txt (/api/stream and combined spoof checks)"
+    },
+    {
+      "id": "SEC-06",
+      "title": "Renderer OTA updater trusts SHA-256 from an unsigned manifest (currently no production caller found)",
+      "severity": "Medium",
+      "status": "runtime-confirmed dormant; update signature integration untested",
+      "locations": [
+        "src/main/renderer-updater.ts:7-37",
+        "src/main/renderer-updater.ts:65-75",
+        "src/main/renderer-updater.ts:105-157",
+        "src/main/window.ts:4-6"
+      ],
+      "evidence": "fetchManifest downloads JSON from pages.dev URLs, schema has artifactUrl + sha256 only, downloadAndStageRenderer downloads artifact and compares SHA-256 against manifest.sha256 from the same unsigned document, activateStagedRenderer stages it into userData/renderer-updates/active which getActiveRendererPath loads. Grep of src/ found no call sites outside definitions/tests.",
+      "impact": "If enabled later, compromise of the manifest origin (or a TLS/origin compromise) would permit persistent arbitrary renderer code with the preload bridge. Currently latent because no production caller was found.",
+      "recommendation": "Require detached Ed25519 signature over the manifest (like the Rust updater keyring), anti-rollback/expiry, strict artifact origin allowlist, and runtime verification before enabling OTA renderer updates.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "Built out/main/index.js contains no fetchManifest/checkForRendererUpdate/downloadAndStageRenderer/activateStagedRenderer functions; isolated run logged 0 renderer-updater mentions and created no renderer-updates dir. Candidate ran unpackaged (app.isPackaged=false), matching the auto-updater early-return guard. No manifest/artifact signature test was run.",
+      "runtime_artifact": "runtime-electron-probe.txt (updater_probe; otaDirExists false; appIsPackaged false); runtime-evidence.md bundle scan"
+    },
+    {
+      "id": "SEC-07",
+      "title": "Hardcoded placeholder session token and unverified client auth storage posture",
+      "severity": "Low",
+      "status": "runtime-confirmed; authenticated storage untested",
+      "locations": [
+        "src/preload/index.ts:18-20",
+        "rust/crates/zenkai-ui/src/webview.rs:287-288",
+        "src/renderer/src/lib/shield.ts:11",
+        "src/renderer/src/lib/supabase.ts:1-13"
+      ],
+      "evidence": "Electron preload and Rust webview init script set zenkai_shield_token to a hardcoded placeholder literal and zenkai_shield_exp to ~10 years in the future. Supabase client is created at module scope with default client options (no custom storage/lock wiring in source).",
+      "impact": "The placeholder must never be treated as an auth secret; it only masks shield verification locally. Auth persistence/encryption in local storage was not runtime-inspected; at-rest token storage should be verified on the candidate with an isolated profile.",
+      "recommendation": "Remove fake token/expiry values or clearly separate a desktop client marker from auth; evaluate secure OS storage/short session lifetimes for auth tokens; runtime-inspect profile storage for token exposure; ensure logs never contain tokens.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "At DOMContentLoaded the candidate preload seeded sessionStorage zenkai_shield_token (len 21, placeholder) and zenkai_shield_exp (~3650 days) on the app page and on a fresh file:// page with the candidate preload. Later app-page snapshot no longer contained those keys. Fresh isolated profile had no other auth-token-like keys; deep-link sentinel was absent from session/local storage, logs, console, and a 328-file/10.7 MB disk scan of the isolated run dir.",
+      "runtime_artifact": "runtime-electron-probe.txt (storage_early_redacted; preload_file_storage_probe; isolated_run_disk_token_scan)"
+    },
+    {
+      "id": "SEC-08",
+      "title": "Rust single-instance Unix socket lacks explicit permissions/peer authentication and falls back to /tmp",
+      "severity": "Low",
+      "status": "runtime-confirmed; peer-credential and fallback /tmp runtime untested",
+      "locations": [
+        "rust/crates/zenkai-core/src/os_hooks.rs:28-33",
+        "rust/crates/zenkai-core/src/os_hooks.rs:59-82"
+      ],
+      "evidence": "Socket path is $XDG_RUNTIME_DIR/zenkai-desktop-instance.sock or /tmp/zenkai-desktop-instance.sock; listener removes existing path, binds without chmod 0600, accepts any connecting stream and parses up to 8192 bytes as deep link/focus.",
+      "impact": "If XDG_RUNTIME_DIR is unset and umask permits, or if another local process can access the socket, a local process could inject zenkai:// deep links (including auth callback payloads) or focus events. Same-user local processes already have broad access, so impact is bounded.",
+      "recommendation": "Fail closed or use a securely created runtime directory when XDG_RUNTIME_DIR is absent; set socket mode 0600; verify peer UID/SO_PEERCRED before accepting commands; validate source and token format.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "With isolated HOME/XDG_RUNTIME_DIR and no --data-dir, zenkai-ui created $XDG_RUNTIME_DIR/zenkai-desktop-instance.sock mode 775 (umask 0002) owner current user inside runtime dir mode 700. A second instance forwarded/exited 0 in 35 ms while primary stayed alive. SIGTERM left the socket file behind (exit 143) until next-launch unlink. No peer-credential runtime test or /tmp fallback launch was run; host global /tmp socket was not touched.",
+      "runtime_artifact": "runtime-rust-socket-probe.txt (socket stat; second_instance_exit=0 elapsed_ms=35; socket_after_primary_exit=exists)"
+    },
+    {
+      "id": "SEC-09",
+      "title": "Built Electron candidate installs IPC sender-validation wrapper after all ipcMain.handle registrations, leaving all invoke handlers unwrapped",
+      "severity": "Medium",
+      "status": "runtime-confirmed (requires untrusted content in a preload-bearing window; no remote vector demonstrated)",
+      "locations": [
+        "src/main/ipc/index.ts:5-35",
+        "src/main/ipc/index.ts:38-48",
+        "out/main/index.js:4235-4242",
+        "out/main/index.js:526",
+        "out/main/index.js:2576-2586",
+        "out/main/index.js:3996"
+      ],
+      "evidence": "ESM static imports in src/main/ipc/index.ts (lines 38-47) evaluate handler modules before the module body assigns ipcMain.handle, so the origin wrapper runs after all 25 invoke handlers are registered. Built bundle confirms 25 electron.ipcMain.handle registrations at lines 526-3996 before the wrapper at line 4235. Runtime: a data: BrowserWindow using out/preload/index.js called window.zenkai.app.version() and window.zenkai.settings.get() successfully; main log contained 0 Rejected IPC lines.",
+      "impact": "Sender-origin validation is ineffective for every ipcMain.handle channel in the built candidate; an attacker-controlled file:// or data: page loaded with the preload bridge can call privileged settings/downloads/rpc/updater/openFile handlers. Combined with SEC-01 file:// trust this is a defense-in-depth bypass; direct remote delivery to a preload-bearing window was not demonstrated.",
+      "recommendation": "Split wrapper installation into a module evaluated before handler modules (or apply the origin check inside a registration helper passed to each handler); wrap ipcMain.on as well; fail closed when event.senderFrame or senderFrame.url is null; add a runtime integration test that asserts an untrusted frame is rejected on every IPC channel.",
+      "runtime_confirmed": true,
+      "runtime_evidence": "runtime-electron-probe.txt (untrusted_ipc_probe: bridge=true, versionRejected=false, version=1.3.0, settingsOk=true, settingsKeys=12, senderUrlScheme=data:; rejection_log_lines=0); runtime-evidence.md (bundle line scan)",
+      "runtime_artifact": "runtime-electron-probe.txt; runtime-evidence.md"
+    }
+  ],
+  "other_observations": [
+    {
+      "id": "OBS-01",
+      "title": "Electron openFile extension blocklist differs from Rust and omits .desktop",
+      "locations": [
+        "src/main/ipc/open-file.ipc.ts:10-62",
+        "rust/crates/zenkai-core/src/security.rs:166-173"
+      ],
+      "note": "Electron list includes common scripts/binaries and .app but not .desktop; Rust list includes desktop. Still NOT runtime-tested in this pass; impact depends on OS shell.openPath/open behavior."
+    },
+    {
+      "id": "OBS-02",
+      "title": "CSP permits unsafe-inline scripts and CSP injection only observed for app-origin responses",
+      "locations": [
+        "src/main/security.ts:13-17",
+        "src/main/security.ts:290-306",
+        "src/renderer/index.html:6"
+      ],
+      "note": "CSP meta tag is present in renderer HTML too. Still NOT runtime-tested for file:// response headers/enforcement; consider removing unsafe-inline where feasible."
+    },
+    {
+      "id": "OBS-03",
+      "title": "Deep-link auth token is broadcast to every BrowserWindow and token validity is delegated to renderer/Supabase",
+      "locations": [
+        "src/main/protocol.ts:33-70",
+        "src/renderer/src/context/AuthContext.tsx:146-172"
+      ],
+      "note": "Runtime probe confirmed deep-link token log/storage/disk redaction in the fresh isolated profile (no sentinel found). Broadcast to multiple windows and auth token validity/login-CSRF/state/PKCE remain untested."
+    },
+    {
+      "id": "OBS-04",
+      "title": "Rust single-instance socket file remains after SIGTERM in isolated probe",
+      "locations": [
+        "rust/crates/zenkai-ui/src/webview.rs:531-533",
+        "rust/crates/zenkai-core/src/os_hooks.rs:64"
+      ],
+      "note": "Isolated runtime probe: primary exited 143 after SIGTERM and the socket file still existed in the isolated runtime dir; next startup unlinks the path before bind. Not a standalone vulnerability; graceful cleanup handler was not reached on signal termination."
+    }
+  ]
+}

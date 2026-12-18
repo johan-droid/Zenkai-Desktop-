@@ -1,0 +1,90 @@
+2026-12-18T08:16:40Z
+fea47ba2d2a8d6f4edf67a404db61d135f8b9e7c
+## integration/web-upstream-202612
+ M docs/releases/INSTALLATION_GUIDE.md
+ M docs/releases/PLATFORM_PACKAGING.md
+ M docs/releases/RELEASE_CHECKLIST.md
+ M docs/releases/UPDATE_ARCHITECTURE.md
+ M qa/registry/components.json
+ M rust/Cargo.lock
+ M rust/crates/zenkai-api/Cargo.toml
+ M rust/crates/zenkai-api/src/anime_stream.rs
+ M rust/crates/zenkai-api/src/lib.rs
+ M rust/crates/zenkai-core/src/os_hooks.rs
+ M rust/crates/zenkai-core/src/platform.rs
+ M rust/crates/zenkai-core/src/security.rs
+ M rust/crates/zenkai-core/src/storage.rs
+ M rust/crates/zenkai-core/src/updater.rs
+ M rust/crates/zenkai-gpu/src/lib.rs
+ M rust/crates/zenkai-media/examples/endurance.rs
+ M rust/crates/zenkai-media/src/mpv.rs
+ M rust/crates/zenkai-ui/src/bridge.rs
+ M rust/crates/zenkai-ui/src/main.rs
+ M rust/crates/zenkai-ui/src/webview.rs
+ M rust/scripts/package_linux.sh
+ M server/shield.js
+ M server/ssrf.js
+ M src/main/downloads/manager.ts
+ M src/main/downloads/subtitles.ts
+ M src/main/gpu.ts
+ M src/main/index.ts
+ M src/main/ipc/downloads.ipc.ts
+ M src/main/ipc/index.ts
+ M src/main/ipc/settings.ipc.ts
+ M src/main/logger.ts
+ M src/main/protocol.ts
+ M src/main/security.ts
+ M src/renderer/src/components/AnimeHoverPreview.tsx
+ M src/renderer/src/components/DesktopSettingsCard.tsx
+ M src/renderer/src/components/DesktopSidebar.tsx
+ M src/renderer/src/components/NativePlayerView.tsx
+ M src/renderer/src/components/SearchModal.tsx
+ M src/renderer/src/components/UpdatePrompt.tsx
+ M src/renderer/src/context/AuthContext.tsx
+ M src/renderer/src/env.d.ts
+ M src/renderer/src/lib/library.ts
+ M src/renderer/src/lib/nativePlayer.ts
+ M src/renderer/src/lib/sync.ts
+ M src/renderer/src/pages/HomePage.tsx
+ M src/renderer/src/pages/MovieWatchPage.tsx
+ M src/renderer/src/pages/MoviesBrowsePage.tsx
+ M src/renderer/src/pages/NovelDetailsPage.tsx
+ M src/renderer/src/pages/WatchPage.tsx
+ M src/shared/ipc-contract.ts
+ M tests/unit/gpu.test.ts
+ M tests/unit/native-player.test.ts
+ M tests/unit/ssrf-maturity.test.ts
+?? artifacts/
+?? docs/audit/UPSTREAM_INTEGRATION_SECURITY.md
+?? docs/qa/ACCOUNT_SYNC_FINAL.md
+?? docs/qa/CATALOGUE_UI_FINAL.md
+?? docs/qa/FINAL_EXECUTION_BASELINE.md
+?? docs/qa/LINUX_RUNTIME_AND_RELEASE_FINAL.md
+?? docs/qa/NATIVE_PLAYBACK_FINAL.md
+?? docs/qa/TYPESCRIPT_AND_BUILD_FINAL.md
+?? docs/qa/host/
+?? docs/releases/MACOS_RELEASE_READINESS.md
+?? docs/releases/V1.3.1_FINAL_QUALIFICATION.md
+?? docs/roadmap/
+?? docs/security/
+?? rust/crates/zenkai-api/src/auth.rs
+?? rust/crates/zenkai-api/src/home.rs
+?? rust/crates/zenkai-api/src/library.rs
+?? rust/crates/zenkai-api/src/progress.rs
+?? rust/crates/zenkai-api/src/schedule.rs
+?? src/main/api/ssrf.ts
+?? tests/unit/auth-sync-safety.test.ts
+?? tests/unit/catalogue-ui-safety.test.ts
+?? tests/unit/native-player-fixes.test.ts
+?? tests/unit/security-hardening-fixes.test.ts
+?? tests/unit/shield-server.test.ts
+?? tests/unit/update-prompt-contract.test.ts
+c6aef83ba5c651adf81712145e9d7d1359fe752f7706272873a3b2414da4b1f3  server/shield.js
+4a5a45f6a293d9d9ac40cb14af03d2e1339c4fcdcd8a5beaa4c5afd79ba231fb  server/ssrf.js
+60e9dc94711c1b96e07ec5ab854c75c1332ec6a028029174dd36f68b8896791d  server/handler.js
+d54f681ade279c0291677c28bd513b231d10ce565c1a2251b76221eac0cbb1df  tests/unit/shield-server.test.ts
+8cf071f238f2982954db7dc07cd987bfca7dcc8aca1631e0d643ce264e2d74cd  tests/unit/ssrf-maturity.test.ts
+9bed273f453dda779146f5463de7aed4ad3eb866e1c6f42b598aecee024e5842  artifacts/host-qa/security-closure-20261218-081640/provenance/preexisting-relevant.diff
+tracked diff sha256: 7eed4cfd62de9473dba08d260bb0af53393f1fab8856dd6cc68453e9a7d782e7
+untracked path manifest sha256: a1ca25902f40b4a6514054d61f99805c3e58896d6916a18543bf984954da77ca
+fd5aa34b5ec7c14e025e3086e20ca1917096928e1c1f1cab85ddae234fa3dd00  artifacts/host-qa/security-closure-20261218-081640/provenance/local-env-presence.txt

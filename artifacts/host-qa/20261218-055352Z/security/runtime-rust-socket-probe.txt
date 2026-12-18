@@ -1,0 +1,21 @@
+# Agent 7 isolated Rust single-instance socket probe
+timestamp_utc=2026-12-18T06:55:34.678Z
+isolated_tmp=/tmp/hostqa-agent7-rust/run-tOeOKz
+umask=0002
+candidate=rust/target/debug/zenkai-ui --data-dir NOT passed; isolated HOME/XDG_DATA_HOME/XDG_RUNTIME_DIR
+primary_pid=1103150
+primary_alive=true
+socket_exists=true
+socket_path=/tmp/hostqa-agent7-rust/run-tOeOKz/runtime/zenkai-desktop-instance.sock type=socket mode=775 owner=ashutoshsahoo group=ashutoshsahoo
+socket_realpath=/tmp/hostqa-agent7-rust/run-tOeOKz/runtime/zenkai-desktop-instance.sock
+runtime_dir=/tmp/hostqa-agent7-rust/run-tOeOKz/runtime mode=700 owner=ashutoshsahoo group=ashutoshsahoo
+db_under_isolated_data=<run>/data/zenkai-desktop/zenkai.db-shm,<run>/data/zenkai-desktop/zenkai.db,<run>/data/zenkai-desktop/zenkai.db-wal,
+second_instance_exit=0 elapsed_ms=35
+second_instance_log_bytes=0
+primary_alive_after_second=true
+primary_exit_after_sigterm=143
+socket_after_primary_exit=exists
+primary_log_lines=2
+primary_log_sanitized_head=
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering

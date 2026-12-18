@@ -1,0 +1,185 @@
+=== date -u ===
+Fri Dec 18 06:05:22 UTC 2026
+
+=== uname -a ===
+Linux pop-os 7.2.15-76070215-generic #202611011338~1794956660~24.04~3bf1542 SMP PREEMPT_DYNAMIC Tue N x86_64 x86_64 x86_64 GNU/Linux
+
+=== hostname ===
+pop-os
+
+=== DMI / Laptop Model ===
+/sys/class/dmi/id/sys_vendor: HP
+/sys/class/dmi/id/product_name: HP Laptop 15s-eq2xxx
+/sys/class/dmi/id/product_version: 
+/sys/class/dmi/id/board_vendor: HP
+/sys/class/dmi/id/board_name: 887A
+/sys/class/dmi/id/bios_version: F.38
+
+=== /etc/os-release ===
+NAME="Pop!_OS"
+VERSION="24.04 LTS"
+ID=pop
+ID_LIKE="ubuntu debian"
+PRETTY_NAME="Pop!_OS 24.04 LTS"
+VERSION_ID="24.04"
+HOME_URL="https://pop.system76.com"
+SUPPORT_URL="https://support.system76.com"
+BUG_REPORT_URL="https://github.com/pop-os/pop/issues"
+PRIVACY_POLICY_URL="https://system76.com/privacy"
+VERSION_CODENAME=noble
+UBUNTU_CODENAME=noble
+LOGO=distributor-logo-pop-os
+
+=== lscpu ===
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           48 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  12
+On-line CPU(s) list:                     0-11
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD Ryzen 5 5500U with Radeon Graphics
+CPU family:                              23
+Model:                                   104
+Thread(s) per core:                      2
+Core(s) per socket:                      6
+Socket(s):                               1
+Stepping:                                1
+Frequency boost:                         enabled
+CPU(s) scaling MHz:                      99%
+CPU max MHz:                             4056.8191
+CPU min MHz:                             413.6370
+BogoMIPS:                                4192.18
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpb cat_l3 cdp_l3 hw_pstate ssbd mba ibrs ibpb stibp vmmcall fsgsbase bmi1 avx2 smep bmi2 cqm rdt_a rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif v_spec_ctrl umip rdpid overflow_recov succor smca
+Virtualization:                          AMD-V
+L1d cache:                               192 KiB (6 instances)
+L1i cache:                               192 KiB (6 instances)
+L2 cache:                                3 MiB (6 instances)
+L3 cache:                                8 MiB (2 instances)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-11
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Mitigation; untrained return thunk; SMT enabled with STIBP protection
+Vulnerability Spec rstack overflow:      Mitigation; Safe RET
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Retpolines; IBPB conditional; STIBP always-on; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspace
+
+=== free -h ===
+               total        used        free      shared  buff/cache   available
+Mem:            14Gi       8.7Gi       1.6Gi        74Mi       5.8Gi       6.2Gi
+Swap:           14Gi       5.0Gi         9Gi
+
+=== free -k ===
+               total        used        free      shared  buff/cache   available
+Mem:        15670428     9144892     1641128       76196     6079444     6525536
+Swap:       15670268     5224816    10445452
+
+=== lsblk ===
+NAME          SIZE TYPE FSTYPE MOUNTPOINT
+zram0        14.9G disk        [SWAP]
+nvme0n1     476.9G disk        
+├─nvme0n1p1   260M part vfat   
+├─nvme0n1p2    16M part        
+├─nvme0n1p3   199G part ntfs   
+├─nvme0n1p4  1021M part ntfs   
+├─nvme0n1p5 126.7G part ntfs   
+├─nvme0n1p6  1024M part vfat   /boot/efi
+└─nvme0n1p7   149G part ext4   /
+
+=== df -h ===
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs           1.5G  9.1M  1.5G   1% /run
+efivarfs        128K   49K   75K  40% /sys/firmware/efi/efivars
+/dev/nvme0n1p7  146G  136G  2.8G  99% /
+tmpfs           7.5G     0  7.5G   0% /dev/shm
+tmpfs           5.0M     0  5.0M   0% /run/lock
+tmpfs           7.5G     0  7.5G   0% /run/qemu
+/dev/nvme0n1p6 1022M  255M  768M  25% /boot/efi
+tmpfs           1.5G  248K  1.5G   1% /run/user/1000
+
+=== df -k / ===
+Filesystem     1K-blocks      Used Available Use% Mounted on
+/dev/nvme0n1p7 152674828 141966140   2880468  99% /
+
+=== df -B1 / ===
+Filesystem        1B-blocks         Used  Available Use% Mounted on
+/dev/nvme0n1p7 156339023872 145373327360 2949599232  99% /
+
+=== git rev-parse HEAD ===
+fea47ba2d2a8d6f4edf67a404db61d135f8b9e7c
+=== git rev-parse --abbrev-ref HEAD ===
+integration/web-upstream-202612
+=== git status --short (count and head) ===
+72
+ M docs/releases/INSTALLATION_GUIDE.md
+ M docs/releases/PLATFORM_PACKAGING.md
+ M docs/releases/RELEASE_CHECKLIST.md
+ M docs/releases/UPDATE_ARCHITECTURE.md
+ M qa/registry/components.json
+ M rust/Cargo.lock
+ M rust/crates/zenkai-api/Cargo.toml
+ M rust/crates/zenkai-api/src/anime_stream.rs
+ M rust/crates/zenkai-api/src/lib.rs
+ M rust/crates/zenkai-core/src/os_hooks.rs
+ M rust/crates/zenkai-core/src/platform.rs
+ M rust/crates/zenkai-core/src/security.rs
+ M rust/crates/zenkai-core/src/storage.rs
+ M rust/crates/zenkai-core/src/updater.rs
+ M rust/crates/zenkai-gpu/src/lib.rs
+ M rust/crates/zenkai-media/examples/endurance.rs
+ M rust/crates/zenkai-media/src/mpv.rs
+ M rust/crates/zenkai-ui/src/bridge.rs
+ M rust/crates/zenkai-ui/src/main.rs
+ M rust/crates/zenkai-ui/src/webview.rs
+ M rust/scripts/package_linux.sh
+ M src/main/downloads/manager.ts
+ M src/main/downloads/subtitles.ts
+ M src/main/index.ts
+ M src/main/ipc/downloads.ipc.ts
+ M src/main/ipc/index.ts
+ M src/main/ipc/settings.ipc.ts
+ M src/main/logger.ts
+ M src/main/protocol.ts
+ M src/main/security.ts
+ M src/renderer/src/components/AnimeHoverPreview.tsx
+ M src/renderer/src/components/DesktopSettingsCard.tsx
+ M src/renderer/src/components/DesktopSidebar.tsx
+ M src/renderer/src/components/NativePlayerView.tsx
+ M src/renderer/src/components/SearchModal.tsx
+ M src/renderer/src/components/UpdatePrompt.tsx
+ M src/renderer/src/context/AuthContext.tsx
+ M src/renderer/src/env.d.ts
+ M src/renderer/src/lib/library.ts
+ M src/renderer/src/lib/nativePlayer.ts
+
+=== production AppImage stat & sha256 (read-only) ===
+-rwxr-xr-x ashutoshsahoo:ashutoshsahoo 155106781 bytes 2026-12-17 23:26:36.438951212 +0530 /home/ashutoshsahoo/Applications/Zenkai/Zenkai-Desktop.AppImage
+c832bacac4a4195b625472a50f8ee10c04cdfe5347c310ec3c3fbf2721574152  /home/ashutoshsahoo/Applications/Zenkai/Zenkai-Desktop.AppImage
+
+=== artifacts/host-qa/20261218-055352Z/candidate/candidate-source.txt ===
+captured_utc=2026-12-18T06:03:55Z
+hostname=pop-os
+branch=integration/web-upstream-202612
+head=fea47ba2d2a8d6f4edf67a404db61d135f8b9e7c
+worktree_dirty_entries=72
+worktree_diff_sha256=0ac4ff6bdac11fdcfe11a9d51fbeda4d72d7aac8cc9ff29eee1a8a07ec44c0e8
+untracked_sha256=a3e5bd181428116ecf37b3539223a367e413c2712b8d0d1d685bb67de79ab6c0
+production_appimage_sha256=c832bacac4a4195b625472a50f8ee10c04cdfe5347c310ec3c3fbf2721574152
+disk_available_kb=2852576
+mem_available_kb=7127124
+
+=== current rendered host-identity label audit gap ===

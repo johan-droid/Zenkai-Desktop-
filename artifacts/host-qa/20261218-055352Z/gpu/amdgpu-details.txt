@@ -1,0 +1,406 @@
+=== date -u ===
+Fri Dec 18 06:05:58 UTC 2026
+
+=== uname -a ===
+Linux pop-os 7.2.15-76070215-generic #202611011338~1794956660~24.04~3bf1542 SMP PREEMPT_DYNAMIC Tue N x86_64 x86_64 x86_64 GNU/Linux
+
+=== lspci -nnk ===
+00:00.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne Root Complex [1022:1630]
+	Subsystem: Hewlett-Packard Company Renoir/Cezanne Root Complex [103c:887a]
+00:00.2 IOMMU [0806]: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne IOMMU [1022:1631]
+	Subsystem: Hewlett-Packard Company Renoir/Cezanne IOMMU [103c:887a]
+00:01.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir PCIe Dummy Host Bridge [1022:1632]
+00:02.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir PCIe Dummy Host Bridge [1022:1632]
+00:02.2 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne PCIe GPP Bridge [1022:1634]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne PCIe GPP Bridge [1022:1453]
+	Kernel driver in use: pcieport
+	Kernel modules: shpchp
+00:02.4 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne PCIe GPP Bridge [1022:1634]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne PCIe GPP Bridge [1022:1453]
+	Kernel driver in use: pcieport
+	Kernel modules: shpchp
+00:08.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir PCIe Dummy Host Bridge [1022:1632]
+00:08.1 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Renoir Internal PCIe GPP Bridge to Bus [1022:1635]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Renoir Internal PCIe GPP Bridge to Bus [1022:1635]
+	Kernel driver in use: pcieport
+	Kernel modules: shpchp
+00:14.0 SMBus [0c05]: Advanced Micro Devices, Inc. [AMD] FCH SMBus Controller [1022:790b] (rev 51)
+	Subsystem: Advanced Micro Devices, Inc. [AMD] FCH SMBus Controller [1022:790b]
+	Kernel driver in use: piix4_smbus
+	Kernel modules: i2c_piix4, sp5100_tco
+00:14.3 ISA bridge [0601]: Advanced Micro Devices, Inc. [AMD] FCH LPC Bridge [1022:790e] (rev 51)
+	Subsystem: Advanced Micro Devices, Inc. [AMD] FCH LPC Bridge [1022:790e]
+00:18.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 0 [1022:1448]
+00:18.1 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 1 [1022:1449]
+00:18.2 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 2 [1022:144a]
+00:18.3 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 3 [1022:144b]
+	Kernel driver in use: k10temp
+	Kernel modules: k10temp
+00:18.4 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 4 [1022:144c]
+00:18.5 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 5 [1022:144d]
+00:18.6 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 6 [1022:144e]
+00:18.7 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Renoir Device 24: Function 7 [1022:144f]
+01:00.0 Network controller [0280]: Realtek Semiconductor Co., Ltd. RTL8822CE 802.11ac PCIe Wireless Network Adapter [10ec:c822]
+	DeviceName: Realtek Wireless LAN + BT
+	Subsystem: Hewlett-Packard Company RTL8822CE 802.11ac PCIe Wireless Network Adapter [103c:85f7]
+	Kernel driver in use: rtw88_8822ce
+	Kernel modules: rtw88_8822ce
+02:00.0 Non-Volatile memory controller [0108]: SK hynix Gold P31/BC711/PC711 NVMe Solid State Drive [1c5c:174a]
+	Subsystem: SK hynix Gold P31/BC711/PC711 NVMe Solid State Drive [1c5c:174a]
+	Kernel driver in use: nvme
+	Kernel modules: nvme
+03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Lucienne [1002:164c] (rev c2)
+	DeviceName:  Onboard IGD
+	Subsystem: Hewlett-Packard Company Lucienne [103c:887a]
+	Kernel driver in use: amdgpu
+	Kernel modules: amdgpu
+03:00.1 Audio device [0403]: Advanced Micro Devices, Inc. [AMD/ATI] Renoir Radeon High Definition Audio Controller [1002:1637]
+	Subsystem: Hewlett-Packard Company Renoir Radeon High Definition Audio Controller [103c:887a]
+	Kernel driver in use: snd_hda_intel
+	Kernel modules: snd_hda_intel
+03:00.2 Encryption controller [1080]: Advanced Micro Devices, Inc. [AMD] Family 17h (Models 10h-1fh) Platform Security Processor [1022:15df]
+	Subsystem: Hewlett-Packard Company Family 17h (Models 10h-1fh) Platform Security Processor [103c:887a]
+	Kernel driver in use: ccp
+	Kernel modules: ccp
+03:00.3 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne USB 3.1 [1022:1639]
+	Subsystem: Hewlett-Packard Company Renoir/Cezanne USB 3.1 [103c:887a]
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+03:00.4 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Renoir/Cezanne USB 3.1 [1022:1639]
+	Subsystem: Hewlett-Packard Company Renoir/Cezanne USB 3.1 [103c:887a]
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+03:00.5 Multimedia controller [0480]: Advanced Micro Devices, Inc. [AMD] ACP/ACP3X/ACP6x Audio Coprocessor [1022:15e2] (rev 01)
+	Subsystem: Hewlett-Packard Company ACP/ACP3X/ACP6x Audio Coprocessor [103c:887a]
+	Kernel driver in use: snd_rn_pci_acp3x
+	Kernel modules: snd_pci_acp3x, snd_rn_pci_acp3x, snd_pci_acp5x, snd_pci_acp6x, snd_acp_pci, snd_pci_ps, snd_pci_acp7x, snd_sof_amd_renoir, snd_sof_amd_rembrandt, snd_sof_amd_vangogh, snd_sof_amd_acp63, snd_sof_amd_acp70
+03:00.6 Audio device [0403]: Advanced Micro Devices, Inc. [AMD] Family 17h/19h HD Audio Controller [1022:15e3]
+	Subsystem: Hewlett-Packard Company Family 17h/19h HD Audio Controller [103c:887a]
+	Kernel driver in use: snd_hda_intel
+	Kernel modules: snd_hda_intel
+
+=== ls -la /dev/dri/ ===
+total 0
+drwxr-xr-x   3 root root        100 Dec 17 00:54 .
+drwxr-xr-x  20 root root       4480 Dec 17 00:54 ..
+drwxr-xr-x   2 root root         80 Dec 17 00:54 by-path
+crw-rw----+  1 root video  226,   1 Dec 18 11:20 card1
+crw-rw----+  1 root render 226, 128 Dec 17 00:54 renderD128
+
+=== User ID & Groups ===
+uid=1000(ashutoshsahoo) gid=1000(ashutoshsahoo) groups=1000(ashutoshsahoo),4(adm),27(sudo),107(lpadmin),121(docker)
+
+=== /dev/dri render-node & card permissions ===
+/dev/dri/renderD128 mode=660 (crw-rw----) owner=root:render
+/dev/dri/card1 mode=660 (crw-rw----) owner=root:video
+/dev/dri/renderD128: current user read/write OK
+/dev/dri/card1: current user read/write OK
+
+=== getfacl /dev/dri/card1 /dev/dri/renderD128 ===
+getfacl: Removing leading '/' from absolute path names
+# file: dev/dri/card1
+# owner: root
+# group: video
+user::rw-
+user:ashutoshsahoo:rw-
+group::rw-
+mask::rw-
+other::---
+
+# file: dev/dri/renderD128
+# owner: root
+# group: render
+user::rw-
+user:ashutoshsahoo:rw-
+group::rw-
+mask::rw-
+other::---
+
+
+=== /sys/class/drm/card*/device/ attributes ===
+--- card1 ---
+  driver link: /sys/bus/pci/drivers/amdgpu
+  [vendor]:
+    0x1002
+  [device]:
+    0x164c
+  [subsystem_vendor]:
+    0x103c
+  [subsystem_device]:
+    0x887a
+  [revision]:
+    0xc2
+  [class]:
+    0x030000
+  [uevent]:
+    DRIVER=amdgpu
+    PCI_CLASS=30000
+    PCI_ID=1002:164C
+    PCI_SUBSYS_ID=103C:887A
+    PCI_SLOT_NAME=0000:03:00.0
+    MODALIAS=pci:v00001002d0000164Csv0000103Csd0000887Abc03sc00i00
+  [gpu_busy_percent]:
+    30
+  [mem_info_vram_total]:
+    536870912
+  [mem_info_vram_used]:
+    517144576
+  [mem_info_vis_vram_total]:
+    536870912
+  [mem_info_vis_vram_used]:
+    517144576
+  [mem_info_gtt_total]:
+    8023257088
+  [mem_info_gtt_used]:
+    799387648
+  [power_dpm_state]:
+    performance
+  [power_dpm_force_performance_level]:
+    auto
+  [pp_dpm_sclk]:
+    0: 200Mhz *
+    1: 700Mhz 
+    2: 1800Mhz 
+  [pp_dpm_mclk]:
+    0: 400Mhz 
+    1: 800Mhz *
+    2: 1200Mhz 
+    3: 1333Mhz 
+  [pp_dpm_fclk]:
+    0: 400Mhz 
+    1: 800Mhz *
+    2: 1200Mhz 
+    3: 1333Mhz 
+  [pp_power_profile_mode]:
+     1 3D_FULL_SCREEN 
+     3          VIDEO 
+     4             VR 
+     5        COMPUTE 
+     6         CUSTOM 
+  [vbios_version]:
+    113-LUCIENNE-019
+  [fw_version/*]:
+    asd_fw_version: 0x21000115
+    ce_fw_version: 0x00000050
+    dmcub_fw_version: 0x0101002b
+    mec2_fw_version: 0x000001e3
+    mec_fw_version: 0x000001e3
+    me_fw_version: 0x000000a7
+    pfp_fw_version: 0x000000c5
+    rlc_fw_version: 0x0000003c
+    rlc_srlc_fw_version: 0x00000001
+    rlc_srlg_fw_version: 0x00000001
+    rlc_srls_fw_version: 0x00000001
+    sdma_fw_version: 0x00000028
+    smc_fw_version: 0x00375d00
+    vcn_fw_version: 0x0811800d
+
+=== /sys/bus/pci/drivers/amdgpu binding ===
+total 0
+lrwxrwxrwx 1 root root    0 Dec 18 11:35 0000:03:00.0 -> ../../../../devices/pci0000:00/0000:00:08.1/0000:03:00.0
+--w------- 1 root root 4096 Dec 18 11:35 bind
+lrwxrwxrwx 1 root root    0 Dec 18 11:35 module -> ../../../../module/amdgpu
+--w------- 1 root root 4096 Dec 18 11:35 new_id
+--w------- 1 root root 4096 Dec 18 11:35 remove_id
+--w------- 1 root root 4096 Dec 18 11:35 uevent
+--w------- 1 root root 4096 Dec 18 11:35 unbind
+0000:03:00.0 driver -> /sys/bus/pci/drivers/amdgpu
+
+=== Vulkan ICD manifests (/usr/share/vulkan/icd.d/) ===
+--- /usr/share/vulkan/icd.d/radeon_icd.json ---
+{
+    "ICD": {
+        "api_version": "1.4.354",
+        "library_path": "libvulkan_radeon.so"
+    },
+    "file_format_version": "1.0.1"
+}
+--- /usr/share/vulkan/icd.d/lvp_icd.json ---
+{
+    "ICD": {
+        "api_version": "1.4.354",
+        "library_path": "libvulkan_lvp.so"
+    },
+    "file_format_version": "1.0.1"
+}
+total 44
+drwxr-xr-x 2 root root 4096 Aug 27 01:02 .
+drwxr-xr-x 6 root root 4096 Dec  7 13:52 ..
+-rw-r--r-- 1 root root  137 Aug 24 19:37 asahi_icd.json
+-rw-r--r-- 1 root root  141 Aug 24 19:37 freedreno_icd.json
+-rw-r--r-- 1 root root  141 Aug 24 19:37 gfxstream_vk_icd.json
+-rw-r--r-- 1 root root  143 Aug 24 19:37 intel_hasvk_icd.json
+-rw-r--r-- 1 root root  137 Aug 24 19:37 intel_icd.json
+-rw-r--r-- 1 root root  135 Aug 24 19:37 lvp_icd.json
+-rw-r--r-- 1 root root  139 Aug 24 19:37 nouveau_icd.json
+-rw-r--r-- 1 root root  138 Aug 24 19:37 radeon_icd.json
+-rw-r--r-- 1 root root  138 Aug 24 19:37 virtio_icd.json
+
+=== vulkaninfo --summary ===
+==========
+VULKANINFO
+==========
+
+Vulkan Instance Version: 1.3.280
+
+
+Instance Extensions: count = 25
+-------------------------------
+VK_EXT_acquire_drm_display             : extension revision 1
+VK_EXT_acquire_xlib_display            : extension revision 1
+VK_EXT_debug_report                    : extension revision 10
+VK_EXT_debug_utils                     : extension revision 2
+VK_EXT_direct_mode_display             : extension revision 1
+VK_EXT_display_surface_counter         : extension revision 1
+VK_EXT_headless_surface                : extension revision 1
+VK_EXT_layer_settings                  : extension revision 2
+VK_EXT_surface_maintenance1            : extension revision 1
+VK_EXT_swapchain_colorspace            : extension revision 5
+VK_KHR_device_group_creation           : extension revision 1
+VK_KHR_display                         : extension revision 23
+VK_KHR_external_fence_capabilities     : extension revision 1
+VK_KHR_external_memory_capabilities    : extension revision 1
+VK_KHR_external_semaphore_capabilities : extension revision 1
+VK_KHR_get_display_properties2         : extension revision 1
+VK_KHR_get_physical_device_properties2 : extension revision 2
+VK_KHR_get_surface_capabilities2       : extension revision 1
+VK_KHR_portability_enumeration         : extension revision 1
+VK_KHR_surface                         : extension revision 25
+VK_KHR_surface_protected_capabilities  : extension revision 1
+VK_KHR_wayland_surface                 : extension revision 6
+VK_KHR_xcb_surface                     : extension revision 6
+VK_KHR_xlib_surface                    : extension revision 6
+VK_LUNARG_direct_driver_loading        : extension revision 1
+
+Instance Layers: count = 5
+--------------------------
+VK_LAYER_INTEL_nullhw       INTEL NULL HW                                                1.1.73   version 1
+VK_LAYER_MESA_anti_lag      Open-source implementation of the VK_AMD_anti_lag extension. 1.4.303  version 1
+VK_LAYER_MESA_device_select Linux device selection layer                                 1.4.303  version 1
+VK_LAYER_MESA_overlay       Mesa Overlay layer                                           1.4.303  version 1
+VK_LAYER_MESA_screenshot    Mesa Screenshot layer                                        1.4.303  version 1
+
+Devices:
+========
+GPU0:
+	apiVersion         = 1.4.354
+	driverVersion      = 26.1.6
+	vendorID           = 0x1002
+	deviceID           = 0x164c
+	deviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+	deviceName         = AMD Radeon Graphics (RADV RENOIR)
+	driverID           = DRIVER_ID_MESA_RADV
+	driverName         = radv
+	driverInfo         = Mesa 26.1.6-1pop0~1787580452~24.04~a5619ea
+	conformanceVersion = 1.4.0.0
+	deviceUUID         = 00000000-0300-0000-0000-000000000000
+	driverUUID         = 414d442d-4d45-5341-2d44-525600000000
+GPU1:
+	apiVersion         = 1.4.354
+	driverVersion      = 26.1.6
+	vendorID           = 0x10005
+	deviceID           = 0x0000
+	deviceType         = PHYSICAL_DEVICE_TYPE_CPU
+	deviceName         = llvmpipe (LLVM 20.1.2, 256 bits)
+	driverID           = DRIVER_ID_MESA_LLVMPIPE
+	driverName         = llvmpipe
+	driverInfo         = Mesa 26.1.6-1pop0~1787580452~24.04~a5619ea (LLVM 20.1.2)
+	conformanceVersion = 1.3.1.1
+	deviceUUID         = 6d657361-3236-2e31-2e36-2d31706f7000
+	driverUUID         = 6c6c766d-7069-7065-5555-494400000000
+
+=== glxinfo -B ===
+name of display: :1
+display: :1  screen: 0
+direct rendering: Yes
+Extended renderer info (GLX_MESA_query_renderer):
+    Vendor: AMD (0x1002)
+    Device: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic) (0x164c)
+    Version: 26.1.6
+    Accelerated: yes
+    Video memory: 512MB
+    Unified memory: yes
+    Preferred profile: core (0x1)
+    Max core profile version: 4.6
+    Max compat profile version: 4.6
+    Max GLES1 profile version: 1.1
+    Max GLES[23] profile version: 3.2
+Memory info (GL_ATI_meminfo):
+    VBO free memory - total: 20 MB, largest block: 20 MB
+    VBO free aux. memory - total: 6905 MB, largest block: 6905 MB
+    Texture free memory - total: 20 MB, largest block: 20 MB
+    Texture free aux. memory - total: 6905 MB, largest block: 6905 MB
+    Renderbuffer free memory - total: 20 MB, largest block: 20 MB
+    Renderbuffer free aux. memory - total: 6905 MB, largest block: 6905 MB
+Memory info (GL_NVX_gpu_memory_info):
+    Dedicated video memory: 512 MB
+    Total available memory: 8163 MB
+    Currently available dedicated video memory: 20 MB
+OpenGL vendor string: AMD
+OpenGL renderer string: AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic)
+OpenGL core profile version string: 4.6 (Core Profile) Mesa 26.1.6-1pop0~1787580452~24.04~a5619ea
+OpenGL core profile shading language version string: 4.60
+OpenGL core profile context flags: (none)
+OpenGL core profile profile mask: core profile
+
+OpenGL version string: 4.6 (Compatibility Profile) Mesa 26.1.6-1pop0~1787580452~24.04~a5619ea
+OpenGL shading language version string: 4.60
+OpenGL context flags: (none)
+OpenGL profile mask: compatibility profile
+
+OpenGL ES profile version string: OpenGL ES 3.2 Mesa 26.1.6-1pop0~1787580452~24.04~a5619ea
+OpenGL ES profile shading language version string: OpenGL ES GLSL ES 3.20
+
+
+=== vainfo ===
+libva info: VA-API version 1.20.0
+libva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+libva info: Found init function __vaDriverInit_1_20
+libva info: va_openDriver() returns 0
+vainfo: VA-API version: 1.20 (libva 2.12.0)
+vainfo: Driver version: Mesa Gallium driver 26.1.6-1pop0~1787580452~24.04~a5619ea for AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.2.15-76070215-generic)
+vainfo: Supported profile and entrypoints
+      VAProfileMPEG2Simple            :	VAEntrypointVLD
+      VAProfileMPEG2Main              :	VAEntrypointVLD
+      VAProfileVC1Simple              :	VAEntrypointVLD
+      VAProfileVC1Main                :	VAEntrypointVLD
+      VAProfileVC1Advanced            :	VAEntrypointVLD
+      VAProfileH264ConstrainedBaseline:	VAEntrypointVLD
+      VAProfileH264ConstrainedBaseline:	VAEntrypointEncSlice
+      VAProfileH264Main               :	VAEntrypointVLD
+      VAProfileH264Main               :	VAEntrypointEncSlice
+      VAProfileH264High               :	VAEntrypointVLD
+      VAProfileH264High               :	VAEntrypointEncSlice
+      VAProfileHEVCMain               :	VAEntrypointVLD
+      VAProfileHEVCMain               :	VAEntrypointEncSlice
+      VAProfileHEVCMain10             :	VAEntrypointVLD
+      VAProfileHEVCMain10             :	VAEntrypointEncSlice
+      VAProfileJPEGBaseline           :	VAEntrypointVLD
+      VAProfileVP9Profile0            :	VAEntrypointVLD
+      VAProfileVP9Profile2            :	VAEntrypointVLD
+      VAProfileNone                   :	VAEntrypointVideoProc
+
+=== Mesa / RADV / libmpv / WebKitGTK package versions ===
+ii  libdrm-amdgpu1:amd64                           2.4.134-3pop0~1787326260~24.04~3e90b25                amd64        Userspace interface to amdgpu-specific kernel DRM services -- runtime
+ii  libegl-mesa0:amd64                             26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the EGL API -- Mesa vendor library
+ii  libgl1-mesa-dri:amd64                          26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the OpenGL API -- DRI modules
+ii  libglx-mesa0:amd64                             26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        free implementation of the OpenGL API -- GLX vendor library
+ii  libmpv-dev:amd64                               0.37.0-1ubuntu4                                       amd64        video player based on MPlayer/mplayer2 (client library dev files)
+ii  libmpv2:amd64                                  0.37.0-1ubuntu4                                       amd64        video player based on MPlayer/mplayer2 (client library)
+ii  libva-dev:amd64                                2.20.0-2ubuntu0.2                                     amd64        Video Acceleration (VA) API for Linux -- development files
+ii  libva2:amd64                                   2.20.0-2ubuntu0.2                                     amd64        Video Acceleration (VA) API for Linux -- runtime
+ii  libvulkan-dev:amd64                            1.3.280.0-1pop1~1722439676~24.04~a41a7d6              amd64        Vulkan loader library -- development files
+ii  libvulkan1:amd64                               1.3.280.0-1pop1~1722439676~24.04~a41a7d6              amd64        Vulkan loader library
+ii  libwebkit2gtk-4.1-0:amd64                      2.52.6-0ubuntu0.24.04.2                               amd64        Web content engine library for GTK
+ii  libwebkit2gtk-4.1-dev                          2.52.6-0ubuntu0.24.04.2                               amd64        Web content engine library for GTK - development files
+ii  mesa-libgallium:amd64                          26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        shared infrastructure for Mesa drivers
+ii  mesa-va-drivers:amd64                          26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        Mesa VA-API graphics drivers - transitional package
+ii  mesa-vdpau-drivers:amd64                       26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        Mesa VDPAU graphics drivers - transitional package
+ii  mesa-vulkan-drivers:amd64                      26.1.6-1pop0~1787580452~24.04~a5619ea                 amd64        Mesa Vulkan graphics drivers
+ii  vulkan-tools                                   1.3.275.0+dfsg1-1                                     amd64        Miscellaneous Vulkan utilities
+
+=== Browser / WebGPU runtime caveats (observed) ===
+Google Chrome: Google Chrome 159.0.8154.107 
+WebKitGTK: 2.52.6
+Vulkan API/driver observed via vulkaninfo --summary above.
+No WebGPU adapter/runtime validation was run in this read-only hardware baseline capture.

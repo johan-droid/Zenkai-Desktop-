@@ -253,7 +253,7 @@
     "location": "src/renderer/src/components/NativePlayerView.tsx",
     "selector": "canvas[data-native-player], [data-native-player-overlay]",
     "interaction": "Open via 'Play with native player (libmpv)' (WatchPage/MovieWatchPage) or downloads 'Play' (DownloadsPage); transport controls drive window.zenkai.player.*",
-    "expectedStateChange": "Loads stream through player:load, draws RGBA frames from zenkai-app://localhost/__player-frame to canvas, exposes play/pause/seek/mute/speed/track selects and Zenkai Vision toggle; close tears the engine down via player:close",
+    "expectedStateChange": "Loads stream through player:load, draws RGBA frames from zenkai-app://localhost/__player-frame to canvas, exposes play/pause/seek/mute/volume/fullscreen/speed/track selects and Zenkai Vision toggle; close tears the engine down via player:close",
     "testFile": "tests/unit/native-player.test.ts",
     "testCase": "native player capability probe / nativePlayableSource / trackLabel",
     "gate": "GATE-MEDIA",

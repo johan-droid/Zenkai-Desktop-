@@ -1,0 +1,5 @@
+start_utc=2026-12-18T07:29:33Z
+command=ZENKAI_WEB_DIR=/home/ashutoshsahoo/Downloads/Zenkai Desktop/out/renderer ./rust/target/debug/zenkai-ui --route /browse --data-dir /tmp/hostqa-agent3-data
+pid=1143788
+end_utc=2026-12-18T07:30:35Z
+exit=0-or-signal

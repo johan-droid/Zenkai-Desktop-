@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUpDown, BookOpen, Search } from 'lucide-react'
 import { useAsync } from '../hooks/useAsync'
 import { useReading } from '../lib/reading'
 import { cn } from '../lib/utils'
-import { chapterUnit, fetchNovelChapters, fetchNovelDetail, isNovelSource, NOVEL_SOURCES, type NovelChapterRef, type NovelSource } from '../services/novel'
+import { chapterUnit, fetchNovelChapters, fetchNovelDetail, isNovelSource, NOVEL_SOURCES, type NovelChapterRef, type NovelDetail, type NovelSource } from '../services/novel'
 import { ErrorState } from '../components/ErrorState'
 import { Reveal } from '../components/Reveal'
 import { ShimmerButton } from '../components/ShimmerButton'
@@ -24,8 +24,33 @@ export default function NovelDetailsPage() {
 function Details({ source, slug }: { source: NovelSource; slug: string }) {
   const unit = chapterUnit(source)
   useMarkDetails()
-  const detail = useAsync(() => fetchNovelDetail(source, slug), [source, slug])
-  const chapters = useAsync(() => fetchNovelChapters(source, slug), [source, slug])
+  const detail = useAsync(async () => {
+    const raw = await fetchNovelDetail(source, slug)
+    const candidate = ((raw as unknown as { detail?: Partial<NovelDetail> })?.detail ?? raw) as Partial<NovelDetail> | null | undefined
+    if (!candidate || (!candidate.title && !candidate.slug)) {
+      throw new Error('Novel details were unavailable from this source.')
+    }
+    return {
+      slug: candidate.slug || slug,
+      title: candidate.title || slug.replace(/-/g, ' '),
+      cover: candidate.cover || '',
+      author: candidate.author || 'Unknown',
+      synopsis: typeof candidate.synopsis === 'string' ? candidate.synopsis : '',
+      genres: Array.isArray(candidate.genres) ? candidate.genres.filter((g): g is string => typeof g === 'string') : [],
+      source,
+    } satisfies NovelDetail
+  }, [source, slug])
+  const chapters = useAsync(async () => {
+    const raw = await fetchNovelChapters(source, slug)
+    const arr = Array.isArray(raw) ? raw : []
+    return arr
+      .filter((c): c is NovelChapterRef => Boolean(c && c.slug))
+      .map((c) => ({
+        ...c,
+        title: typeof c.title === 'string' ? c.title : '',
+        number: c.number != null ? String(c.number) : '?',
+      }))
+  }, [source, slug])
   const saved = useReading('novel').find((r) => r.id === `${source}:${slug}`)
 
   const [asc, setAsc] = useState(true)
@@ -55,10 +80,10 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
 
   const back = useSmartBack('/novel')
 
-  if (detail.error && !d)
+  if ((detail.error || (!detail.loading && !d)) && !d)
     return (
       <main className="grid min-h-[70svh] place-items-center px-4 pt-24">
-        <ErrorState message={detail.error.message} onRetry={detail.reload} />
+        <ErrorState message={detail.error?.message ?? 'Novel details were unavailable.'} onRetry={detail.reload} />
       </main>
     )
 
@@ -105,13 +130,15 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
                     {list.length > 0 && <> · {list.length.toLocaleString()} {unit}s</>}
                   </p>
 
-                  <ul className="mt-4 flex flex-wrap justify-center gap-2 md:justify-start">
-                    {d.genres.slice(0, 8).map((g) => (
-                      <li key={g} className="rounded-full border border-border bg-card/60 px-3 py-1 text-xs font-medium text-muted">
-                        {g}
-                      </li>
-                    ))}
-                  </ul>
+                  {d.genres.length > 0 && (
+                    <ul className="mt-4 flex flex-wrap justify-center gap-2 md:justify-start">
+                      {d.genres.slice(0, 8).map((g) => (
+                        <li key={g} className="rounded-full border border-border bg-card/60 px-3 py-1 text-xs font-medium text-muted">
+                          {g}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
                   <p className={cn('mt-5 whitespace-pre-line text-sm leading-relaxed text-muted', !open && long && 'line-clamp-5')}>{synopsis}</p>
                   {long && (
@@ -125,7 +152,9 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
                       <StarBorder to={resume}>
                         <BookOpen className="size-4" /> {saved ? `Continue · ${saved.label}` : source === 'lnori' ? 'Read volume 1' : 'Start reading'}
                       </StarBorder>
-                    ) : (
+                    ) : list.length === 0 ? (
+            <ErrorState message={`The source returned no ${unit}s for this title.`} onRetry={chapters.reload} />
+          ) : (
                       <span className="text-sm text-muted">{chapters.loading ? `Loading ${unit}s…` : `No ${unit}s found`}</span>
                     )}
                     <ShimmerButton variant="ghost" to="/novel">
@@ -176,6 +205,8 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
                 <Skeleton key={i} className="h-14 rounded-2xl" />
               ))}
             </div>
+          ) : list.length === 0 ? (
+            <ErrorState message={`The source returned no ${unit}s for this title.`} onRetry={chapters.reload} />
           ) : (
             <>
               {pages > 1 && (
@@ -202,7 +233,9 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
               )}
               {slice.length === 0 ? (
                 <p className="py-12 text-center text-sm text-muted">No {unit} matches “{filter}”.</p>
-              ) : (
+              ) : list.length === 0 ? (
+            <ErrorState message={`The source returned no ${unit}s for this title.`} onRetry={chapters.reload} />
+          ) : (
                 <ul className={cn('grid gap-2 sm:grid-cols-2', unit === 'volume' && 'grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5')}>
                   {slice.map((c) => {
                     const isLast = saved?.resume.endsWith(`/read/${encodeURIComponent(c.slug)}`)
@@ -216,7 +249,9 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
                             <div className="aspect-[2/3] w-full bg-card">
                               {c.cover ? (
                                 <img src={c.cover} alt={c.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} className="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
-                              ) : (
+                              ) : list.length === 0 ? (
+            <ErrorState message={`The source returned no ${unit}s for this title.`} onRetry={chapters.reload} />
+          ) : (
                                 <span className="grid size-full place-items-center font-display text-4xl font-black text-accent/60">{c.number}</span>
                               )}
                             </div>
@@ -226,7 +261,9 @@ function Details({ source, slug }: { source: NovelSource; slug: string }) {
                             </span>
                             {isLast && <span className="absolute right-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-fg">LAST READ</span>}
                           </Link>
-                        ) : (
+                        ) : list.length === 0 ? (
+            <ErrorState message={`The source returned no ${unit}s for this title.`} onRetry={chapters.reload} />
+          ) : (
                         <Link
                           to={`/novel/${source}/${encodeURIComponent(slug)}/read/${encodeURIComponent(c.slug)}`}
                           className={cn(

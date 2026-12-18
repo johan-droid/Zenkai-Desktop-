@@ -20,15 +20,48 @@ fn rss_kb() -> u64 {
 }
 
 fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .expect("usage: endurance <file> [secs]");
-    let secs: u64 = std::env::args()
-        .nth(2)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(180);
-    let mut mpv = MpvEngine::open(true).expect("libmpv init");
-    mpv.load(&path).expect("load");
+    let args: Vec<String> = std::env::args().collect();
+    let path = args.get(1).expect(
+        "usage: endurance <file> [secs] [--width W] [--height H] [--hwdec on|off] [--loop]",
+    );
+    let mut secs: u64 = 180;
+    let mut width: u32 = 320;
+    let mut height: u32 = 180;
+    let mut hwdec: bool = true;
+    let mut loop_file: bool = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--width" if i + 1 < args.len() => {
+                width = args[i + 1].parse().unwrap_or(320);
+                i += 2;
+            }
+            "--height" if i + 1 < args.len() => {
+                height = args[i + 1].parse().unwrap_or(180);
+                i += 2;
+            }
+            "--hwdec" if i + 1 < args.len() => {
+                hwdec = args[i + 1] != "off" && args[i + 1] != "false";
+                i += 2;
+            }
+            "--loop" => {
+                loop_file = true;
+                i += 1;
+            }
+            val => {
+                if let Ok(parsed) = val.parse::<u64>() {
+                    secs = parsed;
+                }
+                i += 1;
+            }
+        }
+    }
+    let mut mpv = MpvEngine::open(hwdec).expect("libmpv init");
+    mpv.set_prop("ao", "null").ok();
+    if loop_file {
+        mpv.set_prop("loop-file", "inf").ok();
+    }
+    mpv.load(path).expect("load");
     let mut loaded = false;
     for _ in 0..600 {
         mpv.poll_events(0.05);
@@ -45,7 +78,7 @@ fn main() {
     let mut dropped: f64 = -1.0;
     while t0.elapsed().as_secs() < secs {
         mpv.poll_events(0.01);
-        if mpv.render_rgba_frame(320, 180).is_ok() {
+        if mpv.render_rgba_frame(width, height).is_ok() {
             rendered += 1;
         }
         if last_report.elapsed().as_secs() >= 30 {

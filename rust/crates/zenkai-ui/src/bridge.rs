@@ -659,6 +659,7 @@ fn validate_download_dir(raw: &str) -> anyhow::Result<String> {
             "/sbin",
             "/usr",
             "/etc",
+            "/private/etc",
             "/lib",
             "/lib64",
             "/boot",
@@ -679,10 +680,13 @@ fn validate_download_dir(raw: &str) -> anyhow::Result<String> {
                 );
             }
         }
-        // Reject /var except macOS /var/folders (std::env::temp_dir() on macOS) and /var/tmp
-        if (resolved == Path::new("/var") || resolved.starts_with("/var"))
+        // Reject /var and macOS /private/var except /var/folders, /private/var/folders, /var/tmp, /private/var/tmp
+        if ((resolved == Path::new("/var") || resolved.starts_with("/var"))
             && !resolved.starts_with("/var/folders")
-            && !resolved.starts_with("/var/tmp")
+            && !resolved.starts_with("/var/tmp"))
+            || ((resolved == Path::new("/private/var") || resolved.starts_with("/private/var"))
+                && !resolved.starts_with("/private/var/folders")
+                && !resolved.starts_with("/private/var/tmp"))
         {
             anyhow::bail!("downloadDir cannot target system /var directory");
         }

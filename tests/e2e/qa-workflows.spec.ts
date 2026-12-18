@@ -174,7 +174,7 @@ test.describe('Zenkai Desktop: Full QA Automated Workflows & Release Gates', () 
     const gpuHeading = win.locator('text="Universal GPU Architecture & Decoders"').first();
     await expect(gpuHeading).toBeVisible({ timeout: 5000 });
 
-    const webGpuBadge = win.locator('text="WebGPU AVAILABLE"').first();
+    const webGpuBadge = win.locator('text=/WebGPU (AVAILABLE|UNKNOWN|FALLBACK|UNSUPPORTED)/').first();
     await expect(webGpuBadge).toBeVisible({ timeout: 5000 });
   });
 

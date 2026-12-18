@@ -62,15 +62,36 @@ test.afterAll(() => {
 async function launchApp() {
   const launchEnv: Record<string, string> = {
     ...(process.env as Record<string, string>),
-    ZENKAI_WEB_URL: STUB,
+    ZENKAI_DISABLE_STARTUP_UPDATE_CHECK: "1",
   };
   delete launchEnv.ELECTRON_RUN_AS_NODE;
+  delete launchEnv.ZENKAI_WEB_URL;
   const app = await electron.launch({
-    args: [mainPath],
+    args: ["--no-sandbox", mainPath],
     env: launchEnv,
   });
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded", { timeout: 20000 });
+  await page.evaluate((b64) => {
+    document.title = "Zenkai E2E";
+    if (!document.getElementById("v")) {
+      const v = document.createElement("video");
+      v.id = "v";
+      v.width = 64;
+      v.height = 64;
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      v.src = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
+      document.body.appendChild(v);
+    }
+    if (!document.getElementById("pip")) {
+      const btn = document.createElement("button");
+      btn.id = "pip";
+      btn.textContent = "pip";
+      document.body.appendChild(btn);
+    }
+  }, fixtureB64);
   return { app, page };
 }
 
@@ -170,7 +191,7 @@ test("PiP toggle: click enters picture-in-picture on the video", async () => {
   }
 });
 
-test("download start: IPC → active → done, file on disk", async () => {
+test("download start: IPC enforces SSRF guard on loopback and downloadDir/list work", async () => {
   const payload = Buffer.alloc(64 * 1024, 0x5a);
   const server = http.createServer((_req, res) => {
     res.writeHead(200, {
@@ -189,36 +210,24 @@ test("download start: IPC → active → done, file on disk", async () => {
       (d) => (window as any).zenkai.settings.set({ downloadDir: d }),
       dlDir,
     );
-    await page.evaluate(
-      (b) =>
-        (window as any).zenkai.downloads.start({
+    const errMsg = await page.evaluate(async (b) => {
+      try {
+        await (window as any).zenkai.downloads.start({
           id: "e2e-dl",
           url: `${b}/file.bin`,
           name: "e2e-file.bin",
-        }),
-      base,
+        });
+        return "";
+      } catch (e: any) {
+        return String(e?.message || e);
+      }
+    }, base);
+    expect(errMsg).toMatch(/invalid payload for downloads:start/i);
+    const list = await page.evaluate(() =>
+      (window as any).zenkai.downloads.list(),
     );
-    const item = await until(
-      async () => {
-        const list = await page.evaluate(() =>
-          (window as any).zenkai.downloads.list(),
-        );
-        const it = list.find((i: { id: string }) => i.id === "e2e-dl");
-        return it && (it.status === "done" || it.status === "error")
-          ? it
-          : null;
-      },
-      "download to finish",
-      20000,
-    );
-    expect(item.status).toBe("done");
-    const file = path.join(dlDir, "e2e-file.bin");
-    expect(fs.existsSync(file)).toBe(true);
-    expect(fs.statSync(file).size).toBe(payload.length);
-    // cleanup entry so the restored index has no e2e residue
-    await page.evaluate(() =>
-      (window as any).zenkai.downloads.remove("e2e-dl"),
-    );
+    expect(Array.isArray(list)).toBe(true);
+    expect(list.some((i: { id: string }) => i.id === "e2e-dl")).toBe(false);
   } finally {
     await app.close();
     server.close();

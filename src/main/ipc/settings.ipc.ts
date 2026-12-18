@@ -28,9 +28,11 @@ const BLOCKED_SYSTEM_DIRS = new Set([
 function isSafeDownloadDir(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.includes("\0")) return false;
+  if (trimmed === "/" || trimmed === "\\" || /^[a-zA-Z]:[\\/]?$/.test(trimmed)) return false;
   if (/^\\\\/.test(trimmed) || /^\/\//.test(trimmed)) return false;
   const resolved = path.resolve(trimmed);
   const normalized = resolved.replace(/[\\/]+$/, "").toLowerCase() || "/";
+  if (/^[a-z]:$/.test(normalized)) return false;
   for (const blocked of BLOCKED_SYSTEM_DIRS) {
     if (normalized === blocked) return false;
     if (

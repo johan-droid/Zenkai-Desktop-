@@ -33,12 +33,15 @@ function isSafeDownloadDir(raw: string): boolean {
   const resolved = path.resolve(trimmed);
   const normalized = resolved.replace(/[\\/]+$/, "").toLowerCase() || "/";
   if (/^[a-z]:$/.test(normalized)) return false;
+  const posixLike = normalized.replace(/^[a-z]:/, "").replace(/\\/g, "/") || "/";
   for (const blocked of BLOCKED_SYSTEM_DIRS) {
-    if (normalized === blocked) return false;
+    if (normalized === blocked || posixLike === blocked) return false;
     if (
       blocked !== "/" &&
       blocked !== "c:\\" &&
-      (normalized.startsWith(`${blocked}/`) || normalized.startsWith(`${blocked}\\`))
+      (normalized.startsWith(`${blocked}/`) ||
+        normalized.startsWith(`${blocked}\\`) ||
+        posixLike.startsWith(`${blocked}/`))
     ) {
       return false;
     }

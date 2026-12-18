@@ -520,7 +520,7 @@ describe("5. server/moviebox.js & server/handler.js — regional=true / preferRe
       new Request("https://zenkaii.pages.dev/api/movies/stream?id=777001&type=movie&title=Dune&year=2021", {
         headers: reqHeaders,
       }),
-      {},
+      { IS_DEV: "1" },
     );
     expect(defaultResp.status).toBe(200);
     const defaultJson = await defaultResp.json();
@@ -531,7 +531,7 @@ describe("5. server/moviebox.js & server/handler.js — regional=true / preferRe
       new Request("https://zenkaii.pages.dev/api/movies/stream?id=777001&type=movie&title=Dune&year=2021&regional=true", {
         headers: reqHeaders,
       }),
-      {},
+      { IS_DEV: "1" },
     );
     expect(regionalResp.status).toBe(200);
     const regionalJson = await regionalResp.json();
@@ -555,7 +555,7 @@ describe("5. server/moviebox.js & server/handler.js — regional=true / preferRe
     for (const target of blockedTargets) {
       const res = await handleApiRequest(
         new Request(`https://zenkaii.pages.dev/proxy?url=${encodeURIComponent(target)}`),
-        {},
+        { IS_DEV: "1" },
       );
       expect(res.status).toBe(403);
       const body = await res.json();

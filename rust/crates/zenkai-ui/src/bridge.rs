@@ -333,8 +333,9 @@ impl BridgeState {
                     }
                     Err(_) => {
                         if let Ok(mut fail_guard) = self.gpu_init_failed_until.lock() {
-                            *fail_guard =
-                                Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+                            *fail_guard = Some(
+                                std::time::Instant::now() + std::time::Duration::from_secs(30),
+                            );
                         }
                     }
                 }
@@ -672,7 +673,10 @@ fn validate_download_dir(raw: &str) -> anyhow::Result<String> {
         ] {
             let bp = Path::new(blocked);
             if resolved == bp || resolved.starts_with(bp) {
-                anyhow::bail!("downloadDir cannot target system directory {}", bp.display());
+                anyhow::bail!(
+                    "downloadDir cannot target system directory {}",
+                    bp.display()
+                );
             }
         }
         // Reject /var except macOS /var/folders (std::env::temp_dir() on macOS) and /var/tmp
@@ -687,7 +691,10 @@ fn validate_download_dir(raw: &str) -> anyhow::Result<String> {
             for sens in [".ssh", ".gnupg", ".aws", ".kube"] {
                 let sp = home_p.join(sens);
                 if resolved == sp || resolved.starts_with(&sp) {
-                    anyhow::bail!("downloadDir cannot target sensitive directory {}", sp.display());
+                    anyhow::bail!(
+                        "downloadDir cannot target sensitive directory {}",
+                        sp.display()
+                    );
                 }
             }
         }
@@ -2068,7 +2075,8 @@ async fn dispatch_inner(state: Arc<BridgeState>, req: BridgeRequest) -> anyhow::
         }
         "player:renderFrame" => {
             let w = (p.get("width").and_then(|v| v.as_u64()).unwrap_or(320) as u32).clamp(16, 3840);
-            let h = (p.get("height").and_then(|v| v.as_u64()).unwrap_or(180) as u32).clamp(16, 2160);
+            let h =
+                (p.get("height").and_then(|v| v.as_u64()).unwrap_or(180) as u32).clamp(16, 2160);
             let frame = state.render_player_frame(w, h)?;
             if frame.upscaled {
                 return Ok(json!({
@@ -2458,7 +2466,12 @@ async fn route_api_fetch(raw_path: &str) -> anyhow::Result<Value> {
                 if (*mt == "movie" || *mt == "tv")
                     && matches!(
                         *shelf,
-                        "popular" | "top_rated" | "now_playing" | "upcoming" | "airing_today" | "on_the_air"
+                        "popular"
+                            | "top_rated"
+                            | "now_playing"
+                            | "upcoming"
+                            | "airing_today"
+                            | "on_the_air"
                     ) =>
             {
                 let sort = if *shelf == "top_rated" {
@@ -4102,14 +4115,16 @@ mod tests {
             )
             .await;
             assert!(!inst.ok);
-            assert!(inst
-                .error
-                .as_deref()
-                .unwrap_or("")
-                .contains("disallowed"));
+            assert!(inst.error.as_deref().unwrap_or("").contains("disallowed"));
 
             // Agent 5: settings:set validates downloadDir strictly
-            for bad_dir in ["", "relative/dir", "/etc/zenkai", "/tmp/../etc/evil", "/usr/local"] {
+            for bad_dir in [
+                "",
+                "relative/dir",
+                "/etc/zenkai",
+                "/tmp/../etc/evil",
+                "/usr/local",
+            ] {
                 let r = dispatch_bridge(
                     Arc::clone(&state),
                     BridgeRequest {
@@ -4131,7 +4146,11 @@ mod tests {
                 },
             )
             .await;
-            assert!(ok_dl.ok, "valid temp downloadDir rejected: {:?}", ok_dl.error);
+            assert!(
+                ok_dl.ok,
+                "valid temp downloadDir rejected: {:?}",
+                ok_dl.error
+            );
 
             // Agent 5: app:openFile rejects executable extensions and +x scripts
             let sh_file = dir.join("payload.sh");

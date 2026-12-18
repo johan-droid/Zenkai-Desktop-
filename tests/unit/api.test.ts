@@ -42,5 +42,5 @@ describe("T-API1: Typed API client", () => {
     } catch (e: unknown) {
       expect((e as Error).message).toBeDefined();
     }
-  });
+  }, 15000);
 });

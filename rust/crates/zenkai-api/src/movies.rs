@@ -921,11 +921,7 @@ pub async fn resolve_movie_stream(
     if let Some(imdb) = imdb_id.filter(|s| !s.is_empty()) {
         q.push(("imdb", imdb.to_string()));
     }
-    let resp = client
-        .get(&url)
-        .query(&q)
-        .send()
-        .await?;
+    let resp = client.get(&url).query(&q).send().await?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         anyhow::bail!(
             "MovieBox source unavailable: {base} requires Shield verification (HTTP 401). Use Stremio addons or configure an authorized ZENKAI_API_BASE."

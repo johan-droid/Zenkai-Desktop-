@@ -35,7 +35,9 @@ pub async fn get_token() -> Result<String> {
         }
     }
 
-    let base = crate::anime_stream::zenkai_api_base().trim_end_matches('/').to_owned();
+    let base = crate::anime_stream::zenkai_api_base()
+        .trim_end_matches('/')
+        .to_owned();
     let client = crate::safe_http_client(20)?;
     let challenge_response = client
         .get(format!("{base}/api/shield/challenge"))
@@ -44,14 +46,29 @@ pub async fn get_token() -> Result<String> {
         .await
         .context("request Shield challenge")?;
     if !challenge_response.status().is_success() {
-        bail!("Shield challenge unavailable ({})", challenge_response.status());
+        bail!(
+            "Shield challenge unavailable ({})",
+            challenge_response.status()
+        );
     }
-    let mut challenge: Value = challenge_response.json().await.context("decode Shield challenge")?;
-    let cid = challenge["cid"].as_str().ok_or_else(|| anyhow!("Shield challenge is missing its id"))?;
-    let salt = challenge["salt"].as_str().ok_or_else(|| anyhow!("Shield challenge is missing its salt"))?;
-    let difficulty = challenge["difficulty"].as_u64().ok_or_else(|| anyhow!("Shield challenge has invalid difficulty"))? as u32;
+    let mut challenge: Value = challenge_response
+        .json()
+        .await
+        .context("decode Shield challenge")?;
+    let cid = challenge["cid"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Shield challenge is missing its id"))?;
+    let salt = challenge["salt"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Shield challenge is missing its salt"))?;
+    let difficulty = challenge["difficulty"]
+        .as_u64()
+        .ok_or_else(|| anyhow!("Shield challenge has invalid difficulty"))?
+        as u32;
     if challenge["cap"] == json!(1) || challenge["cap"] == json!(true) {
-        bail!("Shield requires an interactive challenge that this native API client cannot complete");
+        bail!(
+            "Shield requires an interactive challenge that this native API client cannot complete"
+        );
     }
     let nonce = solve_pow(cid, salt, difficulty)?;
     let body = challenge
@@ -70,7 +87,10 @@ pub async fn get_token() -> Result<String> {
     if !verify_response.status().is_success() {
         bail!("Shield proof was rejected ({})", verify_response.status());
     }
-    let result: Value = verify_response.json().await.context("decode Shield token response")?;
+    let result: Value = verify_response
+        .json()
+        .await
+        .context("decode Shield token response")?;
     let token = result["token"]
         .as_str()
         .filter(|value| !value.is_empty())

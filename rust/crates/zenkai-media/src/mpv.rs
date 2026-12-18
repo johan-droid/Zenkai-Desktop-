@@ -45,8 +45,7 @@ const MPV_END_FILE_REASON_EOF: c_int = 0;
 const MPV_END_FILE_REASON_STOP: c_int = 2;
 const MPV_END_FILE_REASON_ERROR: c_int = 4;
 
-const STREAM_LAVF_RECONNECT_OPTS: &str =
-    "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5";
+const STREAM_LAVF_RECONNECT_OPTS: &str = "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5";
 
 const MPV_RENDER_PARAM_INVALID: c_int = 0;
 const MPV_RENDER_PARAM_API_TYPE: c_int = 1;

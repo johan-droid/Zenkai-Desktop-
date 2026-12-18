@@ -13,8 +13,7 @@ pub mod social;
 pub use anime_stream::{
     default_anime_servers, fetch_anime_servers, fetch_episode_subtitles, fetch_filler_episodes,
     fetch_jikan_anime_search, fetch_kitsu_anime_search, forward_zenkai_api_json, proxy_fetch_asset,
-    resolve_anime_stream, ResolvedStream, ServerOption, SkipRange, SubtitleTrack,
-    zenkai_api_base,
+    resolve_anime_stream, zenkai_api_base, ResolvedStream, ServerOption, SkipRange, SubtitleTrack,
 };
 
 pub use auth::{
@@ -28,8 +27,8 @@ pub use library::{
 };
 
 pub use progress::{
-    clear_progress, get_continue_watching, get_progress, remove_progress, save_progress,
-    user_sync, ProgressEntry, ProgressFilters, ProgressResponse, UserSyncRequest, UserSyncResponse,
+    clear_progress, get_continue_watching, get_progress, remove_progress, save_progress, user_sync,
+    ProgressEntry, ProgressFilters, ProgressResponse, UserSyncRequest, UserSyncResponse,
 };
 
 pub use home::{
@@ -37,12 +36,6 @@ pub use home::{
     fetch_home as fetch_v1_home, AnimeCatalogFilters, AnimeCatalogResponse,
 };
 
-pub use schedule::{
-    fetch_recent as fetch_v1_schedule_recent, fetch_schedule as fetch_v1_schedule,
-    fetch_today as fetch_v1_schedule_today, fetch_upcoming as fetch_v1_schedule_upcoming,
-    fetch_week as fetch_v1_schedule_week, sync_anime as sync_v1_schedule_anime, ScheduleFilters,
-    ScheduleItem, ScheduleResponse,
-};
 pub use extensions::{
     browse_stremio_catalog, curated_stremio_addons, fetch_stremio_manifest, fetch_stremio_meta,
     fetch_stremio_streams, RepoPluginEntry, StremioCatalogDef, StremioManifest, StremioMetaDetail,
@@ -63,6 +56,12 @@ pub use novel::{
     fetch_novel_chapter_content_source, fetch_novel_chapters_source, fetch_novel_detail_source,
     fetch_novel_home_source, normalize_novel_source, search_novels_source, NovelChapterRef,
     NovelDetail, NovelHomeData, NovelItem, OnlineNovelChapterContent, NOVEL_SOURCES,
+};
+pub use schedule::{
+    fetch_recent as fetch_v1_schedule_recent, fetch_schedule as fetch_v1_schedule,
+    fetch_today as fetch_v1_schedule_today, fetch_upcoming as fetch_v1_schedule_upcoming,
+    fetch_week as fetch_v1_schedule_week, sync_anime as sync_v1_schedule_anime, ScheduleFilters,
+    ScheduleItem, ScheduleResponse,
 };
 pub use social::{
     create_post_comment, fetch_anilist_user_watchlist, fetch_direct_messages, fetch_leaderboard,

@@ -168,11 +168,11 @@ pub fn sanitize_filename(name: &str) -> String {
 }
 
 const BLOCKED_EXECUTABLE_EXTS: &[&str] = &[
-    "exe", "sh", "bat", "cmd", "msi", "appimage", "com", "scr", "pif", "vbs", "vbe", "js",
-    "jse", "wsf", "wsh", "ps1", "psm1", "psd1", "msp", "msu", "cpl", "hta", "inf", "reg",
-    "lnk", "url", "bash", "zsh", "fish", "csh", "ksh", "run", "bin", "deb", "rpm", "apk",
-    "app", "command", "pkg", "dmg", "workflow", "action", "jar", "py", "rb", "pl", "php",
-    "elf", "so", "dll", "dylib", "desktop",
+    "exe", "sh", "bat", "cmd", "msi", "appimage", "com", "scr", "pif", "vbs", "vbe", "js", "jse",
+    "wsf", "wsh", "ps1", "psm1", "psd1", "msp", "msu", "cpl", "hta", "inf", "reg", "lnk", "url",
+    "bash", "zsh", "fish", "csh", "ksh", "run", "bin", "deb", "rpm", "apk", "app", "command",
+    "pkg", "dmg", "workflow", "action", "jar", "py", "rb", "pl", "php", "elf", "so", "dll",
+    "dylib", "desktop",
 ];
 
 fn has_blocked_executable_ext(path: &Path) -> bool {
@@ -197,7 +197,9 @@ pub fn validate_open_path(
 ) -> Result<PathBuf, SecurityError> {
     let raw_lossy = target.as_os_str().to_string_lossy();
     if raw_lossy.contains('\0') || raw_lossy.starts_with("\\\\") || raw_lossy.starts_with("//") {
-        return Err(SecurityError::PathEscape("UNC or unsafe path rejected".to_string()));
+        return Err(SecurityError::PathEscape(
+            "UNC or unsafe path rejected".to_string(),
+        ));
     }
     let canonical = target
         .canonicalize()
@@ -437,11 +439,17 @@ mod tests {
 
         // UNC / network paths rejected
         assert!(matches!(
-            validate_open_path(Path::new("\\\\server\\share\\file.mp4"), std::slice::from_ref(&base)),
+            validate_open_path(
+                Path::new("\\\\server\\share\\file.mp4"),
+                std::slice::from_ref(&base)
+            ),
             Err(SecurityError::PathEscape(_))
         ));
         assert!(matches!(
-            validate_open_path(Path::new("//server/share/file.mp4"), std::slice::from_ref(&base)),
+            validate_open_path(
+                Path::new("//server/share/file.mp4"),
+                std::slice::from_ref(&base)
+            ),
             Err(SecurityError::PathEscape(_))
         ));
 

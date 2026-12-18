@@ -137,7 +137,12 @@ pub async fn batch_sync_library(
     let url = build_api_url(base, &["api", "v1", "user", "library", "batch"])?;
     assert_safe_url(&url).await?;
     let body = serde_json::json!({ "entries": entries });
-    let response = client.post(&url).bearer_auth(tok).json(&body).send().await?;
+    let response = client
+        .post(&url)
+        .bearer_auth(tok)
+        .json(&body)
+        .send()
+        .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -157,11 +162,30 @@ mod tests {
 
     #[test]
     fn rejects_path_traversal_and_encodes_segments() {
-        assert!(build_api_url("https://api.example.com", &["api", "v1", "user", "library", "..", "21"]).is_err());
-        assert!(build_api_url("https://api.example.com", &["api", "v1", "user", "library", "watching", "21/evil"]).is_err());
-        assert!(build_api_url("https://api.example.com", &["api", "v1", "user", "library", "watching", "21?x=1"]).is_err());
-        let ok = build_api_url("https://api.example.com/", &["api", "v1", "user", "library", "watching", "id with space"]).unwrap();
-        assert_eq!(ok, "https://api.example.com/api/v1/user/library/watching/id%20with%20space");
+        assert!(build_api_url(
+            "https://api.example.com",
+            &["api", "v1", "user", "library", "..", "21"]
+        )
+        .is_err());
+        assert!(build_api_url(
+            "https://api.example.com",
+            &["api", "v1", "user", "library", "watching", "21/evil"]
+        )
+        .is_err());
+        assert!(build_api_url(
+            "https://api.example.com",
+            &["api", "v1", "user", "library", "watching", "21?x=1"]
+        )
+        .is_err());
+        let ok = build_api_url(
+            "https://api.example.com/",
+            &["api", "v1", "user", "library", "watching", "id with space"],
+        )
+        .unwrap();
+        assert_eq!(
+            ok,
+            "https://api.example.com/api/v1/user/library/watching/id%20with%20space"
+        );
     }
 
     #[test]
@@ -183,7 +207,9 @@ mod tests {
             .await;
             assert!(err.is_err());
 
-            let empty_tok = remove_library_entry(&client, "https://api.example.com", "watching", "21", "").await;
+            let empty_tok =
+                remove_library_entry(&client, "https://api.example.com", "watching", "21", "")
+                    .await;
             assert!(empty_tok.is_err());
         });
     }

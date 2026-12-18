@@ -44,6 +44,7 @@ export default [
       "public/**",
       "src/renderer/public/**",
       "server/**",
+      "artifacts/**",
     ],
   },
   {

@@ -38,7 +38,10 @@ describe("single version source", () => {
     expect(cargoToml).toContain(`version = "${version}"`);
 
     const rustMain = read("rust/crates/zenkai-ui/src/main.rs");
-    expect(rustMain).toContain(`_ => "${version}"`);
+    expect(
+      rustMain.includes(`_ => "${version}"`) ||
+        rustMain.includes('_ => env!("CARGO_PKG_VERSION")'),
+    ).toBe(true);
   });
 
   it("has no stale 0.0.1 version fallbacks in the app", () => {

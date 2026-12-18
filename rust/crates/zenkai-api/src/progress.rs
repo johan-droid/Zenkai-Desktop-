@@ -106,7 +106,10 @@ pub async fn get_continue_watching(
 ) -> Result<ProgressResponse> {
     let tok = token.trim();
     anyhow::ensure!(!tok.is_empty(), "Missing authentication token");
-    let url = build_api_url(base, &["api", "v1", "user", "progress", "continue-watching"])?;
+    let url = build_api_url(
+        base,
+        &["api", "v1", "user", "progress", "continue-watching"],
+    )?;
     assert_safe_url(&url).await?;
     let mut query: HashMap<String, String> = HashMap::new();
     if let Some(k) = kind {
@@ -218,7 +221,12 @@ pub async fn user_sync(
     anyhow::ensure!(!tok.is_empty(), "Missing authentication token");
     let url = build_api_url(base, &["api", "v1", "user", "sync"])?;
     assert_safe_url(&url).await?;
-    let response = client.post(&url).bearer_auth(tok).json(request).send().await?;
+    let response = client
+        .post(&url)
+        .bearer_auth(tok)
+        .json(request)
+        .send()
+        .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -262,9 +270,33 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let client = Client::new();
         rt.block_on(async {
-            assert!(get_progress(&client, "http://127.0.0.1:8080", &ProgressFilters::default(), "tok").await.is_err());
-            assert!(save_progress(&client, "https://api.example.com", "anime", "../bad", 1, &serde_json::json!({}), "tok").await.is_err());
-            assert!(user_sync(&client, "https://api.example.com", &UserSyncRequest::default(), "").await.is_err());
+            assert!(get_progress(
+                &client,
+                "http://127.0.0.1:8080",
+                &ProgressFilters::default(),
+                "tok"
+            )
+            .await
+            .is_err());
+            assert!(save_progress(
+                &client,
+                "https://api.example.com",
+                "anime",
+                "../bad",
+                1,
+                &serde_json::json!({}),
+                "tok"
+            )
+            .await
+            .is_err());
+            assert!(user_sync(
+                &client,
+                "https://api.example.com",
+                &UserSyncRequest::default(),
+                ""
+            )
+            .await
+            .is_err());
         });
     }
 }

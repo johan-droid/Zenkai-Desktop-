@@ -157,7 +157,9 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let client = Client::new();
         rt.block_on(async {
-            let err = get_me(&client, "https://example.com", "   ").await.unwrap_err();
+            let err = get_me(&client, "https://example.com", "   ")
+                .await
+                .unwrap_err();
             assert!(err.to_string().contains("Missing authentication token"));
 
             let ssrf = logout(&client, "http://127.0.0.1:8080", "secret_tok")

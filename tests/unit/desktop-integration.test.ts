@@ -98,11 +98,11 @@ vi.mock("electron", () => ({
     invoke: async (channel: string, ...args: unknown[]) => {
       const handler = host.invokeHandlers.get(channel);
       if (!handler) throw new Error(`No IPC handler registered for ${channel}`);
-      return handler({}, ...args);
+      return handler({ senderFrame: { url: "https://zenkaii.pages.dev/index.html" } }, ...args);
     },
     send: (channel: string, ...args: unknown[]) => {
       const listeners = host.onListeners.get(channel) ?? [];
-      for (const fn of listeners) fn({}, ...args);
+      for (const fn of listeners) fn({ senderFrame: { url: "https://zenkaii.pages.dev/index.html" } }, ...args);
     },
     on: (channel: string, cb: (event: unknown, ...args: unknown[]) => void) => {
       const list = host.rendererListeners.get(channel) ?? [];
@@ -212,7 +212,8 @@ describe("Desktop Integration Suite", () => {
   });
 
   it("1. Main <-> Preload <-> IPC Zod validation across all IpcContract channels", async () => {
-    await import("../../src/main/ipc/index");
+    const { registerIpc } = await import("../../src/main/ipc/index");
+    await registerIpc();
     await import("../../src/preload/index");
 
     expect(host.exposedGlobals.get("isElectron")).toBe(true);

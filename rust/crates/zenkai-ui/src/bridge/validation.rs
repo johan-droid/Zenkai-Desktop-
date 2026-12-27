@@ -121,7 +121,17 @@ pub fn validate_download_dir(raw: &str) -> anyhow::Result<String> {
         }
     }
 
-    Ok(trimmed.to_string())
+    #[cfg(windows)]
+    {
+        let clean = resolved
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_string();
+        return Ok(clean);
+    }
+
+    #[cfg(not(windows))]
+    Ok(resolved.to_string_lossy().to_string())
 }
 
 pub fn validate_api_fetch_path(raw: &str) -> anyhow::Result<String> {

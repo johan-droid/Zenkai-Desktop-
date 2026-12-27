@@ -731,7 +731,7 @@ fn spawn_download_task(
                     rec.error = None;
                 }
                 Err(e) => {
-                    let msg = e.to_string();
+                    let msg = zenkai_core::security::redact_secrets(&e.to_string());
                     if msg.to_ascii_lowercase().contains("cancelled") {
                         rec.status = "paused".into();
                     } else {
@@ -2060,16 +2060,18 @@ async fn dispatch_typed(
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("empty TMDB credential"))?;
             let is_bearer = val.contains('.') || val.len() > 40;
-            if is_bearer {
+            let persisted = if is_bearer {
                 let _ = keyring_store::delete_secret("tmdb_api_key");
-                let _ = keyring_store::store_secret("tmdb_bearer_token", val);
+                let ok = keyring_store::store_secret("tmdb_bearer_token", val).is_ok();
                 set_tmdb_credentials(None, Some(val));
+                ok
             } else {
                 let _ = keyring_store::delete_secret("tmdb_bearer_token");
-                let _ = keyring_store::store_secret("tmdb_api_key", val);
+                let ok = keyring_store::store_secret("tmdb_api_key", val).is_ok();
                 set_tmdb_credentials(Some(val), None);
-            }
-            Ok(json!({ "configured": has_tmdb_credentials() }))
+                ok
+            };
+            Ok(json!({ "configured": has_tmdb_credentials(), "persisted": persisted }))
         }
         IpcCommand::TmdbClearCredentials => {
             let _ = keyring_store::delete_secret("tmdb_api_key");

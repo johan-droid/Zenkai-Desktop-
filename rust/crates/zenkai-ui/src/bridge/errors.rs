@@ -69,8 +69,9 @@ impl BridgeError {
 
     /// Classifies an untyped `anyhow::Error` into the most accurate structured code.
     pub fn classify(err: anyhow::Error) -> Self {
-        let msg = err.to_string();
-        let lower = msg.to_ascii_lowercase();
+        let raw_msg = err.to_string();
+        let lower = raw_msg.to_ascii_lowercase();
+        let msg = zenkai_core::security::redact_secrets(&raw_msg);
         let code = if lower.contains("unknown bridge method") {
             BridgeErrorCode::UnknownMethod
         } else if lower.contains("unauthorized") || lower.contains("denied") {

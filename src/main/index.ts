@@ -28,7 +28,7 @@ configureGpuSwitches(initialSettings);
 const ipcReady = registerIpc();
 
 // T11: must run before app ready (single-instance lock + protocol registration).
-registerProtocol();
+const hasSingleInstanceLock = registerProtocol();
 
 function setupWindow(): BrowserWindow {
   const win = createMainWindow();
@@ -38,6 +38,9 @@ function setupWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock) {
+    return;
+  }
   await ipcReady;
   log.main.info("Electron app ready event fired — initializing services");
   registerSecurity();

@@ -305,29 +305,6 @@ pub fn start_power_pause_listener_guarded() -> Option<(mpsc::Receiver<PowerEvent
     }
 }
 
-/// Watches Linux logind/screensaver DBus signals for sleep/wake and notifies caller.
-/// Prefer [`start_power_pause_listener_guarded`] so the `dbus-monitor` child process
-/// is terminated and reaped on shutdown.
-pub fn start_power_pause_listener() -> Option<mpsc::Receiver<PowerEvent>> {
-    #[cfg(target_os = "linux")]
-    {
-        static GLOBAL_GUARDS: std::sync::OnceLock<std::sync::Mutex<Vec<PowerPauseGuard>>> =
-            std::sync::OnceLock::new();
-        let (rx, guard) = start_power_pause_listener_guarded()?;
-        if let Ok(mut list) = GLOBAL_GUARDS
-            .get_or_init(|| std::sync::Mutex::new(Vec::new()))
-            .lock()
-        {
-            list.push(guard);
-        }
-        Some(rx)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
-}
-
 #[cfg(target_os = "linux")]
 struct ZenkaiStatusNotifier {
     tx: mpsc::Sender<TrayEvent>,
@@ -367,8 +344,8 @@ impl ZenkaiStatusNotifier {
     }
 
     #[zbus(property)]
-    fn menu(&self) -> zbus::zvariant::OwnedObjectPath {
-        zbus::zvariant::ObjectPath::try_from("/MenuBar")
+    fn menu(&self) -> zbus::OwnedObjectPath {
+        zbus::ObjectPath::try_from("/MenuBar")
             .expect("valid menu object path")
             .into()
     }
@@ -396,8 +373,8 @@ type DbusMenuLayout = (
     u32,
     (
         i32,
-        std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
-        Vec<zbus::zvariant::OwnedValue>,
+        std::collections::HashMap<String, zbus::OwnedVariant>,
+        Vec<zbus::OwnedVariant>,
     ),
 );
 
@@ -421,22 +398,22 @@ impl ZenkaiDbusMenu {
         _property_names: Vec<String>,
     ) -> DbusMenuLayout {
         use std::collections::HashMap;
-        use zbus::zvariant::{OwnedValue, Structure, Value};
+        use zbus::{OwnedVariant, Structure, Variant};
 
-        let make_item = |id: i32, label: &str| -> OwnedValue {
-            let mut props: HashMap<String, Value<'_>> = HashMap::new();
-            props.insert("label".to_string(), Value::from(label));
-            props.insert("enabled".to_string(), Value::from(true));
-            props.insert("visible".to_string(), Value::from(true));
-            let empty_children: Vec<Value<'_>> = Vec::new();
+        let make_item = |id: i32, label: &str| -> OwnedVariant {
+            let mut props: HashMap<String, Variant<'_>> = HashMap::new();
+            props.insert("label".to_string(), Variant::from(label));
+            props.insert("enabled".to_string(), Variant::from(true));
+            props.insert("visible".to_string(), Variant::from(true));
+            let empty_children: Vec<Variant<'_>> = Vec::new();
             let s = Structure::from((id, props, empty_children));
-            OwnedValue::try_from(Value::Structure(s)).expect("dbusmenu item")
+            OwnedVariant::try_from(Variant::Structure(s)).expect("dbusmenu item")
         };
 
-        let mut root_props: HashMap<String, OwnedValue> = HashMap::new();
+        let mut root_props: HashMap<String, OwnedVariant> = HashMap::new();
         root_props.insert(
             "children-display".to_string(),
-            OwnedValue::try_from(Value::from("submenu")).expect("submenu"),
+            OwnedVariant::try_from(Variant::from("submenu")).expect("submenu"),
         );
         let children = vec![
             make_item(1, "Show Zenkai"),
@@ -446,7 +423,7 @@ impl ZenkaiDbusMenu {
         (1, (0, root_props, children))
     }
 
-    fn event(&self, id: i32, event_id: &str, _data: zbus::zvariant::Value<'_>, _timestamp: u32) {
+    fn event(&self, id: i32, event_id: &str, _data: zbus::Variant<'_>, _timestamp: u32) {
         if event_id == "clicked" {
             match id {
                 1 => {
@@ -815,7 +792,7 @@ pub fn parse_portal_uris(code: u32, uris: &[String]) -> Option<String> {
 async fn pick_folder_xdg_portal() -> Option<String> {
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+    use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
     static PORTAL_SEQ: AtomicU64 = AtomicU64::new(1);
     let conn = zbus::Connection::session().await.ok()?;
@@ -837,9 +814,9 @@ async fn pick_folder_xdg_portal() -> Option<String> {
     .ok()?;
 
     let mut stream = proxy.receive_signal("Response").await.ok()?;
-    let mut opts: HashMap<&str, Value<'_>> = HashMap::new();
-    opts.insert("handle_token", Value::from(token.as_str()));
-    opts.insert("directory", Value::from(true));
+    let mut opts: HashMap<&str, Variant<'_>> = HashMap::new();
+    opts.insert("handle_token", Variant::from(token.as_str()));
+    opts.insert("directory", Variant::from(true));
 
     let _reply: OwnedObjectPath = conn
         .call_method(
@@ -855,11 +832,11 @@ async fn pick_folder_xdg_portal() -> Option<String> {
         .deserialize()
         .ok()?;
 
-    use zbus::export::futures_util::StreamExt;
+    use futures_util::StreamExt;
     let msg = tokio::time::timeout(std::time::Duration::from_secs(120), stream.next())
         .await
         .ok()??;
-    let (code, results): (u32, HashMap<String, OwnedValue>) = msg.body().deserialize().ok()?;
+    let (code, results): (u32, HashMap<String, OwnedVariant>) = msg.body().deserialize().ok()?;
     let uris = results.get("uris")?;
     let vec_uris: Vec<String> = uris.try_clone().ok()?.try_into().ok()?;
     parse_portal_uris(code, &vec_uris)
@@ -1119,9 +1096,9 @@ pub async fn send_linux_notification_dbus(
     body: &str,
 ) -> anyhow::Result<u32> {
     use std::collections::HashMap;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
     let conn = zbus::Connection::session().await?;
-    let hints: HashMap<&str, Value<'_>> = HashMap::new();
+    let hints: HashMap<&str, Variant<'_>> = HashMap::new();
     let actions: Vec<&str> = Vec::new();
     let reply = conn
         .call_method(

@@ -46,18 +46,3 @@ export async function getSubtitles(params: {
   }
   return fetchJson<SubtitlesResponse>(`/api/subtitles?${query.toString()}`);
 }
-
-export interface AppRelease {
-  version: string;
-  notes?: string;
-  url?: string;
-  publishedAt?: string;
-}
-
-export async function getAppRelease(): Promise<AppRelease | null> {
-  try {
-    return await fetchJson<AppRelease>("/api/app/release");
-  } catch {
-    return null;
-  }
-}

@@ -61,6 +61,18 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
         return is_private_v4(v4);
     }
     let seg = ip.segments();
+    // Block deprecated IPv4-compatible IPv6 addresses (::a.b.c.d) resolving to private IPv4.
+    if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
+        let v4 = Ipv4Addr::from([
+            (seg[6] >> 8) as u8,
+            (seg[6] & 0xff) as u8,
+            (seg[7] >> 8) as u8,
+            (seg[7] & 0xff) as u8,
+        ]);
+        if is_private_v4(v4) {
+            return true;
+        }
+    }
     ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
@@ -294,10 +306,66 @@ pub fn verify_sha512_base64(bytes: &[u8], expected_b64: &str) -> Result<(), Secu
     Ok(())
 }
 
-/// Builds an HTTP client with automatic redirects disabled so every hop can be SSRF-validated.
+/// Validates a list of resolved socket addresses for SSRF safety, rejecting empty
+/// results or any private/loopback/link-local/ULA/CGNAT/metadata address.
+pub fn filter_safe_resolved_addrs(
+    host: &str,
+    addrs: Vec<std::net::SocketAddr>,
+) -> Result<Vec<std::net::SocketAddr>, SecurityError> {
+    if addrs.is_empty() {
+        return Err(SecurityError::DnsBlocked(format!("{host}: no addresses")));
+    }
+    for addr in &addrs {
+        if is_private_ip(addr.ip()) {
+            return Err(SecurityError::DnsBlocked(format!(
+                "{host} resolved to private IP {}",
+                addr.ip()
+            )));
+        }
+    }
+    Ok(addrs)
+}
+
+/// DNS resolver that validates every resolved IP against `is_private_ip` before
+/// handing the pinned `SocketAddr` list directly to `reqwest`/`hyper`.
+/// Eliminates DNS-rebinding TOCTOU between SSRF checks and TCP connect across
+/// both initial requests and redirect hops.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SsrfSafeDnsResolver;
+
+impl reqwest::dns::Resolve for SsrfSafeDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let clean = host.trim_matches(['[', ']']);
+            if let Ok(ip) = clean.parse::<IpAddr>() {
+                if is_private_ip(ip) {
+                    return Err(Box::new(SecurityError::BlockedHost(host))
+                        as Box<dyn std::error::Error + Send + Sync>);
+                }
+                return Ok(Box::new(std::iter::once(std::net::SocketAddr::new(ip, 0)))
+                    as reqwest::dns::Addrs);
+            }
+            let addrs: Vec<std::net::SocketAddr> = lookup_host((clean, 0))
+                .await
+                .map_err(|e| {
+                    Box::new(SecurityError::DnsBlocked(e.to_string()))
+                        as Box<dyn std::error::Error + Send + Sync>
+                })?
+                .collect();
+            let safe = filter_safe_resolved_addrs(&host, addrs)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            Ok(Box::new(safe.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Builds an HTTP client with automatic redirects disabled and DNS-rebinding-safe
+/// address resolution so every hop is SSRF-validated and pinned at connect time.
 pub fn build_ssrf_safe_client(timeout_secs: u64) -> Result<reqwest::Client, SecurityError> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
+        .dns_resolver(std::sync::Arc::new(SsrfSafeDnsResolver))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| SecurityError::InvalidUrl(e.to_string()))
@@ -646,14 +714,16 @@ pub fn redact_secrets(input: &str) -> String {
         "authorization=",
         "client_secret=",
     ] {
-        loop {
-            let cur_lower = out.to_ascii_lowercase();
-            let Some(pos) = cur_lower.find(key) else {
+        let mut search_from = 0usize;
+        while search_from < out.len() {
+            let Some(rel) = out[search_from..].to_ascii_lowercase().find(key) else {
                 break;
             };
+            let pos = search_from + rel;
             let start = pos + key.len();
             if out[start..].starts_with("[REDACTED]") {
-                break;
+                search_from = start + "[REDACTED]".len();
+                continue;
             }
             let end = out[start..]
                 .find(|c: char| {
@@ -662,9 +732,11 @@ pub fn redact_secrets(input: &str) -> String {
                 .map(|rel| start + rel)
                 .unwrap_or(out.len());
             if end == start {
-                break;
+                search_from = start;
+                continue;
             }
             out.replace_range(start..end, "[REDACTED]");
+            search_from = start + "[REDACTED]".len();
         }
     }
     // Redact delimiter-bounded `code=` (OAuth authorization code) without touching `errorCode=` / `exitCode=`.
@@ -906,5 +978,56 @@ mod tests {
         assert_eq!(s2.len(), 64);
         assert!(s1.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(s1, s2);
+    }
+
+    #[test]
+    fn redact_secrets_continues_after_already_redacted_occurrence() {
+        let input = "token=[REDACTED]&token=SUPER_SECRET_123&password=[REDACTED]&password=PW_456";
+        let out = redact_secrets(input);
+        assert!(!out.contains("SUPER_SECRET_123"), "leaked token: {out}");
+        assert!(!out.contains("PW_456"), "leaked password: {out}");
+        assert_eq!(
+            out,
+            "token=[REDACTED]&token=[REDACTED]&password=[REDACTED]&password=[REDACTED]"
+        );
+    }
+
+    #[test]
+    fn filter_safe_resolved_addrs_and_ipv4_compat_ipv6_block_rebinding_targets() {
+        use std::net::SocketAddr;
+        // IPv4-compatible IPv6 loopback / metadata / RFC1918
+        for bad in [
+            "::127.0.0.1",
+            "::10.0.0.1",
+            "::169.254.169.254",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "fe80::1",
+            "fc00::1",
+            "::1",
+            "::",
+        ] {
+            let ip: IpAddr = bad.parse().unwrap();
+            assert!(is_private_ip(ip), "expected private IPv6 block for {bad}");
+        }
+        // Empty resolution rejected
+        assert!(filter_safe_resolved_addrs("empty.example", vec![]).is_err());
+        // Mixed public + private resolution rejected (rebinding defense)
+        let mixed = vec![
+            "93.184.216.34:443".parse::<SocketAddr>().unwrap(),
+            "127.0.0.1:443".parse::<SocketAddr>().unwrap(),
+        ];
+        assert!(filter_safe_resolved_addrs("rebind.example", mixed).is_err());
+        // Pure public resolution allowed and preserved verbatim
+        let public = vec!["93.184.216.34:443".parse::<SocketAddr>().unwrap()];
+        let out = filter_safe_resolved_addrs("public.example", public.clone()).unwrap();
+        assert_eq!(out, public);
+        // DNS resolver rejects literal private IPs directly
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let name: reqwest::dns::Name = "127.0.0.1".parse().unwrap();
+            let res = reqwest::dns::Resolve::resolve(&SsrfSafeDnsResolver, name).await;
+            assert!(res.is_err());
+        });
     }
 }

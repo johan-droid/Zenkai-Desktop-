@@ -4,14 +4,15 @@
  */
 
 import { SECURITY_DISABLED } from './securityToggle';
+import { isDesktopApp } from './shield';
 
 export function attachPlayerSecurity(
   container: HTMLElement | null,
   video: HTMLVideoElement | null,
   options?: { isPreview?: boolean }
 ): () => void {
-  // If in preview mode (e.g. developer docs configurator), do not activate security listeners
-  if (options?.isPreview || SECURITY_DISABLED) return () => {};
+  // Do not run anti-debug traps in preview mode, when disabled, or inside the desktop shell.
+  if (options?.isPreview || SECURITY_DISABLED || isDesktopApp()) return () => {};
 
   // 1. Keyboard Shortcut Blocking (F12, View Source, DevTools Shortcuts)
   const onKeyDown = (e: KeyboardEvent) => {

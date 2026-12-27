@@ -1,11 +1,11 @@
 use anyhow::{anyhow, bail, Context, Result};
-use once_cell::sync::Lazy;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
-static TOKEN: Lazy<Mutex<Option<(String, Instant)>>> = Lazy::new(|| Mutex::new(None));
+static TOKEN: LazyLock<Mutex<Option<(String, Instant)>>> = LazyLock::new(|| Mutex::new(None));
 
 fn hash_hex(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))

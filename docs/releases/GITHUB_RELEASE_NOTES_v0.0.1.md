@@ -84,12 +84,12 @@ Get-FileHash -Algorithm SHA256 .\Zenkai-Desktop-Setup-0.0.1-x64.exe
 
 ## 📚 Technical Documentation & Audits
 
-- [Installation & User Guide](docs/releases/INSTALLATION_GUIDE.md)
-- [Packaging Architecture Specification](docs/releases/PACKAGING_ARCHITECTURE.md)
-- [Zero-Mock & Production Data Integrity Audit](docs/releases/PRODUCTION_DATA_INTEGRITY_AUDIT.md)
-- [Uninstallation & Data Preservation Architecture](docs/releases/UNINSTALL_AND_DATA_PRESERVATION.md)
-- [Building & Packaging from Source](docs/releases/BUILDING.md)
-- [Release Quality Gates Verification Checklist](docs/releases/RELEASE_CHECKLIST.md)
+- [Installation & User Guide](INSTALLATION_GUIDE.md)
+- [Packaging Architecture Specification](PACKAGING_ARCHITECTURE.md)
+- [Zero-Mock & Production Data Integrity Audit](PRODUCTION_DATA_INTEGRITY_AUDIT.md)
+- [Uninstallation & Data Preservation Architecture](UNINSTALL_AND_DATA_PRESERVATION.md)
+- [Building & Packaging from Source](BUILDING.md)
+- [Release Quality Gates Verification Checklist](RELEASE_CHECKLIST.md)
 
 ---
 

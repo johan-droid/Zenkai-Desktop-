@@ -35,6 +35,3 @@ test-local-fixtures = ["zenkai-api/test-local-fixtures", "zenkai-media/test-loca
 
 [dev-dependencies]
 base64.workspace = true
-ed25519-dalek = "3.0"
-reqwest.workspace = true
-sha2.workspace = true

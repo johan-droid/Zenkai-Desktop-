@@ -34,6 +34,7 @@ declare global {
         installUpdate: IpcContract["updater:install"];
         diagnostics?: IpcContract["app:updateDiagnostics"];
         openFile?: (path: string) => Promise<void>;
+        drainAuthCallbacks?: IpcContract["app:drainAuthCallbacks"];
         loadWebPortal?: IpcContract["window:loadWebPortal"];
         onStatus: (cb: (p: IpcEvents["updater:status"]) => void) => () => void;
         flags: { disableStartupUpdateCheck: boolean };

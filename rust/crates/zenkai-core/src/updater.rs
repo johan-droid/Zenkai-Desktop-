@@ -706,29 +706,33 @@ where
         .content_length()
         .map(|len| base_offset.saturating_add(len));
     if let Some(len) = resp.content_length() {
-        if len > MAX_UPDATE_BYTES as u64 {
+        if base_offset.saturating_add(len) > MAX_UPDATE_BYTES as u64 {
             anyhow::bail!("update asset exceeds max allowed size ({MAX_UPDATE_BYTES} bytes)");
         }
     }
 
-    let mut bytes = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        if bytes.len().saturating_add(chunk.len()) > MAX_UPDATE_BYTES {
-            anyhow::bail!("update asset exceeds max allowed size ({MAX_UPDATE_BYTES} bytes)");
-        }
-        bytes.extend_from_slice(&chunk);
-        if let Some(cb) = on_progress.as_mut() {
-            cb(base_offset.saturating_add(bytes.len() as u64), total_bytes);
-        }
-    }
-
-    if is_partial {
+    let mut total_written = base_offset;
+    {
         use std::io::Write as _;
-        let mut f = std::fs::OpenOptions::new().append(true).open(&part)?;
-        f.write_all(&bytes)?;
+        let mut f = if is_partial {
+            std::fs::OpenOptions::new().append(true).open(&part)?
+        } else {
+            std::fs::File::create(&part)?
+        };
+        while let Some(chunk) = resp.chunk().await? {
+            let next_total = total_written.saturating_add(chunk.len() as u64);
+            if next_total > MAX_UPDATE_BYTES as u64 {
+                drop(f);
+                let _ = std::fs::remove_file(&part);
+                anyhow::bail!("update asset exceeds max allowed size ({MAX_UPDATE_BYTES} bytes)");
+            }
+            f.write_all(&chunk)?;
+            total_written = next_total;
+            if let Some(cb) = on_progress.as_mut() {
+                cb(total_written, total_bytes);
+            }
+        }
         f.flush()?;
-    } else {
-        std::fs::write(&part, &bytes)?;
     }
 
     if let Some(h) = expected_sha256 {
@@ -925,7 +929,8 @@ fn replace_binary(source: &Path, target: &Path) -> Result<()> {
     {
         let displaced = displaced_running_path(target);
         let _ = std::fs::remove_file(&displaced);
-        if target.exists() {
+        let displaced_exists = target.exists();
+        if displaced_exists {
             std::fs::rename(target, &displaced).with_context(|| {
                 format!(
                     "moving running binary aside to {} (Windows cannot rename over a running image)",
@@ -933,8 +938,12 @@ fn replace_binary(source: &Path, target: &Path) -> Result<()> {
                 )
             })?;
         }
-        std::fs::rename(source, target)
-            .with_context(|| format!("activating update at {}", target.display()))?;
+        if let Err(err) = std::fs::rename(source, target) {
+            if displaced_exists {
+                let _ = std::fs::rename(&displaced, target);
+            }
+            return Err(err).with_context(|| format!("activating update at {}", target.display()));
+        }
         let _ = std::fs::remove_file(&displaced);
         Ok(())
     }

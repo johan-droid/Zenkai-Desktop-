@@ -119,6 +119,7 @@ export type IpcContract = {
   "app:installUpdate": () => Promise<void>;
   "app:updateDiagnostics": () => Promise<UpdateDiagnostics>;
   "app:openFile": (path: string) => Promise<void>;
+  "app:drainAuthCallbacks": () => Promise<{ callbacks: AuthCallbackPayload[] }>;
   /** Electron fire-and-forget send channel; see RustIpcContract for invoke response. */
   "window:loadWebPortal": () => void;
   "updater:check": () => Promise<{

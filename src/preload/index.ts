@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("zenkai", {
     installUpdate: call("app:installUpdate"),
     diagnostics: call("app:updateDiagnostics"),
     openFile: call("app:openFile"),
+    drainAuthCallbacks: call("app:drainAuthCallbacks"),
     loadWebPortal: () => ipcRenderer.send("window:loadWebPortal"),
     onStatus: (cb: (p: IpcEvents["updater:status"]) => void) =>
       on("updater:status", cb),

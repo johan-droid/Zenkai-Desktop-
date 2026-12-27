@@ -8,7 +8,9 @@ use zenkai_media::mpv::MpvEngine;
 use zenkai_media::MediaEngine;
 
 fn fixture_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/e2e/fixtures/tiny.mp4")
+    let raw =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/e2e/fixtures/tiny.mp4");
+    raw.canonicalize().unwrap_or(raw)
 }
 
 fn wait_until_loaded(mpv: &mut MpvEngine, timeout_secs: u64) -> bool {

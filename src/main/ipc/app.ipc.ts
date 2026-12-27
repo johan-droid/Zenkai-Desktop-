@@ -2,6 +2,7 @@ import { app, ipcMain } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { drainPendingAuthCallbacks } from "../protocol";
 
 const Input = z.undefined();
 
@@ -30,4 +31,13 @@ ipcMain.handle("app:version", async (_e, raw: unknown) => {
     throw new Error("invalid payload for app:version");
   }
   return resolveAppVersion();
+});
+
+ipcMain.handle("app:drainAuthCallbacks", async (_e, raw: unknown) => {
+  const parsed = Input.safeParse(raw);
+  if (!parsed.success) {
+    console.error("[ipc] invalid payload for app:drainAuthCallbacks");
+    throw new Error("invalid payload for app:drainAuthCallbacks");
+  }
+  return { callbacks: drainPendingAuthCallbacks() };
 });

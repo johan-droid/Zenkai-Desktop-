@@ -24,7 +24,7 @@ describe("ipc handlers (T4)", () => {
   });
 
   it("registers only known channels", async () => {
-    expect([...handlers.keys()]).toEqual(["app:version"]);
+    expect([...handlers.keys()]).toEqual(["app:version", "app:drainAuthCallbacks"]);
   });
 
   it("app:version returns the app version", async () => {

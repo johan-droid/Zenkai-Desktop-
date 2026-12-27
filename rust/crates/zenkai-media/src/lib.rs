@@ -86,19 +86,97 @@ pub trait MediaEngine: Send {
     fn state(&self) -> &PlaybackState;
 }
 
-/// Validates stream URLs before passing to libmpv/FFmpeg C-FFI.
-pub fn validate_media_url(url: &str) -> Result<()> {
-    let bytes = url.as_bytes();
-    let is_windows_abs = cfg!(windows)
-        && ((bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && (bytes[2] == b'\\' || bytes[2] == b'/'))
-            || url.starts_with("\\\\"));
-    if url.starts_with('/') || url.starts_with("file://") || is_windows_abs {
-        return Ok(());
+fn validate_local_media_path(raw: &str) -> Result<()> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        anyhow::bail!("invalid local media path");
     }
-    validate_external_url(url)?;
+    // Reject UNC / network-share paths unconditionally (prevents SMB/NTLM leaks and remote file access).
+    if raw.starts_with("\\\\") || raw.starts_with("//") {
+        anyhow::bail!("UNC/network media paths are not allowed");
+    }
+    let path_str = if raw.starts_with("file://") {
+        let lower_raw = raw.to_ascii_lowercase();
+        if raw.contains("/../")
+            || raw.ends_with("/..")
+            || raw.contains("\\..\\")
+            || lower_raw.contains("%2e%2e")
+        {
+            anyhow::bail!("parent traversal ('..') is not allowed in file:// media URLs");
+        }
+        let parsed = url::Url::parse(raw)
+            .map_err(|e| anyhow::anyhow!("malformed file:// media URL: {e}"))?;
+        if let Some(host) = parsed.host_str() {
+            if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+                anyhow::bail!("remote file:// host is not allowed: {host}");
+            }
+        }
+        let path = parsed
+            .to_file_path()
+            .map_err(|_| anyhow::anyhow!("invalid file:// media path"))?;
+        let s = path.to_string_lossy().into_owned();
+        if s.starts_with("\\\\") || s.starts_with("//") || s.chars().any(char::is_control) {
+            anyhow::bail!("UNC/network or control-char file:// path is not allowed");
+        }
+        s
+    } else {
+        raw.to_string()
+    };
+    let p = std::path::Path::new(&path_str);
+    if !p.is_absolute() {
+        anyhow::bail!("local media path must be absolute");
+    }
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        anyhow::bail!("parent traversal ('..') is not allowed in local media paths");
+    }
+    Ok(())
+}
+
+/// Validates HTTP/HTTPS Referer header values strictly.
+/// Local filesystem paths, `file://` URLs, UNC paths, and private hosts are always rejected.
+pub fn validate_http_referer(raw: &str) -> Result<()> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        anyhow::bail!("invalid HTTP Referer");
+    }
+    if trimmed.starts_with('/') || trimmed.starts_with('\\') || trimmed.starts_with("file:") {
+        anyhow::bail!("local filesystem paths are not valid HTTP Referer values");
+    }
+    let parsed = validate_external_url(trimmed)?;
+    if parsed.scheme() != "https" {
+        anyhow::bail!("HTTP Referer must use https:// scheme");
+    }
+    Ok(())
+}
+
+/// Validates stream URLs or explicit local media paths before passing to libmpv/FFmpeg C-FFI.
+/// Remote streams must satisfy `validate_external_url`; local files must be absolute,
+/// non-UNC, control-char-free paths without `..` traversal components.
+pub fn validate_media_url(url: &str) -> Result<()> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        anyhow::bail!("invalid media URL or path");
+    }
+    // Reject UNC/network shares on all platforms.
+    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+        anyhow::bail!("UNC/network media paths are not allowed");
+    }
+    let bytes = trimmed.as_bytes();
+    let is_windows_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    if trimmed.starts_with('/') || trimmed.starts_with("file://") {
+        return validate_local_media_path(trimmed);
+    }
+    if is_windows_drive {
+        if cfg!(windows) {
+            return validate_local_media_path(trimmed);
+        }
+        anyhow::bail!("Windows drive-letter media paths are not valid on this platform");
+    }
+    validate_external_url(trimmed)?;
     Ok(())
 }
 
@@ -133,6 +211,28 @@ mod tests {
         assert!(validate_media_url("https://127.0.0.1/stream.m3u8").is_err());
         assert!(validate_media_url("javascript:alert(1)").is_err());
         assert!(validate_media_url("https://example.com/stream.m3u8").is_ok());
+
+        // Local path policy: safe absolute allowed; UNC, traversal, remote file://, control chars rejected.
+        assert!(validate_media_url("/tmp/sample.mp4").is_ok());
+        assert!(validate_media_url("file:///tmp/sample.mp4").is_ok());
+        assert!(validate_media_url("file://localhost/tmp/sample.mp4").is_ok());
+        assert!(validate_media_url("file://evil.example/share/a.mp4").is_err());
+        assert!(validate_media_url("file:///tmp/../etc/passwd").is_err());
+        assert!(validate_media_url("/tmp/../etc/passwd").is_err());
+        assert!(validate_media_url("\\\\server\\share\\video.mp4").is_err());
+        assert!(validate_media_url("//server/share/video.mp4").is_err());
+        assert!(validate_media_url("relative/video.mp4").is_err());
+        assert!(validate_media_url("/tmp/bad\0name.mp4").is_err());
+        assert!(validate_media_url("file://[malformed").is_err());
+
+        // HTTP Referer policy: never accepts local paths, file://, UNC, http://, or private hosts.
+        assert!(validate_http_referer("https://addon.example.com/").is_ok());
+        assert!(validate_http_referer("/tmp/sample.mp4").is_err());
+        assert!(validate_http_referer("file:///tmp/sample.mp4").is_err());
+        assert!(validate_http_referer("\\\\server\\share").is_err());
+        assert!(validate_http_referer("http://addon.example.com/").is_err());
+        assert!(validate_http_referer("https://127.0.0.1/").is_err());
+        assert!(validate_http_referer("https://example.com/\r\nX-Injected: 1").is_err());
     }
 
     #[test]

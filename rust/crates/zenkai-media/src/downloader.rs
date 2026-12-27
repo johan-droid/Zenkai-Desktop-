@@ -69,6 +69,10 @@ async fn send_get_with_retry(
                 return Ok(resp);
             }
             Err(e) => {
+                // Never retry SSRF/security policy denials.
+                if e.downcast_ref::<zenkai_core::SecurityError>().is_some() {
+                    return Err(e);
+                }
                 last_err = Some(e);
                 if attempt + 1 < attempts {
                     sleep_or_cancel(BASE_RETRY_BACKOFF_MS << attempt, cancel_rx.clone()).await?;

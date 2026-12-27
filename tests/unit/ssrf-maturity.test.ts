@@ -85,11 +85,14 @@ describe("SSRF proxy validation — maturity gate", () => {
 
     it("identifies private and loopback IPv6 addresses correctly", () => {
       expect(isPrivateAddress("::1")).toBe(true);
+      expect(isPrivateAddress("[::1]")).toBe(true);
       expect(isPrivateAddress("::")).toBe(true);
       expect(isPrivateAddress("fe80::1")).toBe(true); // link-local
       expect(isPrivateAddress("fc00::1")).toBe(true); // unique-local
       expect(isPrivateAddress("::ffff:127.0.0.1")).toBe(true); // IPv4-mapped private
+      expect(isPrivateAddress("[::ffff:127.0.0.1]")).toBe(true); // bracketed IPv4-mapped private
       expect(isPrivateAddress("::ffff:8.8.8.8")).toBe(false); // IPv4-mapped public
+      expect(isPrivateAddress("[::ffff:8.8.8.8]")).toBe(false); // bracketed IPv4-mapped public
     });
   });
 

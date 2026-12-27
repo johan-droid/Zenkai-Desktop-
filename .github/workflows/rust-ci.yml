@@ -183,7 +183,13 @@ jobs:
             fi
           done
 
-          cargo audit --file rust/Cargo.lock 2>&1 | tee ci-logs/rust-validation/cargo-audit.log
+          # Assert vulnerable optional zbus 4.4.0 / secret-service 4.0.0 are NEVER linked into zenkai-ui.
+          # See rust/.cargo/audit.toml for the scoped RUSTSEC-2026-0724 justification and review trigger.
+          if cargo tree --manifest-path rust/Cargo.toml -p zenkai-ui --edges normal | grep -qE "(zbus v4\.|[^-]secret-service v4\.)"; then
+            echo "::error::Vulnerable zbus 4.x or secret-service 4.x entered the compiled zenkai-ui dependency graph!"
+            exit 1
+          fi
+          (cd rust && cargo audit --file Cargo.lock) 2>&1 | tee ci-logs/rust-validation/cargo-audit.log
           grep -rn "unsafe " rust/crates/ > ci-logs/rust-validation/unsafe-inventory.txt || true
 
           if env -u ZENKAI_UPDATE_PUBLIC_KEY_B64 -u ZENKAI_UPDATE_ALLOW_DEV_KEY \

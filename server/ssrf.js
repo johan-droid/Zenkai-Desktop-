@@ -36,17 +36,18 @@ function v4ToInt(ip) {
 
 export function isPrivateAddress(ip) {
   if (!ip || typeof ip !== "string") return false;
-  const version = isIP(ip);
+  const clean = ip.startsWith("[") && ip.endsWith("]") ? ip.slice(1, -1) : ip;
+  const version = isIP(clean);
 
   if (version === 4) {
-    const value = v4ToInt(ip);
+    const value = v4ToInt(clean);
     return PRIVATE_V4.some(
       (range) => value >= v4ToInt(range.min) && value <= v4ToInt(range.max)
     );
   }
 
   if (version === 6) {
-    const lower = ip.toLowerCase();
+    const lower = clean.toLowerCase();
     if (lower === "::1" || lower === "::") return true;
     const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
     if (mappedHex) {
@@ -174,6 +175,7 @@ export async function assertSafeUrl(rawUrl, options = {}) {
   }
 
   const host = url.hostname.toLowerCase();
+  const bareHost = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
 
   // Explicit forbidden host check
   if (FORBIDDEN_HOSTNAMES.has(host)) {
@@ -195,10 +197,10 @@ export async function assertSafeUrl(rawUrl, options = {}) {
     throw new BlockedUrlError(`non-standard port blocked: ${url.port}`);
   }
 
-  const literal = isIP(host);
+  const literal = isIP(bareHost);
   if (literal) {
-    if (isPrivateAddress(host)) throw new BlockedUrlError(`private address blocked: ${host}`);
-    return { url, address: host };
+    if (isPrivateAddress(bareHost)) throw new BlockedUrlError(`private address blocked: ${host}`);
+    return { url, address: bareHost };
   }
 
   let records;

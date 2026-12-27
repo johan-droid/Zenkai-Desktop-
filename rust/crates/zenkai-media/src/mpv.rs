@@ -1,4 +1,4 @@
-use crate::{validate_media_url, MediaEngine, PlaybackState, TrackInfo};
+use crate::{validate_http_referer, validate_media_url, MediaEngine, PlaybackState, TrackInfo};
 use anyhow::Result;
 use libloading::{Library, Symbol};
 use std::ffi::{CStr, CString};
@@ -117,10 +117,22 @@ impl MpvEngine {
                 extern "C" {
                     fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
                 }
-                // glibc/POSIX LC_NUMERIC is 1; Windows defines it as 4.
-                #[cfg(target_os = "windows")]
+                // glibc LC_NUMERIC is 1; Windows and macOS/BSD define LC_NUMERIC as 4.
+                #[cfg(any(
+                    target_os = "windows",
+                    target_os = "macos",
+                    target_os = "freebsd",
+                    target_os = "openbsd",
+                    target_os = "netbsd"
+                ))]
                 const LC_NUMERIC_CAT: c_int = 4;
-                #[cfg(not(target_os = "windows"))]
+                #[cfg(not(any(
+                    target_os = "windows",
+                    target_os = "macos",
+                    target_os = "freebsd",
+                    target_os = "openbsd",
+                    target_os = "netbsd"
+                )))]
                 const LC_NUMERIC_CAT: c_int = 1;
                 setlocale(LC_NUMERIC_CAT, c"C".as_ptr());
             }
@@ -563,7 +575,7 @@ impl MpvEngine {
 
     pub fn set_stream_referer(&mut self, referer: Option<&str>) -> Result<()> {
         if let Some(r) = referer.map(str::trim).filter(|s| !s.is_empty()) {
-            validate_media_url(r)?;
+            validate_http_referer(r)?;
             self.set_prop("referrer", r)?;
         } else {
             let _ = self.set_prop("referrer", "");

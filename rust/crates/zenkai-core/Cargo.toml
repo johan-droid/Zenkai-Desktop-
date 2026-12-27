@@ -29,4 +29,5 @@ url.workspace = true
 zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "4.4"
+futures-util = "0.3"
+zbus = "6.9.0"

@@ -121,8 +121,9 @@ fn strip_html_snippet(raw: Option<&str>) -> Option<String> {
     let trimmed = out.split_whitespace().collect::<Vec<_>>().join(" ");
     if trimmed.is_empty() {
         None
-    } else if trimmed.len() > 200 {
-        Some(format!("{}…", trimmed[..200].trim_end()))
+    } else if trimmed.chars().count() > 200 {
+        let prefix: String = trimmed.chars().take(200).collect();
+        Some(format!("{}…", prefix.trim_end()))
     } else {
         Some(trimmed)
     }
@@ -191,7 +192,9 @@ pub(crate) fn build_api_url(base: &str, segments: &[&str]) -> Result<String> {
 
 /// Sanitizes and bounds upstream error text so logs/errors do not leak oversized payloads or control chars.
 pub(crate) fn redact_error_snippet(raw: &str) -> String {
-    raw.chars()
+    let scrubbed = zenkai_core::redact_secrets(raw);
+    scrubbed
+        .chars()
         .filter(|c| !c.is_control() || *c == ' ')
         .take(200)
         .collect::<String>()
@@ -227,16 +230,19 @@ fn safe_zenkai_redirect_policy(expected_host: String) -> Policy {
     })
 }
 
-/// Builds a reqwest client with bounded timeout and per-hop SSRF redirect validation.
+/// Builds a reqwest client with bounded timeout, DNS-rebinding-safe resolution
+/// (pinning verified IPs at connect time), and per-hop SSRF redirect validation.
 pub fn safe_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
+        .dns_resolver(std::sync::Arc::new(zenkai_core::SsrfSafeDnsResolver))
         .redirect(safe_redirect_policy())
         .user_agent("ZenkaiDesktop-Rust/0.2")
         .build()?)
 }
 
-/// Builds a safe client carrying the current short-lived Shield proof token.
+/// Builds a safe client carrying the current short-lived Shield proof token with
+/// DNS-rebinding-safe resolution and same-host redirect enforcement.
 pub async fn safe_zenkai_http_client(timeout_secs: u64) -> Result<reqwest::Client> {
     let token = shield::get_token().await?;
     let base = anime_stream::zenkai_api_base();
@@ -255,6 +261,7 @@ pub async fn safe_zenkai_http_client(timeout_secs: u64) -> Result<reqwest::Clien
     );
     Ok(reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
+        .dns_resolver(std::sync::Arc::new(zenkai_core::SsrfSafeDnsResolver))
         .redirect(safe_zenkai_redirect_policy(expected_host))
         .user_agent("ZenkaiDesktop-Rust/0.2")
         .default_headers(headers)
@@ -1552,5 +1559,23 @@ mod tests {
         );
         assert!(promote.update_available);
         assert_eq!(promote.available_version.as_deref(), Some("rust-v2.0.0"));
+    }
+
+    #[test]
+    fn strip_html_snippet_handles_multibyte_utf8_and_redact_error_scrubs_secrets() {
+        let cjk = format!("<p>{}</p>", "日本語".repeat(100));
+        let snippet = strip_html_snippet(Some(&cjk)).expect("snippet must succeed");
+        assert!(!snippet.is_empty());
+        assert!(snippet.chars().all(|c| c == '日' || c == '本' || c == '語'));
+
+        let long_ascii = format!("<p>{}</p>", "a".repeat(250));
+        let truncated = strip_html_snippet(Some(&long_ascii)).expect("truncated snippet");
+        assert!(truncated.ends_with('…'));
+
+        let scrubbed = redact_error_snippet("upstream 401: access_token=MY_SECRET_TOKEN\nline2");
+        assert!(
+            !scrubbed.contains("MY_SECRET_TOKEN"),
+            "leaked secret in error snippet: {scrubbed}"
+        );
     }
 }

@@ -403,7 +403,7 @@ impl Storage {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let qc: String = conn
             .query_row("PRAGMA quick_check", [], |r| r.get(0))
-            .unwrap_or_else(|_| "corrupt".to_string());
+            .context("SQLite quick_check execution failed")?;
         if qc != "ok" {
             anyhow::bail!("SQLite quick_check failed: {qc}");
         }

@@ -517,7 +517,7 @@ export function setupAutoUpdater(): void {
       releaseDate: typeof info.releaseDate === "string" ? info.releaseDate : undefined,
       notes: typeof info.releaseNotes === "string" ? info.releaseNotes : undefined,
       releaseUrl: `https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v${info.version}`,
-      sha256: typeof info.sha512 === "string" ? info.sha512 : undefined,
+      sha512: typeof info.sha512 === "string" ? info.sha512 : undefined,
     };
 
     broadcastToWindows("updater:status", {
@@ -769,8 +769,13 @@ export async function checkForUpdatesClient(): Promise<UpdateCheckResult> {
             }
           }
 
-          // Extract exact SHA-512 entry for matchingAssetName from latest.yml / latest-linux.yml
-          const ymlName = process.platform === "win32" ? "latest.yml" : "latest-linux.yml";
+          // Extract exact SHA-512 entry for matchingAssetName from platform latest*.yml
+          const ymlName =
+            process.platform === "win32"
+              ? "latest.yml"
+              : process.platform === "darwin"
+                ? "latest-mac.yml"
+                : "latest-linux.yml";
           const ymlAsset = newest.assets.find((a) => a.name === ymlName);
           if (ymlAsset) {
             try {

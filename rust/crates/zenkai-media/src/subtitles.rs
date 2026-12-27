@@ -29,7 +29,8 @@ fn parse_srt_timestamp_ms(ts: &str) -> Option<u64> {
     let s_part = parts.next()?;
     let (s, ms) = if let Some((sec, frac)) = s_part.split_once('.') {
         let s: u64 = sec.parse().ok()?;
-        let padded = format!("{:0<3}", &frac[..frac.len().min(3)]);
+        let frac_prefix: String = frac.chars().take(3).collect();
+        let padded = format!("{frac_prefix:0<3}");
         let ms: u64 = padded.parse().ok()?;
         (s, ms)
     } else {
@@ -82,7 +83,8 @@ fn parse_ass_timestamp_ms(ts: &str) -> Option<u64> {
     let s_part = parts.next()?;
     let (sec, cs) = s_part.split_once('.').unwrap_or((s_part, "0"));
     let s: u64 = sec.parse().ok()?;
-    let cs_val: u64 = format!("{:0<2}", &cs[..cs.len().min(2)]).parse().ok()?;
+    let cs_prefix: String = cs.chars().take(2).collect();
+    let cs_val: u64 = format!("{cs_prefix:0<2}").parse().ok()?;
     Some(((h * 3600 + m * 60 + s) * 1000) + cs_val * 10)
 }
 

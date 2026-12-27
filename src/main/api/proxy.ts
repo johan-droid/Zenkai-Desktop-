@@ -56,22 +56,10 @@ export async function fetchViaProxy(
   referer?: string,
 ): Promise<Response> {
   // If rawTargetUrl is already wrapped in a proxy URL, unwrap it to get the real CDN URL
-  let targetUrl = rawTargetUrl;
-  let effectiveReferer = referer;
-  let proxyCapability: string | undefined;
-  try {
-    const parsed = new URL(rawTargetUrl, "https://zenkai-web.pages.dev");
-    if (parsed.searchParams.has("url")) {
-      const unwrapped = parsed.searchParams.get("url");
-      if (unwrapped && (unwrapped.startsWith("http://") || unwrapped.startsWith("https://"))) {
-        targetUrl = unwrapped;
-        proxyCapability = parsed.searchParams.get("cap") || undefined;
-        if (!effectiveReferer && parsed.searchParams.has("referer")) {
-          effectiveReferer = parsed.searchParams.get("referer") || undefined;
-        }
-      }
-    }
-  } catch {}
+  const unwrapped = unwrapProxyUrl(rawTargetUrl);
+  const targetUrl = unwrapped.url;
+  const effectiveReferer = referer || unwrapped.referer;
+  const proxyCapability = unwrapped.cap;
 
   let parsedTarget: URL;
   try {

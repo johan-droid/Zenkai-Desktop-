@@ -127,18 +127,46 @@ pub fn is_allowed_navigation_uri(uri: &str) -> bool {
     is_trusted_ipc_origin(uri)
 }
 
+/// Decodes `%XX` escapes in a URI path segment so encoded routes like `/%5f%5fproxy`
+/// cannot bypass reserved-endpoint checks.
+fn decode_uri_segment(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Strictly validates the sender URI of an IPC postMessage call.
 /// Unlike navigation, `about:blank` and internal proxy/frame endpoints are denied.
 pub fn is_trusted_ipc_origin(uri: &str) -> bool {
     let Ok(parsed) = url::Url::parse(uri) else {
         return false;
     };
-    if parsed.scheme() != "zenkai-app" || parsed.host_str() != Some("localhost") {
+    if parsed.scheme() != "zenkai-app"
+        || parsed.host_str() != Some("localhost")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
         return false;
     }
     let trimmed = parsed.path().trim_start_matches('/');
-    let first_seg = trimmed.split('/').next().unwrap_or("");
-    !matches!(first_seg, "__proxy" | "__player-frame")
+    let raw_first = trimmed.split('/').next().unwrap_or("");
+    let decoded_first = decode_uri_segment(raw_first);
+    !matches!(decoded_first.as_str(), "__proxy" | "__player-frame")
 }
 
 pub fn sanitize_proxy_content_type(raw_ctype: &str) -> Result<String, StatusCode> {
@@ -243,11 +271,13 @@ fn serve_static_asset(web_root: &Path, uri_path: &str) -> Response<Cow<'static, 
         Ok(bytes) => Response::builder()
             .status(StatusCode::OK)
             .header(CONTENT_TYPE, mime_for_path(&resolved))
+            .header("X-Content-Type-Options", "nosniff")
             .body(Cow::Owned(bytes))
             .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
         Err(_) => Response::builder()
             .status(StatusCode::NOT_FOUND)
             .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header("X-Content-Type-Options", "nosniff")
             .body(Cow::Borrowed(b"Not Found" as &[u8]))
             .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8]))),
     }
@@ -610,10 +640,32 @@ fn cleanup_on_exit(
     if let Some(mut g) = power_guard.take() {
         g.shutdown();
     }
+    let _ = remove_instance_socket;
     drop(instance_guard.take());
-    if remove_instance_socket {
-        let _ = std::fs::remove_file(single_instance_socket_path());
-    }
+}
+
+/// Acquires the single-instance lock (when enabled) *before* executing any
+/// side-effectful runtime initialization (AppCore/SQLite, Tokio runtime, window, tray).
+/// Returns `Ok(None)` without invoking `init` if another instance already holds the lock.
+fn run_after_single_instance_lock<T, Acquire, Init>(
+    manage_single_instance: bool,
+    acquire: Acquire,
+    init: Init,
+) -> anyhow::Result<Option<(Option<SingleInstanceGuard>, T)>>
+where
+    Acquire: FnOnce() -> Option<SingleInstanceGuard>,
+    Init: FnOnce() -> anyhow::Result<T>,
+{
+    let guard = if manage_single_instance {
+        match acquire() {
+            Some(g) => Some(g),
+            None => return Ok(None),
+        }
+    } else {
+        None
+    };
+    let initialized = init()?;
+    Ok(Some((guard, initialized)))
 }
 
 pub fn run_webview_app(
@@ -629,82 +681,97 @@ pub fn run_webview_app(
 
     let is_screenshot_mode = std::env::var("ZENKAI_SCREENSHOT_PATH").is_ok();
     let manage_single_instance = data_dir_override.is_none() && !is_screenshot_mode;
-    let restart_data_dir = data_dir_override.clone();
-    let data_dir = data_dir_override.unwrap_or_else(|| {
-        zenkai_core::Storage::default_db_path()
-            .parent()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-    });
-    let enable_native_notifications =
-        std::env::var("ZENKAI_ENABLE_NATIVE_NOTIFICATIONS").as_deref() == Ok("1");
-    let core = AppCore::new(AppConfig {
-        data_dir,
-        initial_route: initial_route.clone(),
-        disable_startup_update_check,
-        enable_native_notifications,
-        ..Default::default()
-    })?;
-    if !core.mark_initialized() {
-        anyhow::bail!("AppCore was already initialized");
-    }
-    let (shortcut_ok, shortcut_reason) = global_shortcut_supported();
-    tracing::info!(
-        shortcut = QUICK_SUMMON_SHORTCUT.accelerator,
-        supported = shortcut_ok,
-        detail = shortcut_reason,
-        "Global shortcut capability checked"
-    );
-    let is_packaged = !cfg!(debug_assertions);
-    let menu_spec = build_default_menu_spec(cfg!(target_os = "macos"), is_packaged);
-    let devtools_allowed =
-        route_menu_action("devtools", is_packaged) == Some(MenuAction::ToggleDevTools);
-    tracing::info!(
-        sections = menu_spec.len(),
-        packaged = is_packaged,
-        devtools_allowed,
-        "Default menu specification initialized"
-    );
-    let state: Arc<BridgeState> = Arc::clone(&core.bridge);
-    let rt = Arc::new(
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?,
-    );
+    let sock_path = single_instance_socket_path();
+    let Some((mut instance_guard, (core, state, rt, event_loop, proxy, window, restart_data_dir))) =
+        run_after_single_instance_lock(
+            manage_single_instance,
+            || acquire_single_instance_lock(sock_path.clone()),
+            || {
+                let restart_data_dir = data_dir_override.clone();
+                let data_dir = data_dir_override.unwrap_or_else(|| {
+                    zenkai_core::Storage::default_db_path()
+                        .parent()
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| PathBuf::from("."))
+                });
+                let enable_native_notifications =
+                    std::env::var("ZENKAI_ENABLE_NATIVE_NOTIFICATIONS").as_deref() == Ok("1");
+                let core = AppCore::new(AppConfig {
+                    data_dir,
+                    initial_route: initial_route.clone(),
+                    disable_startup_update_check,
+                    enable_native_notifications,
+                    ..Default::default()
+                })?;
+                if !core.mark_initialized() {
+                    anyhow::bail!("AppCore was already initialized");
+                }
+                let (shortcut_ok, shortcut_reason) = global_shortcut_supported();
+                tracing::info!(
+                    shortcut = QUICK_SUMMON_SHORTCUT.accelerator,
+                    supported = shortcut_ok,
+                    detail = shortcut_reason,
+                    "Global shortcut capability checked"
+                );
+                let is_packaged = !cfg!(debug_assertions);
+                let menu_spec = build_default_menu_spec(cfg!(target_os = "macos"), is_packaged);
+                let devtools_allowed =
+                    route_menu_action("devtools", is_packaged) == Some(MenuAction::ToggleDevTools);
+                tracing::info!(
+                    sections = menu_spec.len(),
+                    packaged = is_packaged,
+                    devtools_allowed,
+                    "Default menu specification initialized"
+                );
+                let state: Arc<BridgeState> = Arc::clone(&core.bridge);
+                let rt = Arc::new(
+                    tokio::runtime::Builder::new_multi_thread()
+                        .enable_all()
+                        .build()?,
+                );
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let proxy = event_loop.create_proxy();
+                let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+                let proxy = event_loop.create_proxy();
 
-    let persisted = state
-        .storage
-        .lock()
-        .ok()
-        .and_then(|st| st.load_window_state().ok())
-        .map(|ws| clamp_window_state(&ws, 960, 640, 3840, 2160))
-        .unwrap_or_default();
+                let persisted = state
+                    .storage
+                    .lock()
+                    .ok()
+                    .and_then(|st| st.load_window_state().ok())
+                    .map(|ws| clamp_window_state(&ws, 960, 640, 3840, 2160))
+                    .unwrap_or_default();
 
-    let win_w: f64 = std::env::var("ZENKAI_WINDOW_WIDTH")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(persisted.width as f64);
-    let win_h: f64 = std::env::var("ZENKAI_WINDOW_HEIGHT")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(persisted.height as f64);
+                let win_w: f64 = std::env::var("ZENKAI_WINDOW_WIDTH")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(persisted.width as f64);
+                let win_h: f64 = std::env::var("ZENKAI_WINDOW_HEIGHT")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(persisted.height as f64);
 
-    let mut win_builder = WindowBuilder::new()
-        .with_title("Zenkai Desktop")
-        .with_inner_size(LogicalSize::new(win_w, win_h))
-        .with_min_inner_size(LogicalSize::new(960.0, 640.0))
-        .with_maximized(persisted.maximized);
-    if (persisted.x != 0 || persisted.y != 0)
-        && std::env::var("ZENKAI_WINDOW_WIDTH").is_err()
-        && std::env::var("ZENKAI_WINDOW_HEIGHT").is_err()
-    {
-        win_builder =
-            win_builder.with_position(LogicalPosition::new(persisted.x as f64, persisted.y as f64));
-    }
-    let window = win_builder.build(&event_loop)?;
+                let mut win_builder = WindowBuilder::new()
+                    .with_title("Zenkai Desktop")
+                    .with_inner_size(LogicalSize::new(win_w, win_h))
+                    .with_min_inner_size(LogicalSize::new(960.0, 640.0))
+                    .with_maximized(persisted.maximized);
+                if (persisted.x != 0 || persisted.y != 0)
+                    && std::env::var("ZENKAI_WINDOW_WIDTH").is_err()
+                    && std::env::var("ZENKAI_WINDOW_HEIGHT").is_err()
+                {
+                    win_builder = win_builder.with_position(LogicalPosition::new(
+                        persisted.x as f64,
+                        persisted.y as f64,
+                    ));
+                }
+                let window = win_builder.build(&event_loop)?;
+                Ok((core, state, rt, event_loop, proxy, window, restart_data_dir))
+            },
+        )?
+    else {
+        tracing::info!("Another Zenkai Desktop instance holds the single-instance lock");
+        return Ok(());
+    };
 
     // Linux Tray (guarded so DBus task terminates cleanly on shutdown)
     let mut tray_guard: Option<TrayGuard> = None;
@@ -718,23 +785,15 @@ pub fn run_webview_app(
         });
     }
 
-    // Single-instance lock & deep-link listener (skipped when running with an isolated --data-dir or screenshot mode)
-    let mut instance_guard: Option<SingleInstanceGuard> = None;
-    if manage_single_instance {
-        let sock_path = single_instance_socket_path();
-        if let Some(guard) = acquire_single_instance_lock(sock_path.clone()) {
-            instance_guard = Some(guard);
-            if let Some(rx) = start_single_instance_listener(sock_path) {
-                let dl_proxy = proxy.clone();
-                std::thread::spawn(move || {
-                    while let Ok(ev) = rx.recv() {
-                        let _ = dl_proxy.send_event(UserEvent::Instance(ev));
-                    }
-                });
-            }
-        } else {
-            tracing::info!("Another Zenkai Desktop instance holds the single-instance lock");
-            return Ok(());
+    // Start deep-link listener using the already-acquired single-instance lock
+    if instance_guard.is_some() {
+        if let Some(rx) = start_single_instance_listener(sock_path) {
+            let dl_proxy = proxy.clone();
+            std::thread::spawn(move || {
+                while let Ok(ev) = rx.recv() {
+                    let _ = dl_proxy.send_event(UserEvent::Instance(ev));
+                }
+            });
         }
     }
 
@@ -1232,8 +1291,9 @@ pub fn run_webview_app(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_init_script, is_allowed_navigation_uri, resolve_web_dist_dir_with,
-        sanitize_proxy_content_type, serve_static_asset, validate_external_launch_uri,
+        build_init_script, is_allowed_navigation_uri, is_trusted_ipc_origin,
+        resolve_web_dist_dir_with, run_after_single_instance_lock, sanitize_proxy_content_type,
+        serve_static_asset, validate_external_launch_uri,
     };
     use wry::http::StatusCode;
 
@@ -1320,6 +1380,15 @@ mod tests {
             "zenkai-app://localhost/__player-frame?width=100"
         ));
         assert!(!is_allowed_navigation_uri("https://example.com/"));
+        assert!(!is_trusted_ipc_origin(
+            "zenkai-app://localhost/%5f%5fproxy?url=x"
+        ));
+        assert!(!is_trusted_ipc_origin(
+            "zenkai-app://localhost/%5f%5fplayer-frame"
+        ));
+        assert!(!is_trusted_ipc_origin("zenkai-app://localhost:8080/"));
+        assert!(!is_trusted_ipc_origin("zenkai-app://user@localhost/"));
+        assert!(is_trusted_ipc_origin("zenkai-app://localhost/watch/123"));
 
         for bad in [
             "text/html",
@@ -1388,5 +1457,59 @@ mod tests {
         assert!(script.contains("method, headers, body"));
         assert!(script.contains("status: 502"));
         assert!(!script.contains("Fall through to network only if Rust route is not mapped"));
+    }
+
+    #[test]
+    fn single_instance_lock_blocks_side_effectful_init_when_held() {
+        let mut init_called = false;
+        let blocked = run_after_single_instance_lock(
+            true,
+            || None,
+            || {
+                init_called = true;
+                Ok(42)
+            },
+        )
+        .unwrap();
+        assert!(blocked.is_none());
+        assert!(
+            !init_called,
+            "init must NOT run when single-instance lock is not acquired"
+        );
+
+        let mut isolated_called = false;
+        let isolated = run_after_single_instance_lock(
+            false,
+            || panic!("lock must not be acquired when disabled"),
+            || {
+                isolated_called = true;
+                Ok(7)
+            },
+        )
+        .unwrap()
+        .expect("isolated mode should run init");
+        assert!(isolated_called);
+        assert_eq!(isolated.1, 7);
+
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_lock_order_{}.sock", std::process::id()));
+        let first_guard = zenkai_core::os_hooks::acquire_single_instance_lock(sock.clone())
+            .expect("first guard acquires lock");
+        let mut second_init_called = false;
+        let second = run_after_single_instance_lock(
+            true,
+            || zenkai_core::os_hooks::acquire_single_instance_lock(sock.clone()),
+            || {
+                second_init_called = true;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(second.is_none());
+        assert!(
+            !second_init_called,
+            "second instance must NOT initialize while first holds OS lock"
+        );
+        drop(first_guard);
     }
 }

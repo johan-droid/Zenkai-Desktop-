@@ -162,7 +162,8 @@ function isAllowedDomain(urlStr) {
       host === "zenkai.cfd" ||
       host.endsWith(".zenkai.cfd") ||
       host === "zenkaii.pages.dev" ||
-      host.endsWith(".pages.dev") ||
+      host === "zenkai-web.pages.dev" ||
+      /^zenkai[a-z0-9-]*\.pages\.dev$/.test(host) ||
       host === "localhost" ||
       host === "127.0.0.1"
     );

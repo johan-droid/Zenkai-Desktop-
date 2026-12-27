@@ -174,7 +174,7 @@ function isAppReferrer(
   if (!raw) return true;
   try {
     const u = new URL(raw);
-    if (u.protocol === "file:") return true;
+    if (u.protocol === "file:") return isAllowedOrigin(raw);
     if (!isPackaged && u.origin === "http://localhost:5173") return true;
     return (ALLOWED_ORIGINS as readonly string[]).includes(u.origin);
   } catch {
@@ -254,7 +254,13 @@ export function registerSecurity(): void {
     },
     (details, callback) => {
       const requestHeaders = { ...details.requestHeaders };
-      const isZenkai = details.url.includes("pages.dev");
+      let isZenkai = false;
+      try {
+        const host = new URL(details.url).hostname.toLowerCase();
+        isZenkai = host === "zenkaii.pages.dev" || host === "zenkai-web.pages.dev";
+      } catch {
+        isZenkai = false;
+      }
       if (isZenkai) {
         requestHeaders["Origin"] = "https://zenkaii.pages.dev";
         requestHeaders["Referer"] = "https://zenkaii.pages.dev/";

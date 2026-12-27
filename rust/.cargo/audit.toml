@@ -1,0 +1,22 @@
+# Narrowly scoped cargo-audit exception manifest for Zenkai Rust workspace.
+#
+# Every entry MUST document:
+#   1. Exact advisory ID and affected dependency path.
+#   2. Exposure proof (why the vulnerable crate is not compiled or linked).
+#   3. Review / removal condition.
+#   4. Paired CI verification step in .github/workflows/rust-ci.yml.
+
+[advisories]
+ignore = [
+  # RUSTSEC-2026-0724: zbus 4.4.0 ("unknown header field can cut a program off from D-Bus")
+  # Path in rust/Cargo.lock: keyring 3.6.3 -> secret-service 4.0.0 (optional, DISABLED) -> zbus 4.4.0.
+  # Direct zbus dependency in zenkai-core was upgraded to zbus 6.9.0 (patched >= 6.9.0).
+  # Verified NOT compiled or linked into zenkai-ui via `cargo tree -p zenkai-ui --edges normal`
+  # (keyring 3.6.3 uses dbus-secret-service 4.2.0 on Linux; secret-service 4.0.0 is only kept in
+  # Cargo.lock because Cargo retains disabled optional dependencies referenced by feature unification).
+  # CI check in .github/workflows/rust-ci.yml fails if `zbus@4` or `secret-service` ever enters the
+  # compiled dependency graph of zenkai-ui.
+  # Review/remove once keyring publishes a stable (non-alpha) release off zbus 4
+  # (current latest on crates.io is keyring 5.0.0-alpha.2).
+  "RUSTSEC-2026-0724",
+]

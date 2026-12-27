@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray } from "electron";
+import { app, Menu, Tray } from "electron";
 import fs from "node:fs";
 import { join } from "node:path";
 import { dispatchWebKey } from "./playback";

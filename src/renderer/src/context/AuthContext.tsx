@@ -5,6 +5,7 @@ import { setProfileStore, resetProfileStore } from '../lib/profile'
 import { syncAscensionWithCloud, clearAscensionCache } from '../lib/ascension/ascensionStore'
 import { toast } from '../lib/toast'
 import { clearAccountLocalData, prepareAccountSwitch, syncNow } from '../lib/sync'
+import { ElectronOAuthGuard, generateOAuthNonceHex } from '../lib/oauthState'
 
 interface AuthContextValue {
   user: User | null
@@ -30,9 +31,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const oauthInFlightRef = useRef(false)
   const oauthTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const consumedAuthCodesRef = useRef<Set<string>>(new Set())
+  const electronOAuthGuardRef = useRef<ElectronOAuthGuard>(new ElectronOAuthGuard())
 
   const clearOAuthAttemptState = useCallback(() => {
     oauthInFlightRef.current = false
+    electronOAuthGuardRef.current.clear()
     if (oauthTimeoutRef.current !== null) {
       clearTimeout(oauthTimeoutRef.current)
       oauthTimeoutRef.current = null
@@ -175,6 +178,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (consumedAuthCodesRef.current.has(payload.code)) {
           return
         }
+        // Validate OAuth CSRF state on Electron when a callback state or pending Electron attempt exists.
+        if (typeof window !== 'undefined' && !window.zenkai?.auth?.beginOAuth) {
+          const check = electronOAuthGuardRef.current.validateCallback(payload.state)
+          if (!check.ok) {
+            clearOAuthAttemptState()
+            toast('Google sign-in verification failed. Please try again.', 'error')
+            setLoading(false)
+            return
+          }
+        }
         consumedAuthCodesRef.current.add(payload.code)
         try {
           const { data, error } = await supabase.auth.exchangeCodeForSession(payload.code)
@@ -238,6 +251,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (window.zenkai.auth?.drainCallbacks) {
         void window.zenkai.auth
           .drainCallbacks()
+          .then(({ callbacks }) => {
+            for (const cb of callbacks ?? []) {
+              void handleAuthCallback(cb)
+            }
+          })
+          .catch(() => {})
+      } else if (window.zenkai.app?.drainAuthCallbacks) {
+        void window.zenkai.app
+          .drainAuthCallbacks()
           .then(({ callbacks }) => {
             for (const cb of callbacks ?? []) {
               void handleAuthCallback(cb)
@@ -396,6 +418,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await window.zenkai.auth.beginOAuth({
             redirectUri: DESKTOP_OAUTH_REDIRECT_URI,
             timeoutSecs: 300,
+          })
+        } else {
+          // Track attempt lifetime/expiry and strictly validate echoed state without
+          // mutating the exact registered redirectUri (Supabase owns PKCE verifier + provider state).
+          electronOAuthGuardRef.current.begin(generateOAuthNonceHex(), Date.now(), 300_000, {
+            requireStateMatch: false,
           })
         }
         const { data, error } = await supabase.auth.signInWithOAuth({

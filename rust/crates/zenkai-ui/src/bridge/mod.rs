@@ -1068,7 +1068,7 @@ async fn dispatch_typed(
                 .or(p.as_str().map(|_| p))
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let dl_id = validate_download_id(raw_id).unwrap_or_else(|_| raw_id.to_string());
+            let dl_id = validate_download_id(raw_id)?;
             if let Some(tx) =
                 lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id)
             {
@@ -1084,7 +1084,7 @@ async fn dispatch_typed(
                 .or(p.as_str().map(|_| p))
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let dl_id = validate_download_id(raw_id).unwrap_or_else(|_| raw_id.to_string());
+            let dl_id = validate_download_id(raw_id)?;
             if let Some(tx) =
                 lock_or_err(&state.download_cancels, "download_cancels")?.remove(&dl_id)
             {
@@ -1112,7 +1112,7 @@ async fn dispatch_typed(
                 .or(p.as_str().map(|_| p))
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let dl_id = validate_download_id(raw_id).unwrap_or_else(|_| raw_id.to_string());
+            let dl_id = validate_download_id(raw_id)?;
             let (rec_opt, dl_dir) = {
                 let st = lock_or_err(&state.storage, "storage")?;
                 let s = st.load_settings()?;

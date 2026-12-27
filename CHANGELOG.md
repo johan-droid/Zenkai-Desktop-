@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1-rc.3] - 2026-12-28
+
+### Added
+- **Install-and-Play Cross-Platform Distribution:**
+  - **Windows (`Zenkai-Setup-x64.exe`):** Per-user NSIS installer (`rust/installer/windows/zenkai.nsi`, no admin prompt) with Start Menu & optional Desktop shortcut, Add/Remove Programs registration, safe `zenkai://` registration (preserves existing Electron handler), and in-place upgrade/uninstall preserving user data. CI verifies silent install, relaunch, reinstall upgrade, and uninstall.
+  - **Linux (`Zenkai-x86_64.AppImage`):** Added single-file AppImage to `rust-release.yml` using SHA-256 pinned `appimagetool 1.9.0` **and** SHA-256 pinned `type2-runtime 20251108` (`--runtime-file`, zero unpinned `continuous` downloads), alongside `zenkai-desktop-rust_<ver>_amd64.deb` (dynamic `Zenkai Desktop` / `Zenkai Desktop (Rust RC)` desktop entry) and OTA `.tar.gz`.
+  - **macOS Apple Silicon (`Zenkai-macOS-AppleSilicon.dmg`):** Built by default on `rust-v*` tags on `macos-latest` ARM64 with `AppIcon.icns`, full `Info.plist` (`CFBundleShortVersionString`, `CFBundleIconFile`, `LSMinimumSystemVersion` `12.0`, `NSHighResolutionCapable`, `zenkai://` `CFBundleURLTypes`), ad-hoc `codesign --verify`, and drag-and-drop `/Applications` DMG verified via `hdiutil verify`.
+- **RC2 OTA Backward Compatibility:** Preserved `.tar.gz` (Linux/macOS) and `.zip` (Windows) OTA archives and manifest layouts so existing `rust-v1.3.1-rc.2` installations upgrade seamlessly via Ed25519-signed manifests.
+
+### Fixed
+- **Onboarding Modal Sequencing:** Deferred `ChangelogModal` (`WHAT'S NEW`) until `RustMigrationNotice` (`Separate Profile Notice`) is dismissed (`shouldAutoOpenChangelog` regression test added; Electron/web flow unchanged).
+- **Repository Hygiene:** Removed stale tracked `dist/SHA256SUMS.txt` (`0.0.1` hashes) and modernized `README.md` with install-and-play downloads and honest signing/compatibility disclosures.
+
 ## [1.3.1-rc.2] - 2026-12-28
 
 ### Fixed

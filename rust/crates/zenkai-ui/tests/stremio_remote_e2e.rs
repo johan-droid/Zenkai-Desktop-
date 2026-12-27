@@ -154,12 +154,17 @@ fn real_remote_stremio_addon_playback_audio_video_subs_referer_switch_and_errors
         "remote OpenSubtitles track must appear in subtitle_tracks()"
     );
 
-    // Seek and render a real decoded RGBA video frame
+    // Seek and render a real decoded RGBA video frame using a bounded wall-clock deadline
+    // so early libmpv event wakeups cannot exhaust a fixed iteration count prematurely.
     mpv.play().expect("play remote stream 1");
     mpv.seek_seconds(2.0).expect("seek remote stream 1 to 2.0s");
+    let frame_deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let frame_start = std::time::Instant::now();
     let mut got_non_black = false;
-    for _ in 0..20 {
+    let mut render_attempts = 0usize;
+    while std::time::Instant::now() < frame_deadline {
         mpv.poll_events(0.2);
+        render_attempts += 1;
         let rgba = mpv
             .render_rgba_frame(320, 180)
             .expect("render_rgba_frame(320, 180)");
@@ -176,7 +181,11 @@ fn real_remote_stremio_addon_playback_audio_video_subs_referer_switch_and_errors
     }
     assert!(
         got_non_black,
-        "rendered remote stream frame must contain non-black video pixels"
+        "rendered remote stream frame must contain non-black video pixels (elapsed={:.2}s, attempts={}, pos={:?}, state={:?})",
+        frame_start.elapsed().as_secs_f64(),
+        render_attempts,
+        mpv.time_pos(),
+        mpv.state()
     );
 
     // Switch to remote stream 2 and preserve playback position + Referer

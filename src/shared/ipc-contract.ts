@@ -47,6 +47,8 @@ export type UpdateDiagnostics = {
   manualUpgradeHint?: string | null;
 };
 
+export type WebPortalResult = { opened: boolean; url: string };
+
 export type IpcContract = {
   "settings:get": () => Promise<Settings>;
   "settings:set": (patch: Partial<Settings>) => Promise<Settings>;
@@ -117,6 +119,7 @@ export type IpcContract = {
   "app:installUpdate": () => Promise<void>;
   "app:updateDiagnostics": () => Promise<UpdateDiagnostics>;
   "app:openFile": (path: string) => Promise<void>;
+  /** Electron fire-and-forget send channel; see RustIpcContract for invoke response. */
   "window:loadWebPortal": () => void;
   "updater:check": () => Promise<{
     updateAvailable: boolean;
@@ -142,10 +145,75 @@ export type IpcContract = {
   "gpu:getDiagnostics": () => Promise<import("./gpu-types").UnifiedGpuDiagnostics>;
 };
 
+export type AuthCallbackPayload = {
+  /** Legacy implicit/token callback payload (kept for Electron compatibility). */
+  token?: string;
+  /** Preferred PKCE single-use authorization code callback. */
+  code?: string;
+  /** Optional CSRF state / nonce echoed back by the callback. */
+  state?: string | null;
+  /** OAuth provider error code (e.g. access_denied). */
+  error?: string;
+  /** Human-readable OAuth provider error description. */
+  errorDescription?: string | null;
+  /** Redirect URI bound to the active desktop attempt. */
+  redirectUri?: string;
+};
+
+export type PendingOAuthInfo = {
+  redirectUri: string;
+  state: string;
+  expiresInSecs: number;
+};
+
+export type RustIpcContract = Omit<IpcContract, "window:loadWebPortal"> & {
+  "ipc:cancel": (p: { id: number }) => Promise<{ cancelled: boolean; id: number }>;
+  /** Rust invoke variant returning launch confirmation or rejecting with BridgeIpcError. */
+  "window:loadWebPortal": () => Promise<WebPortalResult>;
+  "auth:beginOAuth": (p?: {
+    redirectUri?: string;
+    state?: string;
+    timeoutSecs?: number;
+  }) => Promise<PendingOAuthInfo>;
+  "auth:openAuthorizeUrl": (p: { url: string }) => Promise<{ opened: boolean }>;
+  "auth:cancelOAuth": () => Promise<{ cancelled: boolean }>;
+  "auth:drainCallbacks": () => Promise<{ callbacks: AuthCallbackPayload[] }>;
+  "auth:storageGet": (p: { key: string }) => Promise<{ available: boolean; value: string | null }>;
+  "auth:storageSet": (p: { key: string; value: string }) => Promise<{ available: boolean; stored: boolean }>;
+  "auth:storageRemove": (p: { key: string }) => Promise<{ available: boolean; removed: boolean }>;
+};
+
+export type BridgeErrorCode =
+  | "INVALID_PARAMS"
+  | "UNAUTHORIZED"
+  | "SECURITY_VIOLATION"
+  | "UNKNOWN_METHOD"
+  | "CONFLICT"
+  | "NOT_FOUND"
+  | "TIMEOUT"
+  | "CANCELLED"
+  | "UNAVAILABLE"
+  | "INTERNAL";
+
+export interface BridgeIpcError extends Error {
+  code: BridgeErrorCode;
+  correlationId?: string;
+  cancelled?: boolean;
+}
+
 export type IpcEvents = {
   "playback:pause": void;
   "notify:click": { id: string };
-  "auth:callback": { token: string };
+  "auth:callback": AuthCallbackPayload;
+  "downloads:progress": {
+    id: string;
+    status: "queued" | "active" | "paused" | "done" | "error";
+    bytes: number;
+    total: number;
+    segmentsDone: number;
+    segmentsTotal: number;
+    error?: string | null;
+  };
   "updater:status": {
     status:
       | "idle"

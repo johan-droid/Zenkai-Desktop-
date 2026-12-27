@@ -37,10 +37,10 @@ describe("single version source", () => {
     const cargoToml = read("rust/Cargo.toml");
     expect(cargoToml).toContain(`version = "${version}"`);
 
-    const rustMain = read("rust/crates/zenkai-ui/src/main.rs");
+    const rustUpdaterHost = read("rust/crates/zenkai-ui/src/app/updater_host.rs");
     expect(
-      rustMain.includes(`_ => "${version}"`) ||
-        rustMain.includes('_ => env!("CARGO_PKG_VERSION")'),
+      rustUpdaterHost.includes(`_ => "${version}"`) ||
+        rustUpdaterHost.includes('_ => env!("CARGO_PKG_VERSION")'),
     ).toBe(true);
   });
 

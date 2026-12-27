@@ -34,53 +34,63 @@ step "Release build (dev trust key explicitly opted in — development artifact)
 ( cd "$ROOT" && ZENKAI_BUILD_VERSION="${PKG_VERSION}" ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui )
 BIN="$ROOT/target/release/zenkai-ui"
 
-step ".deb package build (mirrors CI)"
+step ".deb package build (mirrors CI — Ubuntu/Pop!_OS 24.04 x86-64 baseline, GLIBC >= 2.39)"
 DEBROOT="$WORK/deb"
-mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications" "$DEBROOT/usr/share/zenkai-desktop"
+mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications" "$DEBROOT/usr/share/icons/hicolor/256x256/apps" "$DEBROOT/usr/share/zenkai-desktop"
 cp "$BIN" "$DEBROOT/usr/bin/zenkai-desktop"
 chmod 755 "$DEBROOT/usr/bin/zenkai-desktop"
 WEB_DIST="$ROOT/../out/renderer"
 test -f "$WEB_DIST/index.html" || { echo "FAIL: missing $WEB_DIST/index.html (run pnpm build)"; exit 1; }
 cp -r "$WEB_DIST" "$DEBROOT/usr/share/zenkai-desktop/renderer"
+ICON_SRC="$ROOT/../resources/icon.png"
+test -f "$ICON_SRC" || { echo "FAIL: missing $ICON_SRC"; exit 1; }
+cp "$ICON_SRC" "$DEBROOT/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png"
+chmod 644 "$DEBROOT/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png"
 cat > "$DEBROOT/DEBIAN/control" <<EOF
 Package: zenkai-desktop
 Version: ${PKG_VERSION}
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: libc6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
-Maintainer: Zenkai Desktop <noreply@example.com>
-Description: Zenkai Desktop native Rust client
+Depends: libc6 (>= 2.39), libgcc-s1, libglib2.0-0t64, libgtk-3-0t64, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
+Recommends: libvulkan1, mesa-vulkan-drivers
+Maintainer: Zenkai Desktop Maintainers <dev@zenkai.cfd>
+Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+)
 EOF
 cat > "$DEBROOT/usr/share/applications/zenkai-desktop.desktop" <<'EOF'
 [Desktop Entry]
 Name=Zenkai Desktop
 Exec=/usr/bin/zenkai-desktop %u
+Icon=zenkai-desktop
 Type=Application
 Terminal=false
 Categories=AudioVideo;Video;
-StartupWMClass=zenkai-ui
+StartupWMClass=zenkai-desktop
 MimeType=x-scheme-handler/zenkai;
 EOF
-dpkg-deb --build "$DEBROOT" "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > /dev/null
-check $? ".deb built"
+desktop-file-validate "$DEBROOT/usr/share/applications/zenkai-desktop.desktop"
+check $? ".deb desktop entry validates"
+dpkg-deb --root-owner-group --build "$DEBROOT" "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > /dev/null
+check $? ".deb built (root-owner-group)"
 
 step ".deb metadata verification"
-dpkg-deb --info "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
+dpkg-deb --info "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
 grep -q "Architecture: amd64" "$WORK/debinfo.txt" && ok "architecture amd64" || bad "architecture"
 grep -q "Version: ${PKG_VERSION}" "$WORK/debinfo.txt" && ok "version ${PKG_VERSION}" || bad "version"
+grep -q "libc6 (>= 2.39)" "$WORK/debinfo.txt" && ok "runtime baseline libc6 (>= 2.39) declared" || bad "deps: libc6 (>= 2.39)"
 grep -q "libmpv2" "$WORK/debinfo.txt" && ok "runtime dependency libmpv2 declared" || bad "deps: libmpv2"
+grep -q "libvulkan1" "$WORK/debinfo.txt" && ok "recommended GPU runtime libvulkan1 declared" || bad "recommends: libvulkan1"
 grep -q "libwebkit2gtk-4.1-0" "$WORK/debinfo.txt" && ok "runtime dependency libwebkit2gtk-4.1-0 declared" || bad "deps: libwebkit2gtk-4.1-0"
 grep -q "libgtk-3-0t64" "$WORK/debinfo.txt" && ok "runtime dependency libgtk-3-0t64 declared" || bad "deps: libgtk-3-0t64"
 grep -q "libsoup-3.0-0" "$WORK/debinfo.txt" && ok "runtime dependency libsoup-3.0-0 declared" || bad "deps: libsoup-3.0-0"
-dpkg-deb --contents "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
+dpkg-deb --contents "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
 grep -q "usr/bin/zenkai-desktop" "$WORK/debcontents.txt" \
   && ok "payload contains usr/bin/zenkai-desktop" || bad "payload"
 
 step "Isolated installation (dpkg-deb -x; root-less equivalent of dpkg -i)"
 INSTALL="$WORK/install"
 mkdir -p "$INSTALL"
-dpkg-deb -x "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" "$INSTALL"
+dpkg-deb -x "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "$INSTALL"
 check $? "package extracted to isolated root"
 test -x "$INSTALL/usr/bin/zenkai-desktop" && ok "installed binary executable" || bad "binary"
 
@@ -126,9 +136,9 @@ mkdir -p "$PORT"
 cp "$BIN" "$PORT/zenkai-desktop"
 chmod 755 "$PORT/zenkai-desktop"
 cp -r "$WEB_DIST" "$PORT/renderer"
-tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
+tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
 check $? "tar.gz built"
-( cd "$WORK" && sha256sum "zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" "zenkai-desktop-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" > SHA256SUMS.txt )
+( cd "$WORK" && sha256sum "zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" > SHA256SUMS.txt )
 ( cd "$WORK" && sha256sum -c SHA256SUMS.txt ) > /dev/null 2>&1
 check $? "SHA256SUMS verifies"
 
@@ -160,11 +170,16 @@ cp -r "$WEB_DIST" "$APPDIR/usr/share/zenkai-desktop/renderer"
 cat > "$APPDIR/zenkai-desktop.desktop" <<'EOF'
 [Desktop Entry]
 Name=Zenkai Desktop
-Exec=zenkai-desktop
-Type=Application
-Categories=AudioVideo;Video;
+Exec=zenkai-desktop %u
 Icon=zenkai-desktop
+Type=Application
+Terminal=false
+Categories=AudioVideo;Video;
+StartupWMClass=zenkai-desktop
+MimeType=x-scheme-handler/zenkai;
 EOF
+desktop-file-validate "$APPDIR/zenkai-desktop.desktop"
+check $? "AppImage desktop entry validates"
 cp "$APPDIR/zenkai-desktop.desktop" "$APPDIR/usr/share/applications/zenkai-desktop.desktop"
 # Copy real repository icon if available, otherwise generate a valid fallback PNG
 # so appimagetool's desktop-file validation passes (required at both AppDir root
@@ -214,7 +229,7 @@ step "Checksums of produced artifacts"
 ( cd "$WORK" && sha256sum "Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" >> SHA256SUMS.txt && cat SHA256SUMS.txt )
 
 # Persist artifacts + checksums outside the temp workspace for report evidence.
-cp "$WORK/zenkai-desktop_${PKG_VERSION}_amd64-devtrust.deb" "$WORK/zenkai-desktop-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" \
+cp "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "$WORK/zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" \
    "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" "$WORK/SHA256SUMS.txt" "$DIST/"
 ok "artifacts persisted to $DIST"
 

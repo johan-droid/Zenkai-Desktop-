@@ -7,6 +7,7 @@ pub mod manga;
 pub mod movies;
 pub mod novel;
 pub mod progress;
+pub mod resilience;
 pub mod schedule;
 pub mod shield;
 pub mod social;
@@ -499,14 +500,15 @@ pub async fn fetch_mangadex_chapters(title: &str, limit: usize) -> Result<Vec<Ma
     let search_url = "https://api.mangadex.org/manga";
     assert_safe_url(search_url).await?;
     let client = safe_http_client(12)?;
-    let search_resp: serde_json::Value = client
-        .get(search_url)
-        .query(&[("title", title), ("limit", "1")])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let search_resp: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(search_url)
+            .query(&[("title", title), ("limit", "1")])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
 
     let Some(manga_id) = search_resp["data"]
         .as_array()
@@ -520,18 +522,17 @@ pub async fn fetch_mangadex_chapters(title: &str, limit: usize) -> Result<Vec<Ma
     let feed_url = format!("https://api.mangadex.org/manga/{manga_id}/feed");
     assert_safe_url(&feed_url).await?;
     let limit_str = limit.clamp(1, 50).to_string();
-    let feed_resp: serde_json::Value = client
-        .get(&feed_url)
-        .query(&[
+    let feed_resp: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client.get(&feed_url).query(&[
             ("translatedLanguage[]", "en"),
             ("order[chapter]", "desc"),
             ("limit", limit_str.as_str()),
         ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
 
     let chapters = feed_resp["data"]
         .as_array()
@@ -808,9 +809,7 @@ pub async fn fetch_mangadex_chapter_pages(chapter_id: &str) -> Result<Vec<String
     let url = format!("https://api.mangadex.org/at-home/server/{chapter_id}");
     assert_safe_url(&url).await?;
     let client = safe_http_client(12)?;
-    let resp: serde_json::Value = client
-        .get(&url)
-        .send()
+    let resp: serde_json::Value = crate::resilience::send_get_resilient(2, || client.get(&url))
         .await?
         .error_for_status()?
         .json()
@@ -839,7 +838,9 @@ pub async fn fetch_mangadex_chapter_pages(chapter_id: &str) -> Result<Vec<String
 pub async fn fetch_image_bytes(url: &str) -> Result<Vec<u8>> {
     assert_safe_url(url).await?;
     let client = safe_http_client(15)?;
-    let resp = client.get(url).send().await?.error_for_status()?;
+    let resp = crate::resilience::send_get_resilient(2, || client.get(url))
+        .await?
+        .error_for_status()?;
     Ok(read_response_bytes_bounded(resp, 32 * 1024 * 1024).await?)
 }
 
@@ -966,16 +967,17 @@ pub async fn fetch_community_posts_paged(
             query.push(("category", format!("eq.{cat}")));
         }
     }
-    let posts: Vec<serde_json::Value> = client
-        .get(&url)
-        .header("apikey", SUPABASE_ANON_KEY)
-        .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
-        .query(&query)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let posts: Vec<serde_json::Value> = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("apikey", SUPABASE_ANON_KEY)
+            .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
+            .query(&query)
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(posts
         .into_iter()
         .map(|p| CommunityPost {
@@ -1302,11 +1304,12 @@ pub async fn check_github_release_for_channel(
     let client = safe_http_client(10)?;
     let list_url = "https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases?per_page=30";
     assert_safe_url(list_url).await?;
-    if let Ok(resp) = client
-        .get(list_url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
+    if let Ok(resp) = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(list_url)
+            .header("Accept", "application/vnd.github+json")
+    })
+    .await
     {
         if resp.status().is_success() {
             if let Ok(list) = resp.json::<Vec<serde_json::Value>>().await {
@@ -1331,14 +1334,15 @@ pub async fn check_github_release_for_channel(
 
     let latest_url = "https://api.github.com/repos/johan-droid/Zenkai-Desktop-/releases/latest";
     assert_safe_url(latest_url).await?;
-    let resp: serde_json::Value = client
-        .get(latest_url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let resp: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(latest_url)
+            .header("Accept", "application/vnd.github+json")
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(select_github_release_from_json(
         &[resp],
         current_version,

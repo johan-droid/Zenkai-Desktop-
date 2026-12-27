@@ -12,10 +12,12 @@ pub mod updater;
 pub use security::test_hooks;
 
 pub use security::{
-    assert_safe_url, build_ssrf_safe_client, is_private_ip, read_response_bytes_bounded,
-    safe_join_within, sanitize_filename, send_ssrf_safe_get, validate_external_url,
-    validate_open_path, verify_sha256_hex, verify_sha512_base64, SecurityError, MAX_MEDIA_BYTES,
-    MAX_UPDATE_BYTES,
+    assert_safe_url, build_ssrf_safe_client, generate_oauth_state, is_private_ip,
+    read_response_bytes_bounded, redact_secrets, safe_join_within, sanitize_filename,
+    send_ssrf_safe_get, sha256_hex, validate_api_path, validate_external_launch_uri,
+    validate_external_url, validate_oauth_authorize_url, validate_open_path, verify_sha256_hex,
+    verify_sha512_base64, SecurityError, DEFAULT_SUPABASE_ORIGIN, DESKTOP_OAUTH_REDIRECT_URI,
+    MAX_MEDIA_BYTES, MAX_UPDATE_BYTES,
 };
 pub use storage::{
     AppSettings, AscensionState, DownloadRecord, InstalledExtensionRecord, MangaProgress,

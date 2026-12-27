@@ -321,15 +321,36 @@ pub async fn proxy_fetch_asset(
 ) -> Result<(Vec<u8>, String)> {
     assert_safe_url(target_url).await?;
     let client = safe_http_client(15)?;
-    let mut req = client
-        .get(target_url)
-        .header("User-Agent", DESKTOP_CHROME_UA);
-    if let Some(r) = referer.map(str::trim).filter(|s| !s.is_empty()) {
-        if validate_external_url(r).is_ok() {
-            req = req.header("Referer", r);
-        }
-    }
-    let resp = req.send().await?;
+    let url_owned = target_url.to_string();
+    let ref_owned = referer
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let resp =
+        crate::resilience::retry_with_backoff(2, std::time::Duration::from_millis(150), |_| {
+            let client = client.clone();
+            let url_owned = url_owned.clone();
+            let ref_owned = ref_owned.clone();
+            async move {
+                let mut req = client
+                    .get(&url_owned)
+                    .header("User-Agent", DESKTOP_CHROME_UA);
+                if let Some(ref r) = ref_owned {
+                    if validate_external_url(r).is_ok() {
+                        req = req.header("Referer", r);
+                    }
+                }
+                let resp = req.send().await?;
+                if crate::resilience::is_retryable_status(resp.status().as_u16()) {
+                    anyhow::bail!("Proxy target returned HTTP {}", resp.status());
+                }
+                Ok(resp)
+            }
+        })
+        .await
+        .map_err(|e| {
+            let (_, msg) = crate::resilience::normalize_api_error(&e.to_string());
+            anyhow::anyhow!("{msg}")
+        })?;
     if !resp.status().is_success() {
         anyhow::bail!("Proxy target returned HTTP {}", resp.status());
     }
@@ -352,12 +373,29 @@ pub async fn forward_zenkai_api_json(raw_path: &str) -> Result<serde_json::Value
     let url = format!("{base}{clean}");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(25).await?;
-    let resp = client
-        .get(&url)
-        .header("Referer", format!("{base}/"))
-        .header("User-Agent", DESKTOP_CHROME_UA)
-        .send()
-        .await?;
+    let resp =
+        crate::resilience::retry_with_backoff(3, std::time::Duration::from_millis(150), |_| {
+            let client = client.clone();
+            let url = url.clone();
+            let base = base.clone();
+            async move {
+                let r = client
+                    .get(&url)
+                    .header("Referer", format!("{base}/"))
+                    .header("User-Agent", DESKTOP_CHROME_UA)
+                    .send()
+                    .await?;
+                if crate::resilience::is_retryable_status(r.status().as_u16()) {
+                    anyhow::bail!("API returned transient HTTP {}", r.status());
+                }
+                Ok(r)
+            }
+        })
+        .await
+        .map_err(|e| {
+            let (_, msg) = crate::resilience::normalize_api_error(&e.to_string());
+            anyhow::anyhow!("{msg}")
+        })?;
     let status = resp.status();
     let json: serde_json::Value = resp
         .json()
@@ -368,7 +406,8 @@ pub async fn forward_zenkai_api_json(raw_path: &str) -> Result<serde_json::Value
             .as_str()
             .unwrap_or("API request failed")
             .to_string();
-        anyhow::bail!("{msg} (HTTP {status})");
+        let (_, safe_msg) = crate::resilience::normalize_api_error(&msg);
+        anyhow::bail!("{safe_msg} (HTTP {status})");
     }
     Ok(json)
 }
@@ -382,17 +421,18 @@ pub async fn fetch_anime_servers(
     let url = format!("{base}/api/servers");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(12).await?;
-    let resp = client
-        .get(&url)
-        .header("Referer", format!("{base}/"))
-        .header("User-Agent", DESKTOP_CHROME_UA)
-        .query(&[
-            ("id", anilist_id.to_string()),
-            ("ep", episode.max(1).to_string()),
-            ("title", title.to_string()),
-        ])
-        .send()
-        .await?;
+    let resp = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("Referer", format!("{base}/"))
+            .header("User-Agent", DESKTOP_CHROME_UA)
+            .query(&[
+                ("id", anilist_id.to_string()),
+                ("ep", episode.max(1).to_string()),
+                ("title", title.to_string()),
+            ])
+    })
+    .await?;
     if !resp.status().is_success() {
         return Ok(default_anime_servers());
     }
@@ -422,13 +462,14 @@ pub async fn resolve_anime_stream(
     if let Some(fmt) = format.filter(|s| !s.is_empty()) {
         q.push(("format", fmt.to_string()));
     }
-    let resp = client
-        .get(&url)
-        .header("Referer", format!("{base}/"))
-        .header("User-Agent", DESKTOP_CHROME_UA)
-        .query(&q)
-        .send()
-        .await?;
+    let resp = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("Referer", format!("{base}/"))
+            .header("User-Agent", DESKTOP_CHROME_UA)
+            .query(&q)
+    })
+    .await?;
     let status = resp.status();
     let json: serde_json::Value = resp.json().await.unwrap_or_else(
         |_| serde_json::json!({ "error": format!("Stream endpoint returned HTTP {status}") }),
@@ -449,21 +490,22 @@ pub async fn fetch_episode_subtitles(
     let url = format!("{base}/api/subtitles");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(12).await?;
-    let resp = client
-        .get(&url)
-        .header("Referer", format!("{base}/"))
-        .header("User-Agent", DESKTOP_CHROME_UA)
-        .query(&[
-            ("id", anilist_id.to_string()),
-            ("ep", episode.max(1).to_string()),
-            ("title", title.to_string()),
-            ("format", format.unwrap_or("TV").to_string()),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<serde_json::Value>()
-        .await?;
+    let resp = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("Referer", format!("{base}/"))
+            .header("User-Agent", DESKTOP_CHROME_UA)
+            .query(&[
+                ("id", anilist_id.to_string()),
+                ("ep", episode.max(1).to_string()),
+                ("title", title.to_string()),
+                ("format", format.unwrap_or("TV").to_string()),
+            ])
+    })
+    .await?
+    .error_for_status()?
+    .json::<serde_json::Value>()
+    .await?;
     Ok(parse_subtitles_array(&resp["subtitles"], &base))
 }
 
@@ -525,7 +567,7 @@ pub async fn fetch_filler_episodes(title: &str) -> Result<HashSet<u32>> {
     let url = format!("https://www.animefillerlist.com/shows/{slug}");
     assert_safe_url(&url).await?;
     let client = safe_http_client(10)?;
-    let resp = client.get(&url).send().await?;
+    let resp = crate::resilience::send_get_resilient(2, || client.get(&url)).await?;
     if !resp.status().is_success() {
         return Ok(HashSet::new());
     }
@@ -605,18 +647,19 @@ pub async fn fetch_kitsu_anime_search(query: &str, limit: usize) -> Result<Vec<A
     let url = "https://kitsu.io/api/edge/anime";
     assert_safe_url(url).await?;
     let client = safe_http_client(12)?;
-    let resp: serde_json::Value = client
-        .get(url)
-        .header("Accept", "application/vnd.api+json")
-        .query(&[
-            ("filter[text]", query),
-            ("page[limit]", &limit.clamp(1, 20).to_string()),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let resp: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(url)
+            .header("Accept", "application/vnd.api+json")
+            .query(&[
+                ("filter[text]", query),
+                ("page[limit]", &limit.clamp(1, 20).to_string()),
+            ])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     let items = resp["data"]
         .as_array()
         .cloned()

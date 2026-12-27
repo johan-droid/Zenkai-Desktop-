@@ -106,19 +106,25 @@ impl MpvEngine {
         // (GTK via gtk_init) call setlocale(LC_ALL, "") during app startup and
         // switch LC_NUMERIC to the user locale (e.g. en_US.UTF-8), which breaks
         // every subsequent MpvEngine::open in the process. Restore LC_NUMERIC
-        // to "C" before creating the client. Rust's own formatting is
+        // to "C" once under std::sync::Once to avoid concurrent setlocale data
+        // races across parallel MpvEngine::open calls. Rust's own formatting is
         // locale-independent, so this is safe for the rest of the process.
-        unsafe {
-            extern "C" {
-                fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+        static SET_LOCALE_ONCE: std::sync::Once = std::sync::Once::new();
+        SET_LOCALE_ONCE.call_once(|| {
+            // SAFETY: Called exactly once via Once; category is valid for the
+            // target platform and "C" is a static NUL-terminated string literal.
+            unsafe {
+                extern "C" {
+                    fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+                }
+                // glibc/POSIX LC_NUMERIC is 1; Windows defines it as 4.
+                #[cfg(target_os = "windows")]
+                const LC_NUMERIC_CAT: c_int = 4;
+                #[cfg(not(target_os = "windows"))]
+                const LC_NUMERIC_CAT: c_int = 1;
+                setlocale(LC_NUMERIC_CAT, c"C".as_ptr());
             }
-            // glibc/POSIX LC_NUMERIC is 1; Windows defines it as 4.
-            #[cfg(target_os = "windows")]
-            const LC_NUMERIC_CAT: c_int = 4;
-            #[cfg(not(target_os = "windows"))]
-            const LC_NUMERIC_CAT: c_int = 1;
-            setlocale(LC_NUMERIC_CAT, c"C".as_ptr());
-        }
+        });
 
         let candidates: &[&str] = if cfg!(target_os = "windows") {
             &["mpv-2.dll", "libmpv-2.dll"]

@@ -94,7 +94,8 @@ pub async fn get_me(client: &Client, base: &str, token: &str) -> Result<UserProf
     anyhow::ensure!(!tok.is_empty(), "Missing authentication token");
     let url = build_api_url(base, &["api", "v1", "auth", "me"])?;
     assert_safe_url(&url).await?;
-    let response = client.get(&url).bearer_auth(tok).send().await?;
+    let response =
+        crate::resilience::send_get_resilient(2, || client.get(&url).bearer_auth(tok)).await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();

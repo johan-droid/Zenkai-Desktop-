@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
+import { supabase, DESKTOP_OAUTH_REDIRECT_URI } from '../lib/supabase'
 import { setProfileStore, resetProfileStore } from '../lib/profile'
 import { syncAscensionWithCloud, clearAscensionCache } from '../lib/ascension/ascensionStore'
 import { toast } from '../lib/toast'
@@ -27,6 +27,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [profileUsername, setProfileUsername] = useState<string | null>(null)
   const activeUserIdRef = useRef<string | null>(null)
+  const oauthInFlightRef = useRef(false)
+  const oauthTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const consumedAuthCodesRef = useRef<Set<string>>(new Set())
+
+  const clearOAuthAttemptState = useCallback(() => {
+    oauthInFlightRef.current = false
+    if (oauthTimeoutRef.current !== null) {
+      clearTimeout(oauthTimeoutRef.current)
+      oauthTimeoutRef.current = null
+    }
+  }, [])
 
   // Sync Supabase `profiles` into state and local store whenever user signs in
   const syncProfile = useCallback(async (u: User) => {
@@ -143,42 +154,105 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })
 
-    // 3. Listen for desktop deep link auth callback (zenkai://auth?token=... or zenkai://auth/callback?access_token=...)
+    // 3. Listen for desktop deep link auth callback (PKCE zenkai://auth/callback?code=... or legacy token)
     let unbindDeepLink: (() => void) | undefined
-    if (typeof window !== 'undefined' && window.zenkai?.onAuthCallback) {
-      unbindDeepLink = window.zenkai.onAuthCallback(async ({ token }) => {
-        if (!token) return
+    const handleAuthCallback = async (payload: {
+      token?: string
+      code?: string
+      state?: string | null
+      error?: string
+      errorDescription?: string | null
+    }) => {
+      if (!payload) return
+      if (payload.error || payload.errorDescription) {
+        clearOAuthAttemptState()
+        void window.zenkai?.auth?.cancelOAuth?.().catch(() => {})
+        toast(payload.errorDescription || payload.error || 'Google sign-in was cancelled.', 'error')
+        setLoading(false)
+        return
+      }
+      if (payload.code) {
+        if (consumedAuthCodesRef.current.has(payload.code)) {
+          return
+        }
+        consumedAuthCodesRef.current.add(payload.code)
         try {
-          const clean = token.replace(/^[?#]/, '')
-          if (clean.includes('=')) {
-            const params = new URLSearchParams(clean)
-            const access = params.get('access_token')
-            const refresh = params.get('refresh_token') || ''
-            if (access) {
-              const { data, error } = await supabase.auth.setSession({ access_token: access, refresh_token: refresh })
-              if (!error && data.session) {
-                toast('Signed in successfully via desktop link!')
-                return
-              }
+          const { data, error } = await supabase.auth.exchangeCodeForSession(payload.code)
+          clearOAuthAttemptState()
+          if (!error && data.session) {
+            setSession(data.session)
+            setUser(data.session.user)
+            toast('Signed in successfully!')
+          } else {
+            toast(error?.message || 'Could not complete Google sign-in. Please try again.', 'error')
+          }
+        } catch (err: any) {
+          clearOAuthAttemptState()
+          toast(err?.message || 'Could not complete Google sign-in. Please try again.', 'error')
+        }
+        return
+      }
+      const token = payload.token
+      if (!token) return
+      // Native Rust desktop strictly requires PKCE authorization codes; reject legacy token-in-URI payloads.
+      if (typeof window !== 'undefined' && window.zenkai?.auth?.beginOAuth) {
+        console.warn('[auth] rejected legacy token-in-URI callback on Rust desktop (PKCE required)')
+        return
+      }
+      try {
+        const clean = token.replace(/^[?#]/, '')
+        if (clean.includes('=')) {
+          const params = new URLSearchParams(clean)
+          const access = params.get('access_token')
+          const refresh = params.get('refresh_token') || ''
+          if (access) {
+            const { data, error } = await supabase.auth.setSession({ access_token: access, refresh_token: refresh })
+            clearOAuthAttemptState()
+            if (!error && data.session) {
+              setSession(data.session)
+              setUser(data.session.user)
+              toast('Signed in successfully via desktop link!')
+              return
             }
           }
-          const { data, error } = await supabase.auth.setSession({ access_token: clean, refresh_token: '' })
-          if (!error && data.session) {
-            toast('Signed in successfully via desktop link!')
-          } else {
-            console.warn('[auth] deep link setSession failed:', error)
-          }
-        } catch (err) {
-          console.warn('[auth] deep link token processing error:', err)
         }
+        const { data, error } = await supabase.auth.setSession({ access_token: clean, refresh_token: '' })
+        clearOAuthAttemptState()
+        if (!error && data.session) {
+          setSession(data.session)
+          setUser(data.session.user)
+          toast('Signed in successfully via desktop link!')
+        } else {
+          console.warn('[auth] deep link session establishment failed')
+        }
+      } catch {
+        clearOAuthAttemptState()
+        console.warn('[auth] deep link callback processing error')
+      }
+    }
+
+    if (typeof window !== 'undefined' && window.zenkai?.onAuthCallback) {
+      unbindDeepLink = window.zenkai.onAuthCallback((payload) => {
+        void handleAuthCallback(payload)
       })
+      if (window.zenkai.auth?.drainCallbacks) {
+        void window.zenkai.auth
+          .drainCallbacks()
+          .then(({ callbacks }) => {
+            for (const cb of callbacks ?? []) {
+              void handleAuthCallback(cb)
+            }
+          })
+          .catch(() => {})
+      }
     }
 
     return () => {
       subscription.unsubscribe()
       unbindDeepLink?.()
+      clearOAuthAttemptState()
     }
-  }, [syncProfile])
+  }, [syncProfile, clearOAuthAttemptState])
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -311,21 +385,62 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signInWithGoogle = useCallback(async () => {
+    const isDesktop = typeof window !== 'undefined' && Boolean(window.zenkai?.isDesktop)
+    if (oauthInFlightRef.current) {
+      return { error: new Error('A Google sign-in attempt is already in progress. Finish it in your browser.') }
+    }
+    oauthInFlightRef.current = true
     try {
+      if (isDesktop) {
+        if (window.zenkai.auth?.beginOAuth) {
+          await window.zenkai.auth.beginOAuth({
+            redirectUri: DESKTOP_OAUTH_REDIRECT_URI,
+            timeoutSecs: 300,
+          })
+        }
+        const { data, error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: DESKTOP_OAUTH_REDIRECT_URI,
+            skipBrowserRedirect: true,
+          },
+        })
+        if (error) throw error
+        if (!data?.url) {
+          throw new Error('Supabase did not return an OAuth authorization URL.')
+        }
+        if (window.zenkai.auth?.openAuthorizeUrl) {
+          await window.zenkai.auth.openAuthorizeUrl(data.url)
+        } else if (window.zenkai.system?.openExternal) {
+          await window.zenkai.system.openExternal(data.url)
+        } else {
+          // Electron fallback: open in external browser via navigation lockdown or anchor
+          window.open(data.url, '_blank', 'noopener,noreferrer')
+        }
+        oauthTimeoutRef.current = setTimeout(() => {
+          clearOAuthAttemptState()
+          void window.zenkai?.auth?.cancelOAuth?.().catch(() => {})
+        }, 300_000)
+        toast('Finish signing in with Google in your browser.')
+        return { error: null }
+      }
+
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/profile`,
+          redirectTo: `${window.location.origin}/auth/callback`,
         },
       })
       if (error) throw error
       return { error: null }
     } catch (err: any) {
+      clearOAuthAttemptState()
+      void window.zenkai?.auth?.cancelOAuth?.().catch(() => {})
       const msg = err?.message || 'Failed to initialize Google login'
       toast(msg, 'error')
-      return { error: err }
+      return { error: err instanceof Error ? err : new Error(msg) }
     }
-  }, [])
+  }, [clearOAuthAttemptState])
 
   const signInWithOtp = useCallback(async (email: string) => {
     try {
@@ -345,6 +460,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const uid = user?.id ?? activeUserIdRef.current
     try {
+      clearOAuthAttemptState()
+      consumedAuthCodesRef.current.clear()
+      void window.zenkai?.auth?.cancelOAuth?.().catch(() => {})
       // Two-way sync (pull-then-push) before clearing local copy so an empty/stale device
       // never overwrites non-empty cloud data, and failed pulls abort the push safely.
       if (uid) {
@@ -362,7 +480,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err: any) {
       toast(err?.message || 'Error signing out', 'error')
     }
-  }, [user?.id])
+  }, [user?.id, clearOAuthAttemptState])
 
   const username =
     profileUsername ||

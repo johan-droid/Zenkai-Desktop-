@@ -25,6 +25,8 @@ pub enum SecurityError {
     RedirectBlocked(String),
     #[error("response exceeds maximum size limit ({max_bytes} bytes)")]
     SizeLimitExceeded { max_bytes: u64 },
+    #[error("disallowed API path: {0}")]
+    InvalidApiPath(String),
     #[error("io error: {0}")]
     Io(String),
 }
@@ -383,6 +385,309 @@ pub async fn read_response_bytes_bounded(
     Ok(out)
 }
 
+/// Canonical desktop OAuth callback URI registered by `zenkai://` protocol handlers.
+pub const DESKTOP_OAUTH_REDIRECT_URI: &str = "zenkai://auth/callback";
+
+/// Default Supabase project origin used by Zenkai Desktop.
+pub const DEFAULT_SUPABASE_ORIGIN: &str = "https://wcvazatblggnbnrguopj.supabase.co";
+
+/// Computes lowercase hex SHA-256 digest without retaining the raw input.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Validates a Supabase PKCE OAuth authorization URL before handing it to the OS browser.
+/// Unlike `validate_external_launch_uri`, permits `&` strictly as a standard query separator
+/// while enforcing exact Supabase origin, `/auth/v1/authorize` path, PKCE S256 challenge,
+/// safe desktop `redirect_to`, and zero leaked secrets or shell metacharacters.
+pub fn validate_oauth_authorize_url(
+    raw: &str,
+    allowed_supabase_origin: &str,
+) -> Result<String, SecurityError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err(SecurityError::InvalidUrl(
+            "empty or oversized OAuth URL".to_string(),
+        ));
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | '|' | ';' | '$' | '>' | '<' | '^' | '!' | '(' | ')'
+            )
+    }) {
+        return Err(SecurityError::InvalidUrl(
+            "unsafe characters in OAuth URL".to_string(),
+        ));
+    }
+    let allowed = Url::parse(allowed_supabase_origin.trim())
+        .map_err(|e| SecurityError::InvalidUrl(format!("invalid allowed origin: {e}")))?;
+    if allowed.scheme() != "https" || allowed.host_str().is_none() {
+        return Err(SecurityError::DisallowedScheme(
+            allowed.scheme().to_string(),
+        ));
+    }
+    let parsed = Url::parse(trimmed).map_err(|e| SecurityError::InvalidUrl(e.to_string()))?;
+    if parsed.scheme() != "https" {
+        return Err(SecurityError::DisallowedScheme(parsed.scheme().to_string()));
+    }
+    if parsed.origin() != allowed.origin() {
+        return Err(SecurityError::InvalidUrl(
+            "OAuth URL origin does not match configured Supabase project".to_string(),
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(SecurityError::InvalidUrl(
+            "userinfo not allowed in OAuth URL".to_string(),
+        ));
+    }
+    validate_external_url(trimmed)?;
+    if parsed.path() != "/auth/v1/authorize" {
+        return Err(SecurityError::InvalidUrl(
+            "OAuth URL path must be /auth/v1/authorize".to_string(),
+        ));
+    }
+    let mut provider_ok = false;
+    let mut challenge_ok = false;
+    let mut challenge_method_s256 = false;
+    let mut redirect_seen = false;
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "provider" => provider_ok = !v.trim().is_empty(),
+            "code_challenge" => challenge_ok = v.len() >= 16,
+            "code_challenge_method" => challenge_method_s256 = v.eq_ignore_ascii_case("S256"),
+            "redirect_to" => {
+                redirect_seen = true;
+                let redir = Url::parse(v.as_ref()).map_err(|_| {
+                    SecurityError::InvalidUrl("invalid OAuth redirect_to URI".to_string())
+                })?;
+                if redir.scheme() != "zenkai"
+                    || redir.host_str() != Some("auth")
+                    || redir.path() != "/callback"
+                    || !redir.username().is_empty()
+                    || redir.password().is_some()
+                    || redir.fragment().is_some()
+                {
+                    return Err(SecurityError::InvalidUrl(
+                        "OAuth redirect_to must be zenkai://auth/callback".to_string(),
+                    ));
+                }
+            }
+            "code_verifier" | "access_token" | "refresh_token" => {
+                return Err(SecurityError::InvalidUrl(
+                    "sensitive token or verifier must never appear in OAuth URL".to_string(),
+                ));
+            }
+            _ => {}
+        }
+    }
+    if !provider_ok {
+        return Err(SecurityError::InvalidUrl(
+            "missing OAuth provider parameter".to_string(),
+        ));
+    }
+    if !challenge_ok || !challenge_method_s256 {
+        return Err(SecurityError::InvalidUrl(
+            "OAuth flow must use PKCE with code_challenge_method=S256".to_string(),
+        ));
+    }
+    if !redirect_seen {
+        return Err(SecurityError::InvalidUrl(
+            "missing desktop redirect_to parameter".to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Generates a 256-bit OS CSPRNG attempt token encoded as 64 lowercase hex chars.
+/// Uses `getrandom` backed by the OS CSPRNG on Linux, Windows, and macOS — never falls
+/// back to timestamps, counters, PIDs, or non-cryptographic randomness.
+pub fn generate_oauth_state() -> Result<String, SecurityError> {
+    let mut buf = [0u8; 32];
+    getrandom::fill(&mut buf)
+        .map_err(|e| SecurityError::InvalidUrl(format!("OS CSPRNG failed: {e}")))?;
+    let mut out = String::with_capacity(64);
+    for b in buf {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Ok(out)
+}
+
+/// Canonical validator for URIs handed off to an OS external launcher.
+/// Permits only public `https://` (SSRF-checked) and non-empty `mailto:` URIs,
+/// rejecting whitespace, control chars, and shell metacharacters.
+pub fn validate_external_launch_uri(raw: &str) -> Result<String, SecurityError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err(SecurityError::InvalidUrl(
+            "empty or oversized external URI".to_string(),
+        ));
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | '&' | '|' | ';' | '$' | '>' | '<' | '^' | '!' | '(' | ')'
+            )
+    }) {
+        return Err(SecurityError::InvalidUrl(
+            "unsafe characters in external URI".to_string(),
+        ));
+    }
+    let parsed = Url::parse(trimmed).map_err(|e| SecurityError::InvalidUrl(e.to_string()))?;
+    match parsed.scheme() {
+        "https" => {
+            validate_external_url(trimmed)?;
+            Ok(trimmed.to_string())
+        }
+        "mailto" => {
+            if parsed.path().is_empty() {
+                return Err(SecurityError::InvalidUrl(
+                    "empty mailto recipient".to_string(),
+                ));
+            }
+            Ok(trimmed.to_string())
+        }
+        other => Err(SecurityError::DisallowedScheme(other.to_string())),
+    }
+}
+
+/// Validates a relative `/api/...` route passed over the renderer IPC bridge.
+/// Rejects path traversal (literal or percent-encoded), backslashes, NUL bytes,
+/// control characters, `@` userinfo injection, and embedded URI schemes.
+pub fn validate_api_path(raw: &str) -> Result<String, SecurityError> {
+    if raw.len() > 4096 {
+        return Err(SecurityError::InvalidApiPath(
+            "API path exceeds max length".into(),
+        ));
+    }
+    if !raw.starts_with("/api/") {
+        return Err(SecurityError::InvalidApiPath(
+            "API path must start with /api/".into(),
+        ));
+    }
+    if raw.chars().any(|c| c.is_control() || c == '\\' || c == '@') {
+        return Err(SecurityError::InvalidApiPath(
+            "disallowed character in API path".into(),
+        ));
+    }
+    let path_only = raw.split(['?', '#']).next().unwrap_or(raw);
+    let lower_path = path_only.to_ascii_lowercase();
+    if path_only.contains("..")
+        || path_only.contains("//")
+        || path_only.contains("://")
+        || lower_path.contains("%2e")
+        || lower_path.contains("%2f")
+        || lower_path.contains("%5c")
+        || lower_path.contains("%00")
+    {
+        return Err(SecurityError::InvalidApiPath(
+            "path traversal or smuggling rejected".into(),
+        ));
+    }
+    let lower_full = raw.to_ascii_lowercase();
+    if lower_full.contains("%00") || lower_full.contains("%0d") || lower_full.contains("%0a") {
+        return Err(SecurityError::InvalidApiPath(
+            "encoded control character rejected".into(),
+        ));
+    }
+    Ok(raw.to_string())
+}
+
+/// Redacts credentials, bearer tokens, and secret query/key-value pairs before logging.
+pub fn redact_secrets(input: &str) -> String {
+    let mut out = input.to_string();
+    // Redact every "Bearer <token>" occurrence case-insensitively
+    let mut search_from = 0usize;
+    while search_from < out.len() {
+        let lower = out[search_from..].to_ascii_lowercase();
+        let Some(rel_pos) = lower.find("bearer ") else {
+            break;
+        };
+        let start = search_from + rel_pos + "bearer ".len();
+        let end = out[start..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '&' | ',' | '}'))
+            .map(|rel| start + rel)
+            .unwrap_or(out.len());
+        if end > start && !out[start..].starts_with("[REDACTED]") {
+            out.replace_range(start..end, "[REDACTED]");
+            search_from = start + "[REDACTED]".len();
+        } else {
+            search_from = start.max(end);
+        }
+    }
+    for key in [
+        "access_token=",
+        "refresh_token=",
+        "code_verifier=",
+        "authorization_code=",
+        "api_key=",
+        "apikey=",
+        "token=",
+        "password=",
+        "secret=",
+        "authorization=",
+        "client_secret=",
+    ] {
+        loop {
+            let cur_lower = out.to_ascii_lowercase();
+            let Some(pos) = cur_lower.find(key) else {
+                break;
+            };
+            let start = pos + key.len();
+            if out[start..].starts_with("[REDACTED]") {
+                break;
+            }
+            let end = out[start..]
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '&' | '#' | '"' | '\'' | ',' | ';')
+                })
+                .map(|rel| start + rel)
+                .unwrap_or(out.len());
+            if end == start {
+                break;
+            }
+            out.replace_range(start..end, "[REDACTED]");
+        }
+    }
+    // Redact delimiter-bounded `code=` (OAuth authorization code) without touching `errorCode=` / `exitCode=`.
+    let mut scan = 0;
+    while scan < out.len() {
+        let lower = out[scan..].to_ascii_lowercase();
+        let Some(rel) = lower.find("code=") else {
+            break;
+        };
+        let pos = scan + rel;
+        let boundary_ok = if pos == 0 {
+            true
+        } else {
+            matches!(
+                out[..pos].chars().last(),
+                Some('?' | '&' | '#' | ' ' | '\t' | '\n' | '\r' | '"' | '\'' | ',')
+            )
+        };
+        let start = pos + "code=".len();
+        if boundary_ok && !out[start..].starts_with("[REDACTED]") {
+            let end = out[start..]
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '&' | '#' | '"' | '\'' | ',' | ';')
+                })
+                .map(|r| start + r)
+                .unwrap_or(out.len());
+            if end > start {
+                out.replace_range(start..end, "[REDACTED]");
+                scan = start + "[REDACTED]".len();
+                continue;
+            }
+        }
+        scan = start;
+    }
+    out
+}
+
 /// Joins a sanitized filename safely inside `base_dir`, creating `base_dir` if absent and verifying containment.
 pub fn safe_join_within(base_dir: &Path, raw_filename: &str) -> Result<PathBuf, SecurityError> {
     if base_dir.as_os_str().to_string_lossy().starts_with("\\\\") {
@@ -502,5 +807,90 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn validate_external_launch_uri_and_api_path_and_redaction() {
+        assert!(validate_external_launch_uri("https://anilist.co/anime/21").is_ok());
+        assert!(validate_external_launch_uri("mailto:support@zenkai.cfd").is_ok());
+        assert!(validate_external_launch_uri("zenkai://auth?token=abc").is_err());
+        assert!(validate_external_launch_uri("https://example.com/?a=1&cmd").is_err());
+        assert!(validate_external_launch_uri("https://127.0.0.1/").is_err());
+        assert!(validate_external_launch_uri("https://example.com/\nfoo").is_err());
+
+        assert!(validate_api_path("/api/movies/home?page=1").is_ok());
+        assert!(validate_api_path("/api/../etc/passwd").is_err());
+        assert!(validate_api_path("/api/%2e%2e/etc/passwd").is_err());
+        assert!(validate_api_path("/api/movies\\..\\secret").is_err());
+        assert!(validate_api_path("/api/foo@evil.com").is_err());
+        assert!(validate_api_path("/api/foo?a=1%0d%0aSet-Cookie:x").is_err());
+        assert!(validate_api_path("/not-api/foo").is_err());
+
+        let redacted = redact_secrets(
+            "GET /auth?access_token=sk_live_123&refresh_token=rf_456&code_verifier=ver_999&code=auth_777&exitCode=0 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9",
+        );
+        assert!(!redacted.contains("sk_live_123"));
+        assert!(!redacted.contains("rf_456"));
+        assert!(!redacted.contains("ver_999"));
+        assert!(!redacted.contains("auth_777"));
+        assert!(!redacted.contains("eyJhbGciOiJIUzI1NiJ9"));
+        assert!(redacted.contains("exitCode=0"));
+        assert!(redacted.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn validate_oauth_authorize_url_enforces_pkce_origin_and_redirect() {
+        let valid = "https://wcvazatblggnbnrguopj.supabase.co/auth/v1/authorize?provider=google&redirect_to=zenkai%3A%2F%2Fauth%2Fcallback&code_challenge=abc123def456ghi789&code_challenge_method=S256";
+        assert!(validate_oauth_authorize_url(valid, DEFAULT_SUPABASE_ORIGIN).is_ok());
+
+        // Wrong origin rejected
+        assert!(validate_oauth_authorize_url(
+            "https://evil.example/auth/v1/authorize?provider=google&redirect_to=zenkai%3A%2F%2Fauth%2Fcallback&code_challenge=abc123def456ghi789&code_challenge_method=S256",
+            DEFAULT_SUPABASE_ORIGIN,
+        )
+        .is_err());
+
+        // Wrong path rejected
+        assert!(validate_oauth_authorize_url(
+            "https://wcvazatblggnbnrguopj.supabase.co/auth/v1/token?provider=google&redirect_to=zenkai%3A%2F%2Fauth%2Fcallback&code_challenge=abc123def456ghi789&code_challenge_method=S256",
+            DEFAULT_SUPABASE_ORIGIN,
+        )
+        .is_err());
+
+        // Non-PKCE / plain challenge rejected
+        assert!(validate_oauth_authorize_url(
+            "https://wcvazatblggnbnrguopj.supabase.co/auth/v1/authorize?provider=google&redirect_to=zenkai%3A%2F%2Fauth%2Fcallback&code_challenge=abc123def456ghi789&code_challenge_method=plain",
+            DEFAULT_SUPABASE_ORIGIN,
+        )
+        .is_err());
+
+        // Unregistered redirect_to rejected
+        assert!(validate_oauth_authorize_url(
+            "https://wcvazatblggnbnrguopj.supabase.co/auth/v1/authorize?provider=google&redirect_to=https%3A%2F%2Fattacker.example%2Fcb&code_challenge=abc123def456ghi789&code_challenge_method=S256",
+            DEFAULT_SUPABASE_ORIGIN,
+        )
+        .is_err());
+
+        // Verifier or tokens must never appear in OAuth URL
+        assert!(validate_oauth_authorize_url(
+            "https://wcvazatblggnbnrguopj.supabase.co/auth/v1/authorize?provider=google&redirect_to=zenkai%3A%2F%2Fauth%2Fcallback&code_challenge=abc123def456ghi789&code_challenge_method=S256&code_verifier=leaked",
+            DEFAULT_SUPABASE_ORIGIN,
+        )
+        .is_err());
+
+        // Shell metacharacters rejected
+        assert!(validate_oauth_authorize_url(
+            "https://wcvazatblggnbnrguopj.supabase.co/auth/v1/authorize?provider=google&redirect_to=zenkai%3A%2F%2Fauth%2Fcallback&code_challenge=abc123def456ghi789&code_challenge_method=S256|whoami",
+            DEFAULT_SUPABASE_ORIGIN,
+        )
+        .is_err());
+
+        // Cross-platform OS CSPRNG produces distinct 256-bit hex tokens
+        let s1 = generate_oauth_state().expect("CSPRNG must succeed");
+        let s2 = generate_oauth_state().expect("CSPRNG must succeed");
+        assert_eq!(s1.len(), 64);
+        assert_eq!(s2.len(), 64);
+        assert!(s1.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(s1, s2);
     }
 }

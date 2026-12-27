@@ -49,11 +49,14 @@ pub async fn fetch_schedule(
         query.insert("withinDays".to_string(), within_days.to_string());
     }
 
-    let mut req = client.get(&url).query(&query);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url).query(&query);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -70,11 +73,14 @@ pub async fn fetch_schedule(
 pub async fn fetch_today(client: &Client, base: &str, token: &str) -> Result<ScheduleResponse> {
     let url = build_api_url(base, &["api", "v1", "schedule", "today"])?;
     assert_safe_url(&url).await?;
-    let mut req = client.get(&url);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -91,11 +97,14 @@ pub async fn fetch_today(client: &Client, base: &str, token: &str) -> Result<Sch
 pub async fn fetch_week(client: &Client, base: &str, token: &str) -> Result<ScheduleResponse> {
     let url = build_api_url(base, &["api", "v1", "schedule", "week"])?;
     assert_safe_url(&url).await?;
-    let mut req = client.get(&url);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -120,11 +129,14 @@ pub async fn fetch_upcoming(
     let mut query: HashMap<String, String> = HashMap::new();
     query.insert("limit".to_string(), limit.to_string());
 
-    let mut req = client.get(&url).query(&query);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url).query(&query);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -149,11 +161,14 @@ pub async fn fetch_recent(
     let mut query: HashMap<String, String> = HashMap::new();
     query.insert("withinDays".to_string(), within_days.to_string());
 
-    let mut req = client.get(&url).query(&query);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url).query(&query);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();

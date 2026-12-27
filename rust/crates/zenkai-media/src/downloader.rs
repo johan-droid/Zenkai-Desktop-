@@ -8,6 +8,71 @@ use zenkai_core::{
 };
 
 const MAX_PLAYLIST_BYTES: usize = 8 * 1024 * 1024;
+const DEFAULT_RETRY_ATTEMPTS: usize = 3;
+const BASE_RETRY_BACKOFF_MS: u64 = 150;
+
+fn is_retryable_http_status(code: u16) -> bool {
+    code == 408 || code == 429 || (500..=599).contains(&code)
+}
+
+async fn sleep_or_cancel(
+    delay_ms: u64,
+    mut cancel_rx: tokio::sync::watch::Receiver<bool>,
+) -> Result<()> {
+    if *cancel_rx.borrow() {
+        anyhow::bail!("Download cancelled");
+    }
+    tokio::select! {
+        _ = tokio::time::sleep(std::time::Duration::from_millis(delay_ms)) => Ok(()),
+        _ = cancel_rx.changed() => anyhow::bail!("Download cancelled"),
+    }
+}
+
+async fn send_get_with_retry(
+    client: &reqwest::Client,
+    url: &str,
+    range_header: Option<&str>,
+    enforce_ssrf: bool,
+    cancel_rx: &tokio::sync::watch::Receiver<bool>,
+    max_attempts: usize,
+) -> Result<reqwest::Response> {
+    let attempts = max_attempts.max(1);
+    let mut last_err: Option<anyhow::Error> = None;
+    for attempt in 0..attempts {
+        if *cancel_rx.borrow() {
+            anyhow::bail!("Download cancelled");
+        }
+        let resp_res = if enforce_ssrf {
+            send_ssrf_safe_get(client, url, range_header)
+                .await
+                .map_err(anyhow::Error::from)
+        } else {
+            let mut req = client.get(url);
+            if let Some(r) = range_header {
+                req = req.header(RANGE, r);
+            }
+            req.send().await.map_err(anyhow::Error::from)
+        };
+        match resp_res {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                if is_retryable_http_status(code) && attempt + 1 < attempts {
+                    last_err = Some(anyhow::anyhow!("HTTP download transient failure: {code}"));
+                    sleep_or_cancel(BASE_RETRY_BACKOFF_MS << attempt, cancel_rx.clone()).await?;
+                    continue;
+                }
+                return Ok(resp);
+            }
+            Err(e) => {
+                last_err = Some(e);
+                if attempt + 1 < attempts {
+                    sleep_or_cancel(BASE_RETRY_BACKOFF_MS << attempt, cancel_rx.clone()).await?;
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("Download request failed after retries")))
+}
 
 pub fn parse_hls_segments(playlist_url: &str, body: &str) -> Result<Vec<String>> {
     let base = Url::parse(playlist_url)?;
@@ -72,16 +137,28 @@ where
 
     let mut resp = if enforce_ssrf {
         let client = build_ssrf_safe_client(60)?;
-        send_ssrf_safe_get(&client, url, range_hdr.as_deref()).await?
+        send_get_with_retry(
+            &client,
+            url,
+            range_hdr.as_deref(),
+            true,
+            &cancel_rx,
+            DEFAULT_RETRY_ATTEMPTS,
+        )
+        .await?
     } else {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()?;
-        let mut req = client.get(url);
-        if let Some(ref r) = range_hdr {
-            req = req.header(RANGE, r);
-        }
-        req.send().await?
+        send_get_with_retry(
+            &client,
+            url,
+            range_hdr.as_deref(),
+            false,
+            &cancel_rx,
+            DEFAULT_RETRY_ATTEMPTS,
+        )
+        .await?
     };
 
     let status = resp.status();
@@ -188,13 +265,16 @@ where
             .build()?
     };
 
-    let playlist_resp = if enforce_ssrf {
-        send_ssrf_safe_get(&client, playlist_url, None)
-            .await?
-            .error_for_status()?
-    } else {
-        client.get(playlist_url).send().await?.error_for_status()?
-    };
+    let playlist_resp = send_get_with_retry(
+        &client,
+        playlist_url,
+        None,
+        enforce_ssrf,
+        &cancel_rx,
+        DEFAULT_RETRY_ATTEMPTS,
+    )
+    .await?
+    .error_for_status()?;
     let playlist_bytes = read_response_bytes_bounded(playlist_resp, MAX_PLAYLIST_BYTES).await?;
     let playlist_body = String::from_utf8(playlist_bytes).context("HLS playlist is not UTF-8")?;
 
@@ -216,13 +296,16 @@ where
             file.flush().await?;
             anyhow::bail!("Download cancelled");
         }
-        let mut seg_resp = if enforce_ssrf {
-            send_ssrf_safe_get(&client, seg_url, None)
-                .await?
-                .error_for_status()?
-        } else {
-            client.get(seg_url).send().await?.error_for_status()?
-        };
+        let mut seg_resp = send_get_with_retry(
+            &client,
+            seg_url,
+            None,
+            enforce_ssrf,
+            &cancel_rx,
+            DEFAULT_RETRY_ATTEMPTS,
+        )
+        .await?
+        .error_for_status()?;
         while let Some(chunk) = seg_resp.chunk().await? {
             if *cancel_rx.borrow() {
                 file.flush().await?;
@@ -241,4 +324,61 @@ where
     drop(file);
     std::fs::rename(&part, dest)?;
     Ok((segments.len(), total_bytes))
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn resumable_download_retries_transient_503_and_succeeds() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = Arc::clone(&hits);
+
+        let srv = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 512];
+                let _ = sock.read(&mut buf).await;
+                let n = hits_srv.fetch_add(1, Ordering::SeqCst);
+                let resp = if n < 2 {
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_string()
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nzenkai-media"
+                        .to_string()
+                };
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+
+        let dest = std::env::temp_dir().join(format!("zenkai_retry_dl_{}.mp4", std::process::id()));
+        let _ = std::fs::remove_file(&dest);
+        let url = format!("http://{addr}/ep1.mp4");
+        let bytes = download_file_resumable_for_test(&url, &dest).await.unwrap();
+        assert_eq!(bytes, 12);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"zenkai-media");
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+
+        srv.abort();
+        let _ = std::fs::remove_file(&dest);
+    }
+
+    #[tokio::test]
+    async fn cancelled_download_aborts_immediately() {
+        let (tx, rx) = tokio::sync::watch::channel(true);
+        drop(tx);
+        let client = reqwest::Client::new();
+        let err = send_get_with_retry(&client, "http://127.0.0.1:9/x", None, false, &rx, 3)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("cancelled"));
+    }
 }

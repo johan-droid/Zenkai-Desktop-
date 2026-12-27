@@ -1,8 +1,12 @@
 //! Library facade for `zenkai-ui`.
 //!
-//! The crate's binary (`main.rs`) keeps its own private `mod` tree; this lib
-//! target exists only so out-of-crate consumers (the cargo-fuzz harness in
-//! `rust/fuzz`) can link against the novel parser without changing how the
-//! binary is built.
+//! Exports the modular Rust application core, runtime supervisor, typed IPC
+//! bridge, platform abstractions, webview helpers, and novel parser for both
+//! the `zenkai-ui` binary and headless integration / fuzz test harnesses.
 
+pub mod app;
+pub mod bridge;
 pub mod novel;
+pub mod platform;
+pub mod runtime;
+pub mod webview;

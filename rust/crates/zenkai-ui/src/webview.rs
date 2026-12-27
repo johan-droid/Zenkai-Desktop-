@@ -1,8 +1,13 @@
-use crate::bridge::{dispatch_bridge, BridgeRequest, BridgeResponse, BridgeState};
+use crate::app::{AppConfig, AppCore};
+use crate::bridge::{dispatch_bridge_with_origin, BridgeRequest, BridgeResponse, BridgeState};
+use crate::platform::{
+    clamp_window_state, global_shortcut_supported, map_tray_event, should_pause_on_power_event,
+    PowerEventDeduper, TrayAction, QUICK_SUMMON_SHORTCUT,
+};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tao::dpi::LogicalSize;
+use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Fullscreen, WindowBuilder};
@@ -11,11 +16,13 @@ use wry::WebViewBuilder;
 use zenkai_api::proxy_fetch_asset;
 use zenkai_core::discord_rpc::shutdown_presence;
 use zenkai_core::os_hooks::{
-    single_instance_socket_path, start_linux_tray, start_power_pause_listener_guarded,
-    start_single_instance_listener, InstanceEvent, PowerEvent, PowerPauseGuard, TrayEvent,
+    acquire_single_instance_lock, build_default_menu_spec, route_menu_action,
+    single_instance_socket_path, start_linux_tray_guarded, start_power_pause_listener_guarded,
+    start_single_instance_listener, InstanceEvent, MenuAction, PowerEvent, PowerPauseGuard,
+    SingleInstanceGuard, TrayEvent, TrayGuard,
 };
 use zenkai_core::platform::DeepLinkAction;
-use zenkai_core::validate_external_url;
+use zenkai_core::WindowState;
 
 #[derive(Debug)]
 pub enum UserEvent {
@@ -113,6 +120,12 @@ pub fn is_allowed_navigation_uri(uri: &str) -> bool {
     if uri == "about:blank" {
         return true;
     }
+    is_trusted_ipc_origin(uri)
+}
+
+/// Strictly validates the sender URI of an IPC postMessage call.
+/// Unlike navigation, `about:blank` and internal proxy/frame endpoints are denied.
+pub fn is_trusted_ipc_origin(uri: &str) -> bool {
     let Ok(parsed) = url::Url::parse(uri) else {
         return false;
     };
@@ -158,34 +171,7 @@ pub fn sanitize_proxy_content_type(raw_ctype: &str) -> Result<String, StatusCode
 }
 
 pub fn validate_external_launch_uri(raw: &str) -> anyhow::Result<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 4096 {
-        anyhow::bail!("empty or oversized external URI");
-    }
-    if trimmed.chars().any(|c| {
-        c.is_control()
-            || c.is_whitespace()
-            || matches!(
-                c,
-                '"' | '\'' | '`' | '&' | '|' | ';' | '$' | '>' | '<' | '^' | '!' | '(' | ')'
-            )
-    }) {
-        anyhow::bail!("unsafe characters in external URI");
-    }
-    let parsed = url::Url::parse(trimmed)?;
-    match parsed.scheme() {
-        "https" => {
-            validate_external_url(trimmed)?;
-            Ok(trimmed.to_string())
-        }
-        "mailto" => {
-            if parsed.path().is_empty() {
-                anyhow::bail!("empty mailto recipient");
-            }
-            Ok(trimmed.to_string())
-        }
-        other => anyhow::bail!("disallowed external URI scheme: {other}"),
-    }
+    zenkai_core::validate_external_launch_uri(raw).map_err(Into::into)
 }
 
 fn spawn_external_browser(safe_uri: &str) {
@@ -291,28 +277,44 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
   let nextId = 1;
   const pending = new Map();
   const listeners = new Map();
+  const earlyAuthCallbacks = [];
 
   window.__zenkaiResolve = function(resp) {{
     const entry = pending.get(resp.id);
     if (!entry) return;
     pending.delete(resp.id);
-    if (resp.ok) entry.resolve(resp.result);
-    else entry.reject(new Error(resp.error || "Bridge error"));
+    if (resp.ok) {{
+      entry.resolve(resp.result);
+    }} else {{
+      const err = new Error(resp.error || "Bridge error");
+      err.code = resp.errorCode || "INTERNAL";
+      if (resp.correlationId) err.correlationId = resp.correlationId;
+      if (err.code === "CANCELLED") err.cancelled = true;
+      entry.reject(err);
+    }}
   }};
 
   window.__zenkaiEmit = function(name, payload) {{
     const set = listeners.get(name);
-    if (!set) return;
+    if (!set || set.size === 0) {{
+      if (name === "auth:callback") {{
+        if (earlyAuthCallbacks.length >= 8) earlyAuthCallbacks.shift();
+        earlyAuthCallbacks.push(payload);
+      }}
+      return;
+    }}
     set.forEach((cb) => {{
       try {{ cb(payload); }} catch (_e) {{}}
     }});
   }};
 
-  function invoke(method, params) {{
+  function invoke(method, params, opts) {{
     return new Promise((resolve, reject) => {{
       const id = nextId++;
       pending.set(id, {{ resolve, reject }});
-      window.ipc.postMessage(JSON.stringify({{ id, method, params: params ?? null }}));
+      const msg = {{ id, method, params: params ?? null }};
+      if (opts && opts.correlationId) msg.correlationId = opts.correlationId;
+      window.ipc.postMessage(JSON.stringify(msg));
     }});
   }}
 
@@ -342,6 +344,7 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
       resume: (id) => invoke("downloads:resume", {{ id }}),
       retry: (id) => invoke("downloads:retry", {{ id }}),
       storage: () => invoke("downloads:storage"),
+      onProgress: (cb) => on("downloads:progress", cb),
     }},
     rpc: {{
       set: (p) => invoke("rpc:set", p),
@@ -354,15 +357,27 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
       installUpdate: () => invoke("app:installUpdate"),
       diagnostics: () => invoke("app:updateDiagnostics"),
       openFile: (path) => invoke("app:openFile", {{ path }}),
-      loadWebPortal: () => {{}},
+      loadWebPortal: () => invoke("window:loadWebPortal"),
       onStatus: (cb) => on("updater:status", cb),
       flags: {{ disableStartupUpdateCheck: {disable_flag} }},
+    }},
+    ipc: {{
+      cancel: (id) => invoke("ipc:cancel", {{ id }}),
     }},
     gpu: {{
       getDiagnostics: () => invoke("gpu:getDiagnostics"),
     }},
     system: {{
       openExternal: (url) => invoke("system:openExternal", {{ url }}),
+    }},
+    auth: {{
+      beginOAuth: (opts) => invoke("auth:beginOAuth", opts || {{}}),
+      openAuthorizeUrl: (url) => invoke("auth:openAuthorizeUrl", {{ url }}),
+      cancelOAuth: () => invoke("auth:cancelOAuth"),
+      drainCallbacks: () => invoke("auth:drainCallbacks"),
+      storageGet: (key) => invoke("auth:storageGet", {{ key }}),
+      storageSet: (key, value) => invoke("auth:storageSet", {{ key, value }}),
+      storageRemove: (key) => invoke("auth:storageRemove", {{ key }}),
     }},
     tmdb: {{
       status: () => invoke("tmdb:status"),
@@ -388,7 +403,14 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
     }},
     onPlaybackPause: (cb) => on("playback:pause", () => cb()),
     onNotifyClick: (cb) => on("notify:click", cb),
-    onAuthCallback: (cb) => on("auth:callback", cb),
+    onAuthCallback: (cb) => {{
+      const unsub = on("auth:callback", cb);
+      while (earlyAuthCallbacks.length > 0) {{
+        const buffered = earlyAuthCallbacks.shift();
+        try {{ cb(buffered); }} catch (_e) {{}}
+      }}
+      return unsub;
+    }},
   }};
 
   function rewriteProxyUrl(raw) {{
@@ -491,6 +513,46 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
       const v = document.getElementById("zenkaiVideo") || document.querySelector("video.zp-v") || document.querySelector("video");
       if (v && !v.paused) v.pause();
     }});
+
+    // Track HTML5 <video> elements independently from native libmpv playback so
+    // updater deferral uses an accurate aggregate state without clobbering.
+    const activeVideos = new Set();
+    let lastHtml5Playing = false;
+    const syncHtml5Playback = () => {{
+      for (const el of Array.from(activeVideos)) {{
+        if (!el || !el.isConnected || el.paused || el.ended) {{
+          activeVideos.delete(el);
+        }}
+      }}
+      const next = activeVideos.size > 0;
+      if (next !== lastHtml5Playing) {{
+        lastHtml5Playing = next;
+        try {{
+          window.ipc.postMessage(JSON.stringify({{ id: 0, method: "playback:state", params: {{ isPlaying: next }} }}));
+        }} catch (_e) {{}}
+      }}
+    }};
+    document.addEventListener("play", (e) => {{
+      if (e.target && e.target.tagName === "VIDEO") {{
+        activeVideos.add(e.target);
+        syncHtml5Playback();
+      }}
+    }}, true);
+    for (const evName of ["pause", "ended", "emptied", "abort"]) {{
+      document.addEventListener(evName, (e) => {{
+        if (e.target && e.target.tagName === "VIDEO") {{
+          activeVideos.delete(e.target);
+          syncHtml5Playback();
+        }}
+      }}, true);
+    }}
+    for (const unloadEv of ["pagehide", "beforeunload"]) {{
+      window.addEventListener(unloadEv, () => {{
+        activeVideos.clear();
+        syncHtml5Playback();
+      }});
+    }}
+
     if ({dismiss_modals}) {{
       setTimeout(() => {{
         const btns = Array.from(document.querySelectorAll("button"));
@@ -505,29 +567,45 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
 }
 
 fn cleanup_on_exit(
-    state: &BridgeState,
+    core: &AppCore,
+    rt: &tokio::runtime::Runtime,
+    window: &tao::window::Window,
+    tray_guard: &mut Option<TrayGuard>,
     power_guard: &mut Option<PowerPauseGuard>,
+    instance_guard: &mut Option<SingleInstanceGuard>,
     remove_instance_socket: bool,
 ) {
-    state.pause_active_mpv();
-    if let Ok(mut guard) = state.mpv.lock() {
-        *guard = None;
+    // Persist latest window geometry before shutdown (best effort).
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let pos = window
+        .outer_position()
+        .ok()
+        .map(|p| p.to_logical::<f64>(window.scale_factor()));
+    let win_state = clamp_window_state(
+        &WindowState {
+            x: pos.map(|p| p.x.round() as i32).unwrap_or(0),
+            y: pos.map(|p| p.y.round() as i32).unwrap_or(0),
+            width: size.width.round().max(0.0) as u32,
+            height: size.height.round().max(0.0) as u32,
+            maximized: window.is_maximized(),
+        },
+        960,
+        640,
+        3840,
+        2160,
+    );
+    if let Ok(st) = core.bridge.storage.lock() {
+        let _ = st.save_window_state(&win_state);
     }
-    if let Ok(mut guard) = state.pending_seek_after_load.lock() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = state.upscaler.lock() {
-        *guard = None;
-    }
-    if let Ok(mut cancels) = state.download_cancels.lock() {
-        for (_, tx) in cancels.drain() {
-            let _ = tx.send(true);
-        }
-    }
+    rt.block_on(core.shutdown());
     shutdown_presence();
+    if let Some(mut g) = tray_guard.take() {
+        g.shutdown();
+    }
     if let Some(mut g) = power_guard.take() {
         g.shutdown();
     }
+    drop(instance_guard.take());
     if remove_instance_socket {
         let _ = std::fs::remove_file(single_instance_socket_path());
     }
@@ -547,7 +625,42 @@ pub fn run_webview_app(
     let is_screenshot_mode = std::env::var("ZENKAI_SCREENSHOT_PATH").is_ok();
     let manage_single_instance = data_dir_override.is_none() && !is_screenshot_mode;
     let restart_data_dir = data_dir_override.clone();
-    let state = BridgeState::new_with_data_dir(data_dir_override)?;
+    let data_dir = data_dir_override.unwrap_or_else(|| {
+        zenkai_core::Storage::default_db_path()
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+    });
+    let enable_native_notifications =
+        std::env::var("ZENKAI_ENABLE_NATIVE_NOTIFICATIONS").as_deref() == Ok("1");
+    let core = AppCore::new(AppConfig {
+        data_dir,
+        initial_route: initial_route.clone(),
+        disable_startup_update_check,
+        enable_native_notifications,
+        ..Default::default()
+    })?;
+    if !core.mark_initialized() {
+        anyhow::bail!("AppCore was already initialized");
+    }
+    let (shortcut_ok, shortcut_reason) = global_shortcut_supported();
+    tracing::info!(
+        shortcut = QUICK_SUMMON_SHORTCUT.accelerator,
+        supported = shortcut_ok,
+        detail = shortcut_reason,
+        "Global shortcut capability checked"
+    );
+    let is_packaged = !cfg!(debug_assertions);
+    let menu_spec = build_default_menu_spec(cfg!(target_os = "macos"), is_packaged);
+    let devtools_allowed =
+        route_menu_action("devtools", is_packaged) == Some(MenuAction::ToggleDevTools);
+    tracing::info!(
+        sections = menu_spec.len(),
+        packaged = is_packaged,
+        devtools_allowed,
+        "Default menu specification initialized"
+    );
+    let state: Arc<BridgeState> = Arc::clone(&core.bridge);
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -557,23 +670,41 @@ pub fn run_webview_app(
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
+    let persisted = state
+        .storage
+        .lock()
+        .ok()
+        .and_then(|st| st.load_window_state().ok())
+        .map(|ws| clamp_window_state(&ws, 960, 640, 3840, 2160))
+        .unwrap_or_default();
+
     let win_w: f64 = std::env::var("ZENKAI_WINDOW_WIDTH")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(1280.0);
+        .unwrap_or(persisted.width as f64);
     let win_h: f64 = std::env::var("ZENKAI_WINDOW_HEIGHT")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(800.0);
+        .unwrap_or(persisted.height as f64);
 
-    let window = WindowBuilder::new()
+    let mut win_builder = WindowBuilder::new()
         .with_title("Zenkai Desktop")
         .with_inner_size(LogicalSize::new(win_w, win_h))
         .with_min_inner_size(LogicalSize::new(960.0, 640.0))
-        .build(&event_loop)?;
+        .with_maximized(persisted.maximized);
+    if (persisted.x != 0 || persisted.y != 0)
+        && std::env::var("ZENKAI_WINDOW_WIDTH").is_err()
+        && std::env::var("ZENKAI_WINDOW_HEIGHT").is_err()
+    {
+        win_builder =
+            win_builder.with_position(LogicalPosition::new(persisted.x as f64, persisted.y as f64));
+    }
+    let window = win_builder.build(&event_loop)?;
 
-    // Linux Tray
-    if let Some(rx) = start_linux_tray() {
+    // Linux Tray (guarded so DBus task terminates cleanly on shutdown)
+    let mut tray_guard: Option<TrayGuard> = None;
+    if let Some((rx, guard)) = start_linux_tray_guarded() {
+        tray_guard = Some(guard);
         let tray_proxy = proxy.clone();
         std::thread::spawn(move || {
             while let Ok(ev) = rx.recv() {
@@ -582,20 +713,29 @@ pub fn run_webview_app(
         });
     }
 
-    // Single-instance deep-link listener (skipped when running with an isolated --data-dir or screenshot mode)
+    // Single-instance lock & deep-link listener (skipped when running with an isolated --data-dir or screenshot mode)
+    let mut instance_guard: Option<SingleInstanceGuard> = None;
     if manage_single_instance {
-        if let Some(rx) = start_single_instance_listener(single_instance_socket_path()) {
-            let dl_proxy = proxy.clone();
-            std::thread::spawn(move || {
-                while let Ok(ev) = rx.recv() {
-                    let _ = dl_proxy.send_event(UserEvent::Instance(ev));
-                }
-            });
+        let sock_path = single_instance_socket_path();
+        if let Some(guard) = acquire_single_instance_lock(sock_path.clone()) {
+            instance_guard = Some(guard);
+            if let Some(rx) = start_single_instance_listener(sock_path) {
+                let dl_proxy = proxy.clone();
+                std::thread::spawn(move || {
+                    while let Ok(ev) = rx.recv() {
+                        let _ = dl_proxy.send_event(UserEvent::Instance(ev));
+                    }
+                });
+            }
+        } else {
+            tracing::info!("Another Zenkai Desktop instance holds the single-instance lock");
+            return Ok(());
         }
     }
 
     // System sleep/wake watcher (guarded so dbus-monitor is terminated & reaped on exit)
     let mut power_guard: Option<PowerPauseGuard> = None;
+    let mut power_deduper = PowerEventDeduper::new();
     if let Some((rx, guard)) = start_power_pause_listener_guarded() {
         power_guard = Some(guard);
         let sleep_proxy = proxy.clone();
@@ -759,6 +899,8 @@ pub fn run_webview_app(
         })
         .with_initialization_script(full_init_script)
         .with_ipc_handler(move |msg| {
+            let sender_uri = msg.uri().to_string();
+            let trusted = is_trusted_ipc_origin(&sender_uri);
             let raw = msg.body();
             let req: BridgeRequest = match serde_json::from_str(raw) {
                 Ok(r) => r,
@@ -771,7 +913,7 @@ pub fn run_webview_app(
             let st_c = Arc::clone(&ipc_state);
             let px_c = ipc_proxy.clone();
             rt_c.spawn(async move {
-                let resp = dispatch_bridge(st_c, req).await;
+                let resp = dispatch_bridge_with_origin(st_c, req, trusted).await;
                 let _ = px_c.send_event(UserEvent::BridgeReply(resp));
             });
         })
@@ -868,7 +1010,15 @@ pub fn run_webview_app(
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
+                cleanup_on_exit(
+                    &core,
+                    &rt,
+                    &window,
+                    &mut tray_guard,
+                    &mut power_guard,
+                    &mut instance_guard,
+                    manage_single_instance,
+                );
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(ue) => match ue {
@@ -896,7 +1046,15 @@ pub fn run_webview_app(
                 UserEvent::RestartApp(exe) => {
                     // Unlink the single-instance socket and clean up mpv/dbus-monitor
                     // BEFORE spawning the updated binary.
-                    cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
+                    cleanup_on_exit(
+                        &core,
+                        &rt,
+                        &window,
+                        &mut tray_guard,
+                        &mut power_guard,
+                        &mut instance_guard,
+                        manage_single_instance,
+                    );
                     let mut cmd = std::process::Command::new(&exe);
                     if let Some(ref d) = restart_data_dir {
                         cmd.arg("--data-dir").arg(d);
@@ -906,18 +1064,26 @@ pub fn run_webview_app(
                     }
                     *control_flow = ControlFlow::Exit;
                 }
-                UserEvent::Tray(cmd) => match cmd {
-                    TrayEvent::ShowWindow => {
+                UserEvent::Tray(cmd) => match map_tray_event(cmd) {
+                    TrayAction::FocusWindow => {
                         window.set_visible(true);
                         window.set_focus();
                     }
-                    TrayEvent::TogglePlayPause => {
+                    TrayAction::TogglePlayback => {
                         state.pause_active_mpv();
                         let _ = webview
                             .evaluate_script("window.__zenkaiEmit('playback:pause', null);");
                     }
-                    TrayEvent::Quit => {
-                        cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
+                    TrayAction::QuitApp => {
+                        cleanup_on_exit(
+                            &core,
+                            &rt,
+                            &window,
+                            &mut tray_guard,
+                            &mut power_guard,
+                            &mut instance_guard,
+                            manage_single_instance,
+                        );
                         *control_flow = ControlFlow::Exit;
                     }
                 },
@@ -930,12 +1096,52 @@ pub fn run_webview_app(
                         window.set_visible(true);
                         window.set_focus();
                         match action {
-                            DeepLinkAction::AuthCallback { token } => {
-                                let js = format!(
-                                    "window.__zenkaiEmit('auth:callback', {});",
-                                    serde_json::json!({ "token": token })
+                            DeepLinkAction::AuthCodeCallback { code, state: cb_state } => {
+                                match state.oauth.consume_auth_code(&code, cb_state.as_deref()) {
+                                    Ok(payload) => {
+                                        let js = format!(
+                                            "window.__zenkaiEmit('auth:callback', {});",
+                                            payload
+                                        );
+                                        let _ = webview.evaluate_script(&js);
+                                    }
+                                    Err(err) => {
+                                        // Never log raw code or state values.
+                                        tracing::warn!("Rejected desktop OAuth callback: {err}");
+                                    }
+                                }
+                            }
+                            DeepLinkAction::AuthError {
+                                error,
+                                description,
+                                state: cb_state,
+                            } => {
+                                match state.oauth.consume_auth_error(
+                                    &error,
+                                    description.as_deref(),
+                                    cb_state.as_deref(),
+                                ) {
+                                    Ok(payload) => {
+                                        let js = format!(
+                                            "window.__zenkaiEmit('auth:callback', {});",
+                                            payload
+                                        );
+                                        let _ = webview.evaluate_script(&js);
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(
+                                            "Rejected desktop OAuth error callback: {err}"
+                                        );
+                                    }
+                                }
+                            }
+                            DeepLinkAction::AuthCallback { .. } => {
+                                // Native Rust desktop requires PKCE authorization codes only.
+                                // Reject legacy implicit/token-in-URI payloads so persistent
+                                // access/refresh tokens can never enter via custom URI schemes.
+                                tracing::warn!(
+                                    "Rejected legacy token-in-URI auth callback on Rust desktop (PKCE code required)"
                                 );
-                                let _ = webview.evaluate_script(&js);
                             }
                             DeepLinkAction::OpenAnime { id, episode } => {
                                 let target = if let Some(ep) = episode {
@@ -952,12 +1158,15 @@ pub fn run_webview_app(
                         }
                     }
                 },
-                UserEvent::Power(PowerEvent::Sleep) => {
-                    state.pause_active_mpv();
-                    let _ =
-                        webview.evaluate_script("window.__zenkaiEmit('playback:pause', null);");
+                UserEvent::Power(ev) => {
+                    if let Some(transition) = power_deduper.record(ev) {
+                        if should_pause_on_power_event(transition) {
+                            state.pause_active_mpv();
+                            let _ = webview
+                                .evaluate_script("window.__zenkaiEmit('playback:pause', null);");
+                        }
+                    }
                 }
-                UserEvent::Power(PowerEvent::Wake) => {}
                 UserEvent::TakeScreenshot(path) => {
                     if std::env::var("ZENKAI_DEBUG_DOM").as_deref() == Ok("1") {
                         let _ = webview.evaluate_script(
@@ -998,7 +1207,15 @@ pub fn run_webview_app(
                     }
                 }
                 UserEvent::Quit => {
-                    cleanup_on_exit(&state, &mut power_guard, manage_single_instance);
+                    cleanup_on_exit(
+                        &core,
+                        &rt,
+                        &window,
+                        &mut tray_guard,
+                        &mut power_guard,
+                        &mut instance_guard,
+                        manage_single_instance,
+                    );
                     *control_flow = ControlFlow::Exit;
                 }
             },

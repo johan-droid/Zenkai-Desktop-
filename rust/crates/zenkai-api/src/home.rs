@@ -56,11 +56,14 @@ pub async fn fetch_home(
     let mut query: HashMap<String, String> = HashMap::new();
     query.insert("perPage".to_string(), per_page.to_string());
 
-    let mut req = client.get(&url).query(&query);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url).query(&query);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -108,11 +111,14 @@ pub async fn fetch_anime_catalog(
         query.insert("sort".to_string(), sort.clone());
     }
 
-    let mut req = client.get(&url).query(&query);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url).query(&query);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -129,11 +135,14 @@ pub async fn fetch_anime_catalog(
 pub async fn fetch_genres(client: &Client, base: &str, token: &str) -> Result<Vec<String>> {
     let url = build_api_url(base, &["api", "v1", "genres"])?;
     assert_safe_url(&url).await?;
-    let mut req = client.get(&url);
-    if !token.trim().is_empty() {
-        req = req.bearer_auth(token.trim());
-    }
-    let response = req.send().await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        let mut req = client.get(&url);
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token.trim());
+        }
+        req
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();

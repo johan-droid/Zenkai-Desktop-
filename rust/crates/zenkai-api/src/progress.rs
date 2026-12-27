@@ -78,12 +78,10 @@ pub async fn get_progress(
         query.insert("limit".to_string(), limit.to_string());
     }
 
-    let response = client
-        .get(&url)
-        .bearer_auth(tok)
-        .query(&query)
-        .send()
-        .await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).bearer_auth(tok).query(&query)
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();
@@ -118,12 +116,10 @@ pub async fn get_continue_watching(
     if let Some(lim) = limit {
         query.insert("limit".to_string(), lim.to_string());
     }
-    let response = client
-        .get(&url)
-        .bearer_auth(tok)
-        .query(&query)
-        .send()
-        .await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).bearer_auth(tok).query(&query)
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();

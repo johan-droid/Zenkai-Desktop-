@@ -826,6 +826,72 @@ impl Storage {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
+    pub fn get_download(&self, id: &str) -> Result<Option<DownloadRecord>> {
+        let row = self.conn.query_row(
+            "SELECT id, name, status, bytes, total, source_url, anilist_id, episode, audio, server, segments_total, segments_done, output_path, error
+             FROM downloads WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(DownloadRecord {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    status: r.get(2)?,
+                    bytes: r.get::<_, i64>(3)?.max(0) as u64,
+                    total: r.get::<_, i64>(4)?.max(0) as u64,
+                    source_url: r.get(5)?,
+                    anilist_id: r.get::<_, Option<i64>>(6)?.map(|v| v as u64),
+                    episode: r.get::<_, Option<i64>>(7)?.map(|v| v as u32),
+                    audio: r.get(8)?,
+                    server: r.get(9)?,
+                    segments_total: r.get::<_, i64>(10)?.max(0) as u32,
+                    segments_done: r.get::<_, i64>(11)?.max(0) as u32,
+                    output_path: r.get(12)?,
+                    error: r.get(13)?,
+                })
+            },
+        );
+        match row {
+            Ok(rec) => Ok(Some(rec)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Updates progress counters for a single download without scanning the entire table.
+    pub fn update_download_progress(
+        &self,
+        id: &str,
+        bytes: u64,
+        total: u64,
+        segments_done: u32,
+        segments_total: u32,
+    ) -> Result<usize> {
+        let updated = self.conn.execute(
+            "UPDATE downloads
+             SET bytes = ?2, total = ?3, segments_done = ?4, segments_total = ?5, updated_at = unixepoch()
+             WHERE id = ?1",
+            params![
+                id,
+                bytes as i64,
+                total as i64,
+                segments_done as i64,
+                segments_total as i64
+            ],
+        )?;
+        Ok(updated)
+    }
+
+    /// Marks stale `active`/`queued` downloads as `paused` on startup after an abrupt exit.
+    pub fn recover_interrupted_downloads(&self) -> Result<usize> {
+        let updated = self.conn.execute(
+            "UPDATE downloads
+             SET status = 'paused', error = COALESCE(error, 'Interrupted before completion'), updated_at = unixepoch()
+             WHERE status IN ('active', 'queued')",
+            [],
+        )?;
+        Ok(updated)
+    }
+
     pub fn remove_download(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM downloads WHERE id = ?1", params![id])?;
@@ -1588,5 +1654,53 @@ mod download_metadata_tests {
         s.download_dir = "Downloads/Zenkai".to_string();
         storage.save_settings(&s).unwrap();
         assert!(Path::new(&storage.load_settings().unwrap().download_dir).is_absolute());
+    }
+
+    #[test]
+    fn targeted_download_progress_and_interrupted_recovery_work() {
+        let storage = Storage::open_in_memory().unwrap();
+        let rec = DownloadRecord {
+            id: "dl-rec-1".into(),
+            name: "Ep1".into(),
+            status: "active".into(),
+            bytes: 100,
+            total: 1000,
+            source_url: None,
+            anilist_id: Some(21),
+            episode: Some(1),
+            audio: Some("sub".into()),
+            server: Some("megaplay".into()),
+            segments_total: 10,
+            segments_done: 1,
+            output_path: None,
+            error: None,
+        };
+        storage.upsert_download(&rec).unwrap();
+        let done_rec = DownloadRecord {
+            id: "dl-done-1".into(),
+            status: "done".into(),
+            ..rec.clone()
+        };
+        storage.upsert_download(&done_rec).unwrap();
+
+        let updated = storage
+            .update_download_progress("dl-rec-1", 500, 1000, 5, 10)
+            .unwrap();
+        assert_eq!(updated, 1);
+        let fetched = storage.get_download("dl-rec-1").unwrap().unwrap();
+        assert_eq!(fetched.bytes, 500);
+        assert_eq!(fetched.segments_done, 5);
+        assert!(storage.get_download("missing").unwrap().is_none());
+
+        let recovered = storage.recover_interrupted_downloads().unwrap();
+        assert_eq!(recovered, 1);
+        assert_eq!(
+            storage.get_download("dl-rec-1").unwrap().unwrap().status,
+            "paused"
+        );
+        assert_eq!(
+            storage.get_download("dl-done-1").unwrap().unwrap().status,
+            "done"
+        );
     }
 }

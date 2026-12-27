@@ -75,6 +75,32 @@ export default function DownloadsPage() {
     [downloads]
   )
 
+  // Live push updates from the Rust runtime when available; smart polling fallback otherwise
+  useEffect(() => {
+    const onProgress = window.zenkai?.downloads?.onProgress
+    if (!onProgress) return
+    return onProgress((ev) => {
+      setDownloads((prev) => {
+        const idx = prev.findIndex((d) => d.id === ev.id)
+        if (idx === -1) {
+          void fetchList()
+          return prev
+        }
+        const next = [...prev]
+        next[idx] = {
+          ...next[idx],
+          status: ev.status,
+          bytes: ev.bytes,
+          total: ev.total || next[idx].total,
+          segmentsDone: ev.segmentsDone,
+          segmentsTotal: ev.segmentsTotal,
+          error: ev.error ?? undefined,
+        }
+        return next
+      })
+    })
+  }, [fetchList])
+
   // Smart polling: poll every 2s only while active or queued downloads exist
   useEffect(() => {
     if (!hasActiveOrQueued) return

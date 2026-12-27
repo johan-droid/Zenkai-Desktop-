@@ -10,7 +10,92 @@ const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const SUPABASE_URL = (envUrl && !envUrl.includes('placeholder')) ? envUrl : DEFAULT_SUPABASE_URL
 export const SUPABASE_ANON_KEY = (envKey && !envKey.includes('placeholder')) ? envKey : DEFAULT_SUPABASE_ANON_KEY
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+export const DESKTOP_OAUTH_REDIRECT_URI = 'zenkai://auth/callback'
+
+function isDesktopHost(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.zenkai?.isDesktop)
+}
+
+/**
+ * Supabase storage adapter backed by the OS keyring on Rust desktop via typed IPC
+ * (`window.zenkai.auth.storage*`).
+ *
+ * Security policy: when the OS keyring is unavailable (e.g. headless Linux session
+ * without Secret Service), sessions stay strictly in an ephemeral in-memory Map for
+ * the current process lifetime — credentials are NEVER silently downgraded to
+ * plaintext persistent `localStorage`. Any legacy plaintext copy is cleared on
+ * keyring write or logout. Web and Electron retain default Supabase storage.
+ */
+function createDesktopAuthStorage() {
+  if (typeof window === 'undefined' || !window.zenkai?.auth?.storageGet) {
+    return undefined
+  }
+  const bridge = window.zenkai.auth
+  const ephemeral = new Map<string, string>()
+  let warnedEphemeral = false
+  const warnOnce = () => {
+    if (!warnedEphemeral) {
+      warnedEphemeral = true
+      console.warn('[auth] OS keyring unavailable; session stored in memory for this run only.')
+    }
+  }
+  return {
+    async getItem(key: string): Promise<string | null> {
+      try {
+        const res = await bridge.storageGet(key)
+        if (res.available) {
+          if (res.value !== null) return res.value
+          return ephemeral.get(key) ?? null
+        }
+      } catch {
+        // Fall through to ephemeral memory map only (no plaintext persistence)
+      }
+      warnOnce()
+      return ephemeral.get(key) ?? null
+    },
+    async setItem(key: string, value: string): Promise<void> {
+      try {
+        const res = await bridge.storageSet(key, value)
+        if (res.available && res.stored) {
+          ephemeral.delete(key)
+          try {
+            window.localStorage.removeItem(key)
+          } catch {
+            // ignore
+          }
+          return
+        }
+      } catch {
+        // Fall through to ephemeral memory map only
+      }
+      warnOnce()
+      ephemeral.set(key, value)
+    },
+    async removeItem(key: string): Promise<void> {
+      ephemeral.delete(key)
+      try {
+        await bridge.storageRemove(key)
+      } catch {
+        // ignore
+      }
+      try {
+        window.localStorage.removeItem(key)
+      } catch {
+        // ignore
+      }
+    },
+  }
+}
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    flowType: 'pkce',
+    detectSessionInUrl: !isDesktopHost(),
+    persistSession: true,
+    autoRefreshToken: true,
+    storage: createDesktopAuthStorage(),
+  },
+})
 
 export interface CommunityPost {
   id: string

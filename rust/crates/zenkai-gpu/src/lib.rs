@@ -7,7 +7,11 @@ use std::time::Instant;
 pub mod anime4k_cnn;
 pub mod anime4k_presets;
 pub mod anime4k_runner;
+pub mod policy;
 pub use anime4k_runner::{upscale_single_frame_preset, Anime4kPreset, Anime4kPresetPipeline};
+pub use policy::{
+    recommend_enhancement_policy, EnhancementPolicy, GpuMetricsCollector, GpuPipelineMetrics,
+};
 
 /// Acceptance-test-only fault injection. Compiled solely with the default-off
 /// `test-fault-injection` feature; release/production builds cannot reach it.

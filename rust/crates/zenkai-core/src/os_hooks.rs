@@ -55,6 +55,126 @@ pub fn try_forward_to_running_instance(args: &[String]) -> bool {
     }
 }
 
+/// RAII guard owning a kernel-enforced single-instance lockfile and Unix IPC socket
+/// (or Win32 named mutex). The Unix `.lock` inode is intentionally NEVER unlinked on
+/// release so competing processes always synchronize against the same inode with no
+/// TOCTOU unlink race and no PID-reuse hazard.
+pub struct SingleInstanceGuard {
+    #[cfg(unix)]
+    lock_file: Option<std::fs::File>,
+    #[cfg(unix)]
+    sock_path: PathBuf,
+    #[cfg(target_os = "windows")]
+    mutex_handle: isize,
+}
+
+impl SingleInstanceGuard {
+    pub fn release(&mut self) {
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(&self.sock_path);
+            // Explicitly unlock before dropping so a concurrent fork()->execve() window
+            // on a sibling thread cannot momentarily pin the open file description lock.
+            if let Some(f) = self.lock_file.take() {
+                let _ = f.unlock();
+                drop(f);
+            }
+        }
+        #[cfg(target_os = "windows")]
+        if self.mutex_handle != 0 {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CloseHandle(h: isize) -> i32;
+            }
+            // SAFETY: `mutex_handle` was returned by `CreateMutexW` and is zeroed immediately
+            // so it can never be double-closed.
+            unsafe {
+                CloseHandle(self.mutex_handle);
+            }
+            self.mutex_handle = 0;
+        }
+    }
+}
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+/// Atomically acquires a kernel-backed single-instance lock anchored at `sock_path`
+/// (with sibling persistent `.lock` file on Unix, or named mutex on Windows).
+///
+/// On Unix, uses `std::fs::File::try_lock()` (`flock(LOCK_EX | LOCK_NB)`) without
+/// ever unlinking the lockfile:
+/// - Atomic acquisition across concurrent threads and processes.
+/// - Zero TOCTOU stale-lock unlink race.
+/// - Immune to PID reuse (ownership tracks the open file description, not a PID).
+/// - Automatic crash recovery (kernel releases lock immediately on exit or `SIGKILL`).
+///
+/// Returns `None` if a live primary instance already holds the lock.
+pub fn acquire_single_instance_lock(sock_path: PathBuf) -> Option<SingleInstanceGuard> {
+    #[cfg(unix)]
+    {
+        let lock_path = sock_path.with_extension("lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .ok()?;
+        match file.try_lock() {
+            Ok(()) => Some(SingleInstanceGuard {
+                lock_file: Some(file),
+                sock_path,
+            }),
+            Err(std::fs::TryLockError::WouldBlock) | Err(std::fs::TryLockError::Error(_)) => None,
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateMutexW(
+                attrs: *const std::ffi::c_void,
+                initial_owner: i32,
+                name: *const u16,
+            ) -> isize;
+            fn GetLastError() -> u32;
+            fn CloseHandle(h: isize) -> i32;
+        }
+        const ERROR_ALREADY_EXISTS: u32 = 183;
+        let _ = sock_path;
+        let name: Vec<u16> = std::ffi::OsStr::new("Local\\ZenkaiDesktopSingleInstance")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `name` is valid NUL-terminated UTF-16 for the duration of the call.
+        // Pass initial_owner=0 so no thread-affine ownership is held; named mutex
+        // existence alone (ERROR_ALREADY_EXISTS) enforces single-instance exclusion.
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        if handle == 0 {
+            return None;
+        }
+        // SAFETY: `GetLastError` reads thread-local error immediately after `CreateMutexW`.
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            // SAFETY: Close the duplicate handle before returning None.
+            unsafe { CloseHandle(handle) };
+            return None;
+        }
+        Some(SingleInstanceGuard {
+            mutex_handle: handle,
+        })
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
+    {
+        let _ = sock_path;
+        None
+    }
+}
+
 /// Starts the primary-instance IPC listener on Unix domain socket and returns an event receiver.
 pub fn start_single_instance_listener(sock_path: PathBuf) -> Option<mpsc::Receiver<InstanceEvent>> {
     #[cfg(unix)]
@@ -340,13 +460,35 @@ impl ZenkaiDbusMenu {
     }
 }
 
-/// Registers a native Linux StatusNotifierItem system tray icon over session D-Bus.
-pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
+/// RAII handle that cleanly terminates the Linux StatusNotifierItem D-Bus tray task.
+pub struct TrayGuard {
+    #[cfg(target_os = "linux")]
+    stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl TrayGuard {
+    pub fn shutdown(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+impl Drop for TrayGuard {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Registers a native Linux StatusNotifierItem system tray icon with clean shutdown handle.
+pub fn start_linux_tray_guarded() -> Option<(mpsc::Receiver<TrayEvent>, TrayGuard)> {
     #[cfg(target_os = "linux")]
     {
         std::env::var_os("DBUS_SESSION_BUS_ADDRESS")?;
         let (tx, rx) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -395,12 +537,17 @@ pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
                     .is_ok();
                 let _ = ready_tx.send(reg_ok);
                 if reg_ok {
-                    std::future::pending::<()>().await;
+                    let _ = stop_rx.await;
                 }
             });
         });
         if ready_rx.recv_timeout(std::time::Duration::from_secs(2)) == Ok(true) {
-            Some(rx)
+            Some((
+                rx,
+                TrayGuard {
+                    stop_tx: Some(stop_tx),
+                },
+            ))
         } else {
             None
         }
@@ -409,6 +556,15 @@ pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
     {
         None
     }
+}
+
+/// Registers a native Linux StatusNotifierItem system tray icon over session D-Bus.
+pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
+    start_linux_tray_guarded().map(|(rx, mut guard)| {
+        // Legacy callers leak guard intentionally until process exit; prefer start_linux_tray_guarded.
+        std::mem::forget(guard.stop_tx.take());
+        rx
+    })
 }
 
 /// Resolves the persistent executable path for Linux `.desktop` registration.
@@ -600,6 +756,286 @@ async fn pick_folder_xdg_portal() -> Option<String> {
     parse_portal_uris(code, &vec_uris)
 }
 
+/// Honest, non-invasive probe of native desktop integration capabilities.
+/// Never opens windows, grabs hotkeys, or sends notifications.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NativePlatformCapabilities {
+    pub os: String,
+    pub display_server: String,
+    pub tray_implemented: bool,
+    pub single_instance_implemented: bool,
+    pub power_events_implemented: bool,
+    pub notifications_implemented: bool,
+    pub global_shortcuts_implemented: bool,
+    pub app_menu_implemented: bool,
+    pub notes: Vec<String>,
+}
+
+pub fn detect_native_platform_capabilities() -> NativePlatformCapabilities {
+    #[cfg(target_os = "linux")]
+    {
+        let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let has_x11 = std::env::var_os("DISPLAY").is_some();
+        let display_server = match (has_wayland, has_x11) {
+            (true, true) => "xwayland",
+            (true, false) => "wayland",
+            (false, true) => "x11",
+            (false, false) => "headless",
+        };
+        let mut notes = vec![
+            "Linux tray uses org.kde.StatusNotifierItem over session D-Bus.".into(),
+            "Linux power pause uses dbus-monitor on org.freedesktop.login1.Manager.PrepareForSleep.".into(),
+            "Linux D-Bus notification emitter exists but is inactive unless explicitly enabled in AppConfig.".into(),
+        ];
+        if display_server == "wayland" {
+            notes.push(
+                "Pure Wayland restricts X11-style global hotkey grabbing; requires XDG GlobalShortcuts portal."
+                    .into(),
+            );
+        }
+        NativePlatformCapabilities {
+            os: "linux".into(),
+            display_server: display_server.into(),
+            tray_implemented: true,
+            single_instance_implemented: true,
+            power_events_implemented: true,
+            // Reflects inactive default; caller overrides from the active NotificationSink.
+            notifications_implemented: false,
+            global_shortcuts_implemented: false,
+            app_menu_implemented: false,
+            notes,
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        NativePlatformCapabilities {
+            os: "windows".into(),
+            display_server: "win32".into(),
+            tray_implemented: false,
+            single_instance_implemented: false,
+            power_events_implemented: false,
+            // Reflects inactive default; caller overrides from the active NotificationSink.
+            notifications_implemented: false,
+            global_shortcuts_implemented: false,
+            app_menu_implemented: false,
+            notes: vec![
+                "Windows toast emitter exists (escaped PowerShell WinRT) but is inactive unless ZENKAI_ENABLE_NATIVE_NOTIFICATIONS=1.".into(),
+                "Tier 2 platform: CreateMutexW single-instance lock exists, while named-pipe focus/deep-link forwarding, Shell_NotifyIcon tray, and WM_POWERBROADCAST power pause remain unimplemented; global shortcuts and native menus are Optional and fail closed.".into(),
+            ],
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        NativePlatformCapabilities {
+            os: "macos".into(),
+            display_server: "cocoa".into(),
+            tray_implemented: false,
+            single_instance_implemented: false,
+            power_events_implemented: false,
+            // Reflects inactive default; caller overrides from the active NotificationSink.
+            notifications_implemented: false,
+            global_shortcuts_implemented: false,
+            app_menu_implemented: false,
+            notes: vec![
+                "macOS is explicitly DEFERRED (not a current release target).".into(),
+                "macOS osascript notification emitter exists but is inactive unless ZENKAI_ENABLE_NATIVE_NOTIFICATIONS=1; NSStatusItem tray, AppleEvent open-url, IOKit power, NSMenu, and global shortcuts remain deferred.".into(),
+            ],
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        NativePlatformCapabilities {
+            os: std::env::consts::OS.into(),
+            display_server: "unknown".into(),
+            tray_implemented: false,
+            single_instance_implemented: false,
+            power_events_implemented: false,
+            notifications_implemented: false,
+            global_shortcuts_implemented: false,
+            app_menu_implemented: false,
+            notes: vec!["Unsupported platform".into()],
+        }
+    }
+}
+
+/// Cross-platform native application menu item model matching Electron `menu.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MenuItemSpec {
+    pub id: String,
+    pub label: String,
+    pub accelerator: Option<String>,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MenuSectionSpec {
+    pub label: String,
+    pub items: Vec<MenuItemSpec>,
+}
+
+pub fn build_default_menu_spec(is_macos: bool, is_packaged: bool) -> Vec<MenuSectionSpec> {
+    let mut sections = Vec::new();
+    if is_macos {
+        sections.push(MenuSectionSpec {
+            label: "Zenkai".into(),
+            items: vec![
+                MenuItemSpec {
+                    id: "about".into(),
+                    label: "About Zenkai Desktop".into(),
+                    accelerator: None,
+                    visible: true,
+                },
+                MenuItemSpec {
+                    id: "quit".into(),
+                    label: "Quit Zenkai Desktop".into(),
+                    accelerator: Some("Cmd+Q".into()),
+                    visible: true,
+                },
+            ],
+        });
+    }
+    sections.push(MenuSectionSpec {
+        label: "View".into(),
+        items: vec![
+            MenuItemSpec {
+                id: "fullscreen".into(),
+                label: "Fullscreen".into(),
+                accelerator: Some(if is_macos { "Ctrl+Cmd+F" } else { "F11" }.into()),
+                visible: true,
+            },
+            MenuItemSpec {
+                id: "devtools".into(),
+                label: "Toggle Developer Tools".into(),
+                accelerator: Some(
+                    if is_macos {
+                        "Cmd+Alt+I"
+                    } else {
+                        "Ctrl+Shift+I"
+                    }
+                    .into(),
+                ),
+                visible: !is_packaged,
+            },
+        ],
+    });
+    sections.push(MenuSectionSpec {
+        label: "Help".into(),
+        items: vec![
+            MenuItemSpec {
+                id: "check-updates".into(),
+                label: "Check for Updates...".into(),
+                accelerator: None,
+                visible: true,
+            },
+            MenuItemSpec {
+                id: "github".into(),
+                label: "Zenkai Desktop on GitHub".into(),
+                accelerator: None,
+                visible: true,
+            },
+        ],
+    });
+    sections
+}
+
+/// Validated high-level menu actions derived from `build_default_menu_spec`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuAction {
+    About,
+    Quit,
+    ToggleFullscreen,
+    ToggleDevTools,
+    CheckUpdates,
+    OpenGithub,
+}
+
+/// Routes a menu item ID while strictly blocking DevTools in packaged builds.
+pub fn route_menu_action(id: &str, is_packaged: bool) -> Option<MenuAction> {
+    match id {
+        "about" => Some(MenuAction::About),
+        "quit" => Some(MenuAction::Quit),
+        "fullscreen" => Some(MenuAction::ToggleFullscreen),
+        "devtools" if !is_packaged => Some(MenuAction::ToggleDevTools),
+        "check-updates" => Some(MenuAction::CheckUpdates),
+        "github" => Some(MenuAction::OpenGithub),
+        _ => None,
+    }
+}
+
+/// Escapes text for single-quoted PowerShell string literals (never interpolated).
+pub fn escape_powershell_single_quoted(raw: &str) -> String {
+    raw.replace('\'', "''")
+}
+
+/// Escapes text for double-quoted AppleScript string literals.
+pub fn escape_applescript_string(raw: &str) -> String {
+    raw.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Escapes text safely for Windows toast XML element content.
+pub fn escape_xml_text(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// Builds a PowerShell WinRT toast command string with XML + single-quote escaping.
+pub fn build_windows_toast_script(title: &str, body: &str) -> String {
+    let t = escape_powershell_single_quoted(&escape_xml_text(title));
+    let b = escape_powershell_single_quoted(&escape_xml_text(body));
+    format!(
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+         $xml = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]::new(); \
+         $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>{t}</text><text>{b}</text></binding></visual></toast>'); \
+         $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); \
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Zenkai Desktop').Show($toast)"
+    )
+}
+
+/// Builds an AppleScript notification expression with safe double-quote escaping.
+pub fn build_macos_notification_script(title: &str, body: &str) -> String {
+    let t = escape_applescript_string(title);
+    let b = escape_applescript_string(body);
+    format!("display notification \"{b}\" with title \"{t}\"")
+}
+
+/// Sends a Linux freedesktop notification over session D-Bus without shelling out.
+/// Never called by automated tests.
+#[cfg(target_os = "linux")]
+pub async fn send_linux_notification_dbus(
+    app_name: &str,
+    title: &str,
+    body: &str,
+) -> anyhow::Result<u32> {
+    use std::collections::HashMap;
+    use zbus::zvariant::Value;
+    let conn = zbus::Connection::session().await?;
+    let hints: HashMap<&str, Value<'_>> = HashMap::new();
+    let actions: Vec<&str> = Vec::new();
+    let reply = conn
+        .call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &(
+                app_name,
+                0u32,
+                "video-x-generic",
+                title,
+                body,
+                actions,
+                hints,
+                -1i32,
+            ),
+        )
+        .await?;
+    let notif_id: u32 = reply.body().deserialize()?;
+    Ok(notif_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,5 +1146,209 @@ mod tests {
             !proc_dir.exists(),
             "reaped process {pid} must not linger as zombie or orphan"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_lock_prevents_races_and_recovers_stale_pid() {
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_lock_test_{}.sock", std::process::id()));
+        let lock = sock.with_extension("lock");
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&lock);
+
+        // Seed a guaranteed-dead PID lockfile and confirm stale recovery succeeds.
+        std::fs::write(&lock, "99999999").unwrap();
+        let guard = acquire_single_instance_lock(sock.clone())
+            .expect("stale lockfile must be recovered atomically");
+        assert!(lock.exists());
+
+        // Second concurrent acquire must fail while primary guard is live.
+        assert!(acquire_single_instance_lock(sock.clone()).is_none());
+
+        drop(guard);
+        // Persistent kernel flock inode stays on disk (never unlinked); lock is free.
+        assert!(lock.exists(), "persistent flock inode must not be unlinked");
+        let guard2 = acquire_single_instance_lock(sock.clone())
+            .expect("lock must be immediately re-acquirable after drop");
+        drop(guard2);
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_lock_concurrent_threads_allow_only_one_winner() {
+        use std::sync::{Arc, Barrier};
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_race_test_{}.sock", std::process::id()));
+        let lock = sock.with_extension("lock");
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&lock);
+
+        let n = 8;
+        let barrier = Arc::new(Barrier::new(n));
+        let mut handles = Vec::new();
+        for _ in 0..n {
+            let s = sock.clone();
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                acquire_single_instance_lock(s)
+            }));
+        }
+
+        let guards: Vec<SingleInstanceGuard> = handles
+            .into_iter()
+            .filter_map(|h| h.join().unwrap())
+            .collect();
+        assert_eq!(
+            guards.len(),
+            1,
+            "exactly one concurrent caller must win single-instance lock"
+        );
+        drop(guards);
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_lock_ignores_stale_and_reused_pid_text() {
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_lock_pid_test_{}.sock", std::process::id()));
+        let lock = sock.with_extension("lock");
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&lock);
+
+        std::fs::write(&lock, "99999999").unwrap();
+        let guard = acquire_single_instance_lock(sock.clone())
+            .expect("stale PID text must never block kernel flock acquisition");
+        assert!(lock.exists());
+
+        // Overwrite with our own live PID to prove PID reuse cannot confuse ownership.
+        std::fs::write(&lock, std::process::id().to_string()).unwrap();
+        assert!(acquire_single_instance_lock(sock.clone()).is_none());
+
+        drop(guard);
+        assert!(lock.exists(), "persistent flock inode must not be unlinked");
+        let guard2 = acquire_single_instance_lock(sock.clone())
+            .expect("lock must be immediately re-acquirable after drop");
+        drop(guard2);
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_lock_repeated_acquire_release_cycles() {
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_cycles_test_{}.sock", std::process::id()));
+        let lock = sock.with_extension("lock");
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&lock);
+
+        for i in 0..10 {
+            let g = acquire_single_instance_lock(sock.clone())
+                .unwrap_or_else(|| panic!("cycle {i} must acquire free lock"));
+            assert!(
+                acquire_single_instance_lock(sock.clone()).is_none(),
+                "cycle {i} must reject duplicate while held"
+            );
+            drop(g);
+        }
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn single_instance_lock_recovers_after_child_sigkill() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        if !std::path::Path::new("/usr/bin/flock").exists() {
+            return;
+        }
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_sigkill_test_{}.sock", std::process::id()));
+        let lock = sock.with_extension("lock");
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&lock);
+
+        let mut child = Command::new("/usr/bin/flock")
+            .args([
+                "-x",
+                "-o", // Close lock fd in child so `flock` is the sole lock holder.
+                lock.to_str().unwrap(),
+                "sh",
+                "-c",
+                "echo READY; exec sleep 30",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn flock holder");
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .expect("read READY barrier");
+        assert_eq!(ready.trim(), "READY");
+
+        assert!(acquire_single_instance_lock(sock.clone()).is_none());
+
+        child.kill().expect("SIGKILL child");
+        let _ = child.wait();
+        let recovered = acquire_single_instance_lock(sock.clone())
+            .expect("kernel must release flock immediately after SIGKILL");
+        drop(recovered);
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_guard_full_acquire_listen_forward_release_reacquire() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+        let sock =
+            std::env::temp_dir().join(format!("zenkai_full_inst_{}.sock", std::process::id()));
+        let lock = sock.with_extension("lock");
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&lock);
+
+        let mut guard = acquire_single_instance_lock(sock.clone()).expect("acquire primary lock");
+        let rx = start_single_instance_listener(sock.clone()).expect("bind listener");
+
+        // Second instance cannot acquire while primary holds guard.
+        assert!(acquire_single_instance_lock(sock.clone()).is_none());
+
+        // Forward a deep link and verify primary receives it.
+        let mut s = UnixStream::connect(&sock).expect("connect to primary socket");
+        s.write_all(b"zenkai://anime/42?ep=1").unwrap();
+        s.flush().unwrap();
+        drop(s);
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),
+            InstanceEvent::DeepLink(DeepLinkAction::OpenAnime {
+                id: 42,
+                episode: Some(1)
+            })
+        );
+
+        // Explicit release removes socket, unlocks persistent flock, and permits re-acquire.
+        guard.release();
+        assert!(!sock.exists());
+        assert!(lock.exists());
+        let next = acquire_single_instance_lock(sock.clone()).expect("re-acquire after release");
+        drop(next);
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    #[test]
+    fn menu_router_blocks_devtools_when_packaged() {
+        assert_eq!(route_menu_action("devtools", true), None);
+        assert_eq!(
+            route_menu_action("devtools", false),
+            Some(MenuAction::ToggleDevTools)
+        );
+        assert_eq!(
+            route_menu_action("fullscreen", true),
+            Some(MenuAction::ToggleFullscreen)
+        );
+        assert_eq!(route_menu_action("unknown", false), None);
     }
 }

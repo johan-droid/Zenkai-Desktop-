@@ -57,12 +57,10 @@ pub async fn get_library(
         query.insert("offset".to_string(), offset.to_string());
     }
 
-    let response = client
-        .get(&url)
-        .bearer_auth(tok)
-        .query(&query)
-        .send()
-        .await?;
+    let response = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).bearer_auth(tok).query(&query)
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         let err_text = response.text().await.unwrap_or_default();

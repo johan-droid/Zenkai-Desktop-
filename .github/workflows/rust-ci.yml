@@ -333,54 +333,31 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      - name: Install Windows FFmpeg & libmpv runtime
+      - name: Install Windows FFmpeg & pinned libmpv runtime
         shell: pwsh
         run: |
-          choco install -y ffmpeg mpv
           $ErrorActionPreference = 'Stop'
+          choco install -y ffmpeg mpv
+          # Pinned immutable shinchiro/mpv-winbuild-cmake release + upstream GitHub API SHA-256 digest.
+          $mpvTag = "20261210"
+          $mpvAsset = "mpv-dev-x86_64-20261210-git-afd386480c.7z"
+          $mpvSha256 = "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+          $mpvUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$mpvTag/$mpvAsset"
           $dllDir = "$env:RUNNER_TEMP\libmpv-bin"
+          $archive = "$env:RUNNER_TEMP\$mpvAsset"
+          $extract = "$env:RUNNER_TEMP\mpv-dev"
           New-Item -ItemType Directory -Force -Path $dllDir | Out-Null
-          $dll = $null
-          try {
-            # Primary: latest shinchiro release, 3 attempts against transient API failures.
-            for ($i = 0; $i -lt 3 -and -not $dll; $i++) {
-              try {
-                $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="zenkai-ci"} -MaximumRetryCount 3 -RetryIntervalSec 5
-                $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
-                if ($asset) {
-                  $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
-                  $extract = "$env:RUNNER_TEMP\mpv-dev"
-                  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
-                  7z x $archive "-o$extract" -y | Out-Null
-                  $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-                }
-              } catch {
-                Write-Host "mpv-dev fetch attempt $i failed: $_"
-                Start-Sleep -Seconds 5
-              }
-            }
-            # Fallback: scan the 30 most recent shinchiro releases for a matching asset
-            if (-not $dll) {
-              $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases?per_page=30" -Headers @{"User-Agent"="zenkai-ci"}
-              foreach ($r in $rels) {
-                $asset = $r.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
-                if ($asset) {
-                  $archive = "$env:RUNNER_TEMP\mpv-dev-fb.7z"
-                  $extract = "$env:RUNNER_TEMP\mpv-dev-fb"
-                  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
-                  7z x $archive "-o$extract" -y | Out-Null
-                  $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-                  if ($dll) { break }
-                }
-              }
-            }
-            if (-not $dll) { throw "could not provision libmpv-2.dll from shinchiro releases" }
-            Copy-Item $dll.FullName "$dllDir\libmpv-2.dll"
-            "$dllDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          } catch {
-            Write-Host "Warning: could not fetch mpv-dev libmpv-2.dll: $_"
-            throw
+          Invoke-WebRequest -Uri $mpvUrl -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          $actualSha = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
+          if ($actualSha -ne $mpvSha256) {
+            Remove-Item -Force -ErrorAction SilentlyContinue $archive
+            throw "libmpv archive SHA-256 mismatch: expected $mpvSha256, got $actualSha"
           }
+          7z x $archive "-o$extract" -y | Out-Null
+          $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found inside pinned archive $mpvAsset" }
+          Copy-Item $dll.FullName "$dllDir\libmpv-2.dll"
+          "$dllDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Verify libmpv runtime is loadable via PATH
         shell: pwsh

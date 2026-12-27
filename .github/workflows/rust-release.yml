@@ -194,30 +194,38 @@ jobs:
           fi
           "$BIN" --version
           "$BIN" --probe
-          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/deb/usr/share/zenkai-desktop dist/portable/zenkai-desktop-linux-x64
+          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/deb/usr/share/icons/hicolor/256x256/apps dist/deb/usr/share/zenkai-desktop dist/portable/zenkai-desktop-linux-x64
           cp "$BIN" dist/deb/usr/bin/zenkai-desktop
           cp "$BIN" dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
           chmod 755 dist/deb/usr/bin/zenkai-desktop dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
           cp -r out/renderer dist/deb/usr/share/zenkai-desktop/renderer
           cp -r out/renderer dist/portable/zenkai-desktop-linux-x64/renderer
+          test -f resources/icon.png
+          cp resources/icon.png dist/deb/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png
+          chmod 644 dist/deb/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png
           cat > dist/deb/DEBIAN/control <<EOF
           Package: zenkai-desktop
           Version: $ZENKAI_BUILD_VERSION
           Section: video
           Priority: optional
           Architecture: amd64
-          Depends: libc6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
-          Maintainer: Zenkai Desktop <noreply@example.com>
-          Description: Zenkai Desktop native Rust client
+          Depends: libc6 (>= 2.39), libgcc-s1, libglib2.0-0t64, libgtk-3-0t64, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
+          Recommends: libvulkan1, mesa-vulkan-drivers
+          Maintainer: Zenkai Desktop Maintainers <dev@zenkai.cfd>
+          Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+)
           EOF
           cat > dist/deb/usr/share/applications/zenkai-desktop.desktop <<'EOF'
           [Desktop Entry]
           Name=Zenkai Desktop
-          Exec=/usr/bin/zenkai-desktop
+          Exec=/usr/bin/zenkai-desktop %u
+          Icon=zenkai-desktop
           Type=Application
+          Terminal=false
           Categories=AudioVideo;Video;
+          StartupWMClass=zenkai-desktop
+          MimeType=x-scheme-handler/zenkai;
           EOF
-          dpkg-deb --build dist/deb "dist/zenkai-desktop-rust_${ZENKAI_BUILD_VERSION}_amd64${TRUST_SUFFIX}.deb"
+          dpkg-deb --root-owner-group --build dist/deb "dist/zenkai-desktop-rust_${ZENKAI_BUILD_VERSION}_amd64${TRUST_SUFFIX}.deb"
           tar -C dist/portable -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-linux-x64
           (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS-linux.txt)
 
@@ -270,51 +278,31 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      - name: Install Windows FFmpeg & libmpv
+      - name: Install Windows FFmpeg & pinned libmpv
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           choco install -y ffmpeg mpv
+          # Pinned immutable shinchiro/mpv-winbuild-cmake release + upstream GitHub API SHA-256 digest.
+          $mpvTag = "20261210"
+          $mpvAsset = "mpv-dev-x86_64-20261210-git-afd386480c.7z"
+          $mpvSha256 = "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+          $mpvUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$mpvTag/$mpvAsset"
           $dllDir = "$env:RUNNER_TEMP\libmpv-bin"
+          $archive = "$env:RUNNER_TEMP\$mpvAsset"
+          $extract = "$env:RUNNER_TEMP\mpv-dev"
           New-Item -ItemType Directory -Force -Path $dllDir | Out-Null
-          $dll = $null
-          try {
-            for ($i = 1; $i -le 3 -and -not $dll; $i++) {
-              try {
-                $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="zenkai-ci"}
-                $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
-                if ($asset) {
-                  $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
-                  $extract = "$env:RUNNER_TEMP\mpv-dev"
-                  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
-                  7z x $archive "-o$extract" -y | Out-Null
-                  $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-                }
-              } catch {
-                Write-Host "mpv-dev fetch attempt $i failed: $_"
-                Start-Sleep -Seconds 5
-              }
-            }
-            if (-not $dll) {
-              $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases?per_page=30" -Headers @{"User-Agent"="zenkai-ci"}
-              foreach ($r in $rels) {
-                $asset = $r.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
-                if ($asset) {
-                  $archive = "$env:RUNNER_TEMP\mpv-dev-fb.7z"
-                  $extract = "$env:RUNNER_TEMP\mpv-dev-fb"
-                  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
-                  7z x $archive "-o$extract" -y | Out-Null
-                  $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-                  if ($dll) { break }
-                }
-              }
-            }
-            if (-not $dll) { throw "could not provision libmpv-2.dll from shinchiro releases" }
-            Copy-Item $dll.FullName "$dllDir\libmpv-2.dll"
-            "$dllDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          } catch {
-            Write-Host "ERROR: could not fetch mpv-dev libmpv-2.dll: $_"
-            throw
+          Invoke-WebRequest -Uri $mpvUrl -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          $actualSha = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
+          if ($actualSha -ne $mpvSha256) {
+            Remove-Item -Force -ErrorAction SilentlyContinue $archive
+            throw "libmpv archive SHA-256 mismatch: expected $mpvSha256, got $actualSha"
           }
+          7z x $archive "-o$extract" -y | Out-Null
+          $dll = Get-ChildItem -Path $extract -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found inside pinned archive $mpvAsset" }
+          Copy-Item $dll.FullName "$dllDir\libmpv-2.dll"
+          "$dllDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Build & verify Windows release binary
         shell: pwsh

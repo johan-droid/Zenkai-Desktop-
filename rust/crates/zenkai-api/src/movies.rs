@@ -342,14 +342,35 @@ async fn tmdb_get_json(subpath: &str, params: &[(&str, String)]) -> Result<serde
         let url = format!("https://api.themoviedb.org/3/{clean}");
         assert_safe_url(&url).await?;
         let client = safe_http_client(15)?;
-        let mut req = client.get(&url).query(params);
-        if let Some(tok) = bearer {
-            req = req.bearer_auth(tok);
-        }
-        if let Some(key) = api_key {
-            req = req.query(&[("api_key", key)]);
-        }
-        let resp = req.send().await?;
+        let resp = crate::resilience::retry_with_policy_and_cancel(
+            crate::resilience::RetryPolicy::idempotent_get(2),
+            None,
+            |_| {
+                let client = client.clone();
+                let url = url.clone();
+                let bearer = bearer.clone();
+                let api_key = api_key.clone();
+                async move {
+                    let mut req = client.get(&url).query(params);
+                    if let Some(tok) = bearer {
+                        req = req.bearer_auth(tok);
+                    }
+                    if let Some(key) = api_key {
+                        req = req.query(&[("api_key", key)]);
+                    }
+                    let r = req.send().await?;
+                    let st = r.status();
+                    if crate::resilience::is_retryable_status(st.as_u16()) {
+                        if st == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                            anyhow::bail!("TMDB rate limit exceeded (HTTP 429) — retry shortly.");
+                        }
+                        anyhow::bail!("TMDB transient error (HTTP {st})");
+                    }
+                    Ok(r)
+                }
+            },
+        )
+        .await?;
         let status = resp.status();
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
             anyhow::bail!("TMDB authentication failed (HTTP {status}) — verify your TMDB API key / Bearer token in Settings.");
@@ -425,9 +446,7 @@ async fn cinemeta_get_json(path: &str) -> Result<serde_json::Value> {
     let url = format!("https://v3-cinemeta.strem.io/{clean}");
     assert_safe_url(&url).await?;
     let client = safe_http_client(15)?;
-    let resp = client
-        .get(&url)
-        .send()
+    let resp = crate::resilience::send_get_resilient(2, || client.get(&url))
         .await?
         .error_for_status()?
         .json::<serde_json::Value>()
@@ -771,9 +790,7 @@ pub async fn fetch_opensubtitles(
     };
     assert_safe_url(&url).await?;
     let client = safe_http_client(8)?;
-    let resp: serde_json::Value = client
-        .get(&url)
-        .send()
+    let resp: serde_json::Value = crate::resilience::send_get_resilient(2, || client.get(&url))
         .await?
         .error_for_status()?
         .json()
@@ -921,7 +938,7 @@ pub async fn resolve_movie_stream(
     if let Some(imdb) = imdb_id.filter(|s| !s.is_empty()) {
         q.push(("imdb", imdb.to_string()));
     }
-    let resp = client.get(&url).query(&q).send().await?;
+    let resp = crate::resilience::send_get_resilient(2, || client.get(&url).query(&q)).await?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         anyhow::bail!(
             "MovieBox source unavailable: {base} requires Shield verification (HTTP 401). Use Stremio addons or configure an authorized ZENKAI_API_BASE."

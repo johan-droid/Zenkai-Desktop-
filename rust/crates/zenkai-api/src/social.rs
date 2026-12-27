@@ -128,25 +128,26 @@ pub async fn fetch_leaderboard() -> Result<Vec<RankedUser>> {
     let url = format!("{SUPABASE_URL}/rest/v1/profiles");
     assert_safe_url(&url).await?;
     let client = safe_http_client(12)?;
-    let rows: Vec<serde_json::Value> = client
-        .get(&url)
-        .header("apikey", SUPABASE_ANON_KEY)
-        .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
-        .query(&[
-            (
-                "select",
-                "id,username,display_name,avatar_url,frame,level,total_xp",
-            ),
-            ("username", "not.is.null"),
-            ("total_xp", "gt.0"),
-            ("order", "total_xp.desc"),
-            ("limit", "50"),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let rows: Vec<serde_json::Value> = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("apikey", SUPABASE_ANON_KEY)
+            .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
+            .query(&[
+                (
+                    "select",
+                    "id,username,display_name,avatar_url,frame,level,total_xp",
+                ),
+                ("username", "not.is.null"),
+                ("total_xp", "gt.0"),
+                ("order", "total_xp.desc"),
+                ("limit", "50"),
+            ])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(parse_leaderboard_json(&rows))
 }
 
@@ -158,23 +159,24 @@ pub async fn fetch_public_profile(handle: &str) -> Result<Option<UserProfile>> {
     let url = format!("{SUPABASE_URL}/rest/v1/profiles");
     assert_safe_url(&url).await?;
     let client = safe_http_client(12)?;
-    let rows: Vec<serde_json::Value> = client
-        .get(&url)
-        .header("apikey", SUPABASE_ANON_KEY)
-        .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
-        .query(&[
-            (
-                "select",
-                "id,username,display_name,bio,avatar_url,banner_url,frame,level,total_xp",
-            ),
-            ("username", &format!("ilike.{clean}")),
-            ("limit", "1"),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let rows: Vec<serde_json::Value> = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("apikey", SUPABASE_ANON_KEY)
+            .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
+            .query(&[
+                (
+                    "select",
+                    "id,username,display_name,bio,avatar_url,banner_url,frame,level,total_xp",
+                ),
+                ("username", &format!("ilike.{clean}")),
+                ("limit", "1"),
+            ])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(rows.into_iter().next().and_then(|r| {
         let id = r["id"].as_str()?.to_string();
         let username = r["username"].as_str()?.to_string();
@@ -273,21 +275,22 @@ pub async fn fetch_post_comments(post_id: &str) -> Result<Vec<CommunityComment>>
     let url = format!("{SUPABASE_URL}/rest/v1/community_comments");
     assert_safe_url(&url).await?;
     let client = safe_http_client(12)?;
-    let rows: Vec<serde_json::Value> = client
-        .get(&url)
-        .header("apikey", SUPABASE_ANON_KEY)
-        .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
-        .query(&[
-            ("select", "id,post_id,username,content,created_at"),
-            ("post_id", &format!("eq.{post_id}")),
-            ("order", "created_at.asc"),
-            ("limit", "40"),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let rows: Vec<serde_json::Value> = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("apikey", SUPABASE_ANON_KEY)
+            .header("Authorization", format!("Bearer {SUPABASE_ANON_KEY}"))
+            .query(&[
+                ("select", "id,post_id,username,content,created_at"),
+                ("post_id", &format!("eq.{post_id}")),
+                ("order", "created_at.asc"),
+                ("limit", "40"),
+            ])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(rows
         .into_iter()
         .filter_map(|c| {
@@ -343,21 +346,22 @@ pub async fn fetch_direct_messages(
     let filter = format!(
         "or(and(sender_id.eq.{my_id},receiver_id.eq.{partner_id}),and(sender_id.eq.{partner_id},receiver_id.eq.{my_id}))"
     );
-    let rows: Vec<serde_json::Value> = client
-        .get(&url)
-        .header("apikey", SUPABASE_ANON_KEY)
-        .bearer_auth(tok)
-        .query(&[
-            ("select", "id,sender_id,receiver_id,content,read,created_at"),
-            ("or", filter.as_str()),
-            ("order", "created_at.asc"),
-            ("limit", "60"),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let rows: Vec<serde_json::Value> = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .header("apikey", SUPABASE_ANON_KEY)
+            .bearer_auth(tok)
+            .query(&[
+                ("select", "id,sender_id,receiver_id,content,read,created_at"),
+                ("or", filter.as_str()),
+                ("order", "created_at.asc"),
+                ("limit", "60"),
+            ])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(rows
         .into_iter()
         .filter_map(|m| {

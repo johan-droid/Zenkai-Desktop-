@@ -20,6 +20,7 @@ declare global {
         resume: IpcContract["downloads:resume"];
         retry: IpcContract["downloads:retry"];
         storage: IpcContract["downloads:storage"];
+        onProgress?: (cb: (p: IpcEvents["downloads:progress"]) => void) => () => void;
       };
       rpc: {
         set: IpcContract["rpc:set"];
@@ -32,12 +33,29 @@ declare global {
         installUpdate: IpcContract["updater:install"];
         diagnostics?: IpcContract["app:updateDiagnostics"];
         openFile?: (path: string) => Promise<void>;
-        loadWebPortal?: () => void;
+        loadWebPortal?: IpcContract["window:loadWebPortal"];
         onStatus: (cb: (p: IpcEvents["updater:status"]) => void) => () => void;
         flags: { disableStartupUpdateCheck: boolean };
       };
       gpu: {
         getDiagnostics: IpcContract["gpu:getDiagnostics"];
+      };
+      /** Desktop OAuth & OS-keyring auth storage bridge — injected by the Rust desktop app. */
+      auth?: {
+        beginOAuth: (opts?: {
+          redirectUri?: string;
+          state?: string;
+          timeoutSecs?: number;
+        }) => Promise<import("../../shared/ipc-contract").PendingOAuthInfo>;
+        openAuthorizeUrl: (url: string) => Promise<{ opened: boolean }>;
+        cancelOAuth: () => Promise<{ cancelled: boolean }>;
+        drainCallbacks: () => Promise<{ callbacks: IpcEvents["auth:callback"][] }>;
+        storageGet: (key: string) => Promise<{ available: boolean; value: string | null }>;
+        storageSet: (key: string, value: string) => Promise<{ available: boolean; stored: boolean }>;
+        storageRemove: (key: string) => Promise<{ available: boolean; removed: boolean }>;
+      };
+      system?: {
+        openExternal: (url: string) => Promise<void>;
       };
       /** Native libmpv player bridge — injected only by the Rust desktop app (zenkai-ui), never by Electron. */
       player?: {

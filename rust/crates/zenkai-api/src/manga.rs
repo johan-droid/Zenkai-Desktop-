@@ -183,20 +183,19 @@ pub async fn fetch_manga_home_source(source: &str) -> Result<MangaHomeData> {
         let url = "https://api.mangadex.org/manga";
         assert_safe_url(url).await?;
         let client = safe_http_client(15)?;
-        let json: serde_json::Value = client
-            .get(url)
-            .query(&[
+        let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+            client.get(url).query(&[
                 ("limit", "18"),
                 ("order[followedCount]", "desc"),
                 ("includes[]", "cover_art"),
                 ("contentRating[]", "safe"),
                 ("contentRating[]", "suggestive"),
             ])
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        })
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
         let all = parse_mangadex_manga_list(&json);
         let split = all.len().min(6);
         let trending = all[..split].to_vec();
@@ -211,14 +210,12 @@ pub async fn fetch_manga_home_source(source: &str) -> Result<MangaHomeData> {
     let url = format!("{base}/api/manga/home");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(15).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value =
+        crate::resilience::send_get_resilient(2, || client.get(&url).query(&[("source", src)]))
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
     Ok(parse_manga_home_json(&json, src))
 }
 
@@ -228,32 +225,30 @@ pub async fn search_manga_source(source: &str, query: &str) -> Result<Vec<MangaE
         let url = "https://api.mangadex.org/manga";
         assert_safe_url(url).await?;
         let client = safe_http_client(15)?;
-        let json: serde_json::Value = client
-            .get(url)
-            .query(&[
+        let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+            client.get(url).query(&[
                 ("title", query),
                 ("limit", "20"),
                 ("includes[]", "cover_art"),
             ])
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        })
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
         return Ok(parse_mangadex_manga_list(&json));
     }
     let base = zenkai_api_base();
     let url = format!("{base}/api/manga/search");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(15).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src), ("q", query)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).query(&[("source", src), ("q", query)])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     let arr = json["results"]
         .as_array()
         .or_else(|| json.as_array())
@@ -319,14 +314,15 @@ pub async fn fetch_manga_pages_source(source: &str, chapter_id: &str) -> Result<
     let url = format!("{base}/api/manga/pages");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(18).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src), ("chapterId", chapter_id)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client
+            .get(&url)
+            .query(&[("source", src), ("chapterId", chapter_id)])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     let pages = json["pages"]
         .as_array()
         .cloned()

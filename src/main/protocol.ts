@@ -31,43 +31,74 @@ function extractAuthParam(u: URL, key: string): string | null {
 }
 
 export function handleDeepLink(raw: string): void {
-  let token: string | null = null;
+  let payload: Record<string, string | null> | null = null;
+  let kind: "error" | "code" | "token" | null = null;
   try {
     const u = new URL(raw);
     if (u.protocol !== `${PROTOCOL}:`) return;
     if (u.hostname === "auth") {
-      const direct = extractAuthParam(u, "token");
-      if (direct && direct.length <= 8192) {
-        token = direct;
+      // Priority 1: OAuth error / user cancellation
+      const err = extractAuthParam(u, "error");
+      if (err && err.length <= 128) {
+        const desc = extractAuthParam(u, "error_description");
+        const state = extractAuthParam(u, "state") ?? extractAuthParam(u, "zk_state");
+        payload = {
+          error: err,
+          errorDescription: desc && desc.length <= 512 ? desc : null,
+          state: state && state.length <= 256 ? state : null,
+        };
+        kind = "error";
       } else {
-        const access = extractAuthParam(u, "access_token");
-        if (access && access.length <= 4096) {
-          const refresh = extractAuthParam(u, "refresh_token");
-          if (refresh && refresh.length <= 4096) {
-            const payload = new URLSearchParams({
-              access_token: access,
-              refresh_token: refresh,
-            }).toString();
-            if (payload.length <= 8192) token = payload;
+        // Priority 2: PKCE single-use authorization code (preferred desktop flow)
+        const code = extractAuthParam(u, "code");
+        if (code && code.length <= 2048 && !/\s/.test(code)) {
+          const state = extractAuthParam(u, "state") ?? extractAuthParam(u, "zk_state");
+          payload = {
+            code,
+            state: state && state.length <= 256 ? state : null,
+          };
+          kind = "code";
+        } else {
+          // Priority 3: Legacy implicit/token deep link compatibility
+          const direct = extractAuthParam(u, "token");
+          if (direct && direct.length <= 8192) {
+            payload = { token: direct };
+            kind = "token";
           } else {
-            token = access;
+            const access = extractAuthParam(u, "access_token");
+            if (access && access.length <= 4096) {
+              const refresh = extractAuthParam(u, "refresh_token");
+              if (refresh && refresh.length <= 4096) {
+                const encoded = new URLSearchParams({
+                  access_token: access,
+                  refresh_token: refresh,
+                }).toString();
+                if (encoded.length <= 8192) {
+                  payload = { token: encoded };
+                  kind = "token";
+                }
+              } else {
+                payload = { token: access };
+                kind = "token";
+              }
+            }
           }
         }
       }
     }
   } catch {
-    // never log the raw URL or the error message — both can carry the token
+    // never log the raw URL or the error message — both can carry secrets/codes
     console.log("[protocol] malformed deep link ignored");
     return;
   }
   focusMainWindow();
-  if (token && token.length > 0) {
-    console.log("[protocol] auth link received (token redacted)");
+  if (payload && kind) {
+    console.log(`[protocol] auth link received (kind=${kind}, value redacted)`);
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send("auth:callback", { token });
+      if (!win.isDestroyed()) win.webContents.send("auth:callback", payload);
     }
   } else {
-    console.log("[protocol] deep link received (no token)");
+    console.log("[protocol] deep link received (no auth payload)");
   }
 }
 

@@ -251,13 +251,7 @@ pub async fn fetch_stremio_manifest(manifest_url: &str) -> Result<StremioManifes
     let trimmed = manifest_url.trim();
     assert_safe_url(trimmed).await?;
     let client = safe_http_client(12)?;
-    let json: serde_json::Value = client
-        .get(trimmed)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json = crate::resilience::get_json_resilient(&client, trimmed, 2).await?;
     parse_stremio_manifest(&json, trimmed)
 }
 
@@ -293,13 +287,7 @@ pub async fn browse_stremio_catalog(
     };
     assert_safe_url(&url).await?;
     let client = safe_http_client(15)?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json = crate::resilience::get_json_resilient(&client, &url, 2).await?;
     Ok(parse_stremio_catalog(&json, media_type))
 }
 
@@ -313,13 +301,7 @@ pub async fn fetch_stremio_meta(
     let url = format!("{base}/meta/{media_type}/{enc_id}.json");
     assert_safe_url(&url).await?;
     let client = safe_http_client(15)?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json = crate::resilience::get_json_resilient(&client, &url, 2).await?;
     let m = &json["meta"];
     let name = m["name"].as_str().unwrap_or(id).to_string();
     let poster = m["poster"]
@@ -369,13 +351,7 @@ pub async fn fetch_stremio_streams(
     let url = format!("{base}/stream/{media_type}/{enc_id}.json");
     assert_safe_url(&url).await?;
     let client = safe_http_client(15)?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json = crate::resilience::get_json_resilient(&client, &url, 2).await?;
     Ok(parse_stremio_streams(&json))
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Bookmark,
@@ -165,6 +165,7 @@ export default function ProfilePage() {
   const [lang, setLang] = useStored('zp-alang')
   const [maxQ, setMaxQ] = useStored('zp-q')
 
+  const exchangedCodeRef = useRef<string | null>(null)
   useEffect(() => {
     // Intercept OAuth callback parameters in URL (PKCE code, implicit hash tokens, or errors)
     const sp = new URLSearchParams(window.location.search)
@@ -179,6 +180,8 @@ export default function ProfilePage() {
 
     const code = sp.get('code')
     if (code) {
+      if (exchangedCodeRef.current === code) return
+      exchangedCodeRef.current = code
       void supabase.auth.exchangeCodeForSession(code).then(({ data, error }) => {
         if (!error && data.session) {
           toast('Signed in successfully!')

@@ -128,14 +128,12 @@ pub async fn fetch_novel_home_source(source: &str) -> Result<NovelHomeData> {
     let url = format!("{base}/api/novel/home");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(18).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value =
+        crate::resilience::send_get_resilient(2, || client.get(&url).query(&[("source", src)]))
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
     Ok(parse_novel_home_json(&json, &base, src))
 }
 
@@ -145,14 +143,13 @@ pub async fn search_novels_source(source: &str, query: &str) -> Result<Vec<Novel
     let url = format!("{base}/api/novel/search");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(18).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src), ("q", query)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).query(&[("source", src), ("q", query)])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(json["results"]
         .as_array()
         .cloned()
@@ -168,14 +165,13 @@ pub async fn fetch_novel_detail_source(source: &str, slug: &str) -> Result<Novel
     let url = format!("{base}/api/novel/detail");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(18).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src), ("slug", slug)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).query(&[("source", src), ("slug", slug)])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     let d = if !json["detail"].is_null() {
         &json["detail"]
     } else {
@@ -209,14 +205,13 @@ pub async fn fetch_novel_chapters_source(source: &str, slug: &str) -> Result<Vec
     let url = format!("{base}/api/novel/chapters");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(25).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[("source", src), ("slug", slug)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).query(&[("source", src), ("slug", slug)])
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     let chs = json["chapters"]
         .as_array()
         .cloned()
@@ -252,18 +247,17 @@ pub async fn fetch_novel_chapter_content_source(
     let url = format!("{base}/api/novel/read");
     assert_safe_url(&url).await?;
     let client = crate::safe_zenkai_http_client(25).await?;
-    let json: serde_json::Value = client
-        .get(&url)
-        .query(&[
+    let json: serde_json::Value = crate::resilience::send_get_resilient(2, || {
+        client.get(&url).query(&[
             ("source", src),
             ("novelSlug", novel_slug),
             ("chapterSlug", chapter_slug),
         ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     if let Some(err) = json["error"].as_str().filter(|s| !s.is_empty()) {
         anyhow::bail!("{err}");
     }

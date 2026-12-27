@@ -1,5 +1,8 @@
-mod bridge;
-mod webview;
+use zenkai_ui::app::updater_host::{
+    install_verified_update_to_target, read_update_state_seq, update_trust_keyring,
+    SignedUpdateInstallOutcome, APP_VERSION,
+};
+use zenkai_ui::webview;
 
 use anyhow::Context;
 use std::path::{Path, PathBuf};
@@ -15,200 +18,7 @@ use zenkai_media::libmpv_available;
 use zenkai_media::mpv::MpvEngine;
 use zenkai_media::MediaEngine;
 
-pub(crate) const APP_VERSION: &str = match option_env!("ZENKAI_BUILD_VERSION") {
-    Some(v) if !v.is_empty() => v,
-    _ => env!("CARGO_PKG_VERSION"),
-};
-
-/// Primary update-trust anchor for THIS binary (Phase 8.4 strict policy).
-///
-/// A release build (debug assertions off) without the ceremony key
-/// (`ZENKAI_UPDATE_PUBLIC_KEY_B64`) FAILS TO COMPILE. The development
-/// fallback key can only anchor a build that is a debug build or explicitly
-/// opted in via `ZENKAI_UPDATE_ALLOW_DEV_KEY=1` at compile time, so a
-/// dev/test key can never silently become a production trust anchor.
-pub const UPDATE_TRUST_PRIMARY_KEY: &str = match option_env!("ZENKAI_UPDATE_PUBLIC_KEY_B64") {
-    Some(k) if !k.is_empty() => k,
-    _ => {
-        if cfg!(debug_assertions) {
-            // Debug builds are development artifacts by definition.
-            zenkai_core::updater::DEV_FALLBACK_UPDATE_PUBLIC_KEY_B64
-        } else {
-            // The dev-key opt-in must be an explicit `1` or `true`. Anything
-            // else — including `0`, `false`, `no`, or an arbitrary non-empty
-            // string — fails the build, so a loosely-set CI switch can never
-            // silently enable the development fallback trust key.
-            match option_env!("ZENKAI_UPDATE_ALLOW_DEV_KEY") {
-                Some(v) if !v.is_empty() => match v.as_bytes() {
-                    b"1" | b"true" => zenkai_core::updater::DEV_FALLBACK_UPDATE_PUBLIC_KEY_B64,
-                    _ => panic!(
-                        "zenkai updater: no release signing key embedded. Set \
-                         ZENKAI_UPDATE_PUBLIC_KEY_B64=<ceremony public key> for release builds, or \
-                         ZENKAI_UPDATE_ALLOW_DEV_KEY=1 to accept the development fallback key."
-                    ),
-                },
-                _ => panic!(
-                    "zenkai updater: no release signing key embedded. Set \
-                     ZENKAI_UPDATE_PUBLIC_KEY_B64=<ceremony public key> for release builds, or \
-                     ZENKAI_UPDATE_ALLOW_DEV_KEY=1 to accept the development fallback key."
-                ),
-            }
-        }
-    }
-};
-
-/// Optional previous-generation key for rotation windows (compile-time).
-const UPDATE_TRUST_PREVIOUS_KEY: Option<&str> =
-    option_env!("ZENKAI_UPDATE_PREVIOUS_PUBLIC_KEY_B64");
-
-/// The trust keyring this binary verifies update manifests against.
-pub(crate) fn update_trust_keyring() -> Vec<&'static str> {
-    let mut keys = vec![UPDATE_TRUST_PRIMARY_KEY];
-    if let Some(prev) = UPDATE_TRUST_PREVIOUS_KEY {
-        if !prev.trim().is_empty() {
-            keys.push(prev);
-        }
-    }
-    keys
-}
-
-// ---------------------------------------------------------------------------
-// Signed update flow (CLI path exercised end-to-end by updater_e2e.sh).
-// ---------------------------------------------------------------------------
-
-/// Anti-replay state file, shared by the CLI `--apply-update` flow and the GUI
-/// updater so both flows consume from the same monotonic sequence space.
-fn update_state_path(db_dir: &Path) -> PathBuf {
-    db_dir.join("update-state.json")
-}
-
-/// Reads the last consumed anti-replay manifest sequence. Fail-closed: a
-/// corrupt or unreadable state file is an ERROR (the caller aborts the update)
-/// rather than silently resetting the sequence to 0, which would widen the
-/// replay window after a crash mid-write.
-pub(crate) fn read_update_state_seq(db_dir: &Path) -> anyhow::Result<u64> {
-    let path = update_state_path(db_dir);
-    match std::fs::read_to_string(&path) {
-        Ok(s) => serde_json::from_str::<serde_json::Value>(&s)
-            .ok()
-            .and_then(|v| v.get("last_seq").and_then(|x| x.as_u64()))
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "corrupt update state file {}; delete it only if no update was ever installed",
-                    path.display()
-                )
-            }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(e) => Err(anyhow::Error::from(e).context(format!("reading {}", path.display()))),
-    }
-}
-
-/// Persists the anti-replay sequence atomically (temp file + rename) so a
-/// crash mid-write can never leave a truncated state file behind.
-fn persist_update_state_seq(db_dir: &Path, seq: u64, version: &str) -> anyhow::Result<()> {
-    std::fs::create_dir_all(db_dir)?;
-    let path = update_state_path(db_dir);
-    let tmp = path.with_extension("json.tmp");
-    {
-        use std::io::Write as _;
-        let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        serde_json::to_writer(
-            &mut f,
-            &serde_json::json!({ "last_seq": seq, "version": version }),
-        )?;
-        f.flush()?;
-        f.get_ref().sync_all().ok();
-    }
-    std::fs::rename(&tmp, &path)
-        .with_context(|| format!("atomically persisting {}", path.display()))
-}
-
-/// Default application data directory (parent of the SQLite database path).
-fn app_data_dir() -> PathBuf {
-    Storage::default_db_path()
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SignedUpdateInstallOutcome {
-    Installed { version: String },
-    RolledBack { version: String },
-}
-
-pub(crate) fn install_verified_update_to_target(
-    manifest: &zenkai_core::updater::SignedReleaseManifest,
-    staged_file: &Path,
-    db_dir: &Path,
-    target: &Path,
-) -> anyhow::Result<SignedUpdateInstallOutcome> {
-    use zenkai_core::updater::{
-        resolve_manifest_package_format, run_staged_archive_update_with_health_check,
-        run_staged_update_with_health_check, verify_staged_binary_sha256, UpdatePackageFormat,
-    };
-
-    let format = resolve_manifest_package_format(manifest)?;
-    verify_staged_binary_sha256(staged_file, &manifest.sha256)?;
-
-    let health_db = db_dir.to_path_buf();
-    let health_check = move |active: &Path| -> bool {
-        if matches!(
-            format,
-            UpdatePackageFormat::TarGz | UpdatePackageFormat::Zip
-        ) {
-            let Some(dir) = active.parent() else {
-                return false;
-            };
-            if !dir.join("renderer").join("index.html").is_file() {
-                return false;
-            }
-        }
-        std::process::Command::new(active)
-            .arg("--self-check")
-            .arg("--data-dir")
-            .arg(&health_db)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    };
-    let healthy = match format {
-        UpdatePackageFormat::TarGz | UpdatePackageFormat::Zip => {
-            run_staged_archive_update_with_health_check(
-                staged_file,
-                manifest,
-                target,
-                health_check,
-            )?
-        }
-        UpdatePackageFormat::RawBinary => run_staged_update_with_health_check(
-            staged_file,
-            target,
-            &manifest.version,
-            health_check,
-        )?,
-    };
-    if !healthy {
-        return Ok(SignedUpdateInstallOutcome::RolledBack {
-            version: manifest.version.clone(),
-        });
-    }
-    persist_update_state_seq(db_dir, manifest.manifest_seq, &manifest.version)?;
-    Ok(SignedUpdateInstallOutcome::Installed {
-        version: manifest.version.clone(),
-    })
-}
-
-fn install_verified_update(
-    manifest: &zenkai_core::updater::SignedReleaseManifest,
-    staged_file: &Path,
-    db_dir: &Path,
-) -> anyhow::Result<SignedUpdateInstallOutcome> {
-    let target = std::env::current_exe()?;
-    install_verified_update_to_target(manifest, staged_file, db_dir, &target)
-}
-
-/// GUI install flow, part 1: download the artifact from the signed manifest's
+/// CLI flag helper.
 fn cli_flag_value(args: &[String], flag: &str) -> Option<String> {
     args.iter()
         .position(|a| a == flag)
@@ -247,7 +57,10 @@ fn apply_signed_update_cli(args: &[String]) -> anyhow::Result<()> {
     // the GUI updater; a corrupt state file is fail-closed.
     let db_dir = match cli_flag_value(args, "--data-dir") {
         Some(d) => std::path::PathBuf::from(d),
-        None => app_data_dir(),
+        None => Storage::default_db_path()
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(".")),
     };
     std::fs::create_dir_all(&db_dir)?;
     let last_seq = read_update_state_seq(&db_dir)?;
@@ -271,7 +84,7 @@ fn apply_signed_update_cli(args: &[String]) -> anyhow::Result<()> {
     // installer re-verifies the artifact digest, activates, health-checks and
     // rolls back — the exact code path the GUI updater uses.
     let target = std::env::current_exe()?;
-    match install_verified_update(&manifest, &asset_path, &db_dir)? {
+    match install_verified_update_to_target(&manifest, &asset_path, &db_dir, &target)? {
         SignedUpdateInstallOutcome::Installed { version } => {
             println!("artifact SHA-256 verified");
             println!(
@@ -975,6 +788,7 @@ mod tests {
     #[test]
     fn update_trust_keyring_contains_valid_public_keys_only() {
         use base64::Engine as _;
+        use zenkai_ui::app::updater_host::UPDATE_TRUST_PRIMARY_KEY;
         let keys = update_trust_keyring();
         assert!(!keys.is_empty(), "trust keyring must never be empty");
         assert_eq!(keys[0], UPDATE_TRUST_PRIMARY_KEY);
@@ -992,6 +806,7 @@ mod tests {
 
     #[test]
     fn update_state_seq_round_trips_and_is_fail_closed() {
+        use zenkai_ui::app::updater_host::{persist_update_state_seq, update_state_path};
         let dir = std::env::temp_dir().join(format!("zenkai_seq_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

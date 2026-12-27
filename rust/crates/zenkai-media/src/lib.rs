@@ -308,7 +308,7 @@ mod tests {
             assert!(validate_media_url("file:///C:/Videos/sample.mp4").is_ok());
             assert!(validate_media_url("file://localhost/C:/Videos/sample.mp4").is_ok());
             assert!(validate_media_url(r"\\?\C:\Videos\..\secret.mp4").is_err());
-            assert!(validate_media_url(r"C:\Videos\bad" "\0" r"name.mp4").is_err());
+            assert!(validate_media_url("C:\\Videos\\bad\0name.mp4").is_err());
             assert!(validate_media_url("/tmp/sample.mp4").is_err());
         }
 

@@ -50,7 +50,7 @@ jobs:
         run: pnpm qa:all
 
       - name: Step 3 — Build Production Bundles
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Step 4 — Package Linux AppImage
         run: pnpm dist:linux

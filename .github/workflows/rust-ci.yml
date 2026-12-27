@@ -107,7 +107,10 @@ jobs:
           pnpm typecheck 2>&1 | tee ci-logs/stage1/typecheck.log
           pnpm lint 2>&1 | tee ci-logs/stage1/lint.log
           pnpm test 2>&1 | tee ci-logs/stage1/vitest.log
+          pnpm build:electron
+          rm -rf out/renderer
           pnpm build
+          test -f out/renderer/index.html
 
       - name: Upload renderer bundle
         uses: actions/upload-artifact@v7
@@ -267,10 +270,19 @@ jobs:
             libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             ffmpeg dpkg squashfs-tools desktop-file-utils curl sqlite3
 
-      - name: Build bundled React frontend
+      - name: Build standalone React renderer (no Electron binary download)
+        shell: bash
+        env:
+          ZENKAI_RUST_ONLY: "1"
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: |
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --ignore-scripts
+          rm -rf out
           pnpm build
+          test -f out/renderer/index.html
+          test ! -d out/main
+          test ! -d out/preload
+          test ! -d node_modules/electron/dist
 
       - name: Build & verify Linux packages (.deb, .tar.gz, AppImage)
         shell: bash
@@ -334,10 +346,19 @@ jobs:
           shared-key: windows-x64-${{ runner.os }}-${{ runner.arch }}
           cache-on-failure: false
 
-      - name: Build bundled React frontend
+      - name: Build standalone React renderer (no Electron binary download)
+        shell: bash
+        env:
+          ZENKAI_RUST_ONLY: "1"
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: |
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --ignore-scripts
+          rm -rf out
           pnpm build
+          test -f out/renderer/index.html
+          test ! -d out/main
+          test ! -d out/preload
+          test ! -d node_modules/electron/dist
 
       - name: Install Windows FFmpeg & pinned libmpv runtime
         shell: pwsh
@@ -493,10 +514,19 @@ jobs:
           shared-key: ${{ matrix.label }}-${{ runner.os }}-${{ runner.arch }}
           cache-on-failure: false
 
-      - name: Build bundled React frontend
+      - name: Build standalone React renderer (no Electron binary download)
+        shell: bash
+        env:
+          ZENKAI_RUST_ONLY: "1"
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: |
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --ignore-scripts
+          rm -rf out
           pnpm build
+          test -f out/renderer/index.html
+          test ! -d out/main
+          test ! -d out/preload
+          test ! -d node_modules/electron/dist
 
       - name: Install macOS pkg-config, FFmpeg & libmpv
         env:

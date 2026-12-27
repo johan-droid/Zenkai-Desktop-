@@ -44,7 +44,7 @@ const outMain = path.join(rootDir, 'out/main/index.js');
 if (fs.existsSync(outMain)) {
   results.push({ category: 'Build', item: 'Compiled Electron Main (out/main)', status: 'PASS', details: 'out/main/index.js present' });
 } else {
-  results.push({ category: 'Build', item: 'Compiled Electron Main (out/main)', status: 'WARN', details: 'Missing. Run `pnpm build` before running E2E.' });
+  results.push({ category: 'Build', item: 'Compiled Electron Main (out/main)', status: 'WARN', details: 'Missing. Run `pnpm build:electron` before running E2E.' });
 }
 
 const unpackedApp = path.join(rootDir, 'release-test/linux-unpacked/zenkai-desktop');

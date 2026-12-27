@@ -80,7 +80,7 @@ jobs:
         run: pnpm qa:unit
 
       - name: Gate 7 — Production Bundle Build
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Gate 8 — Playwright Electron E2E Workflows
         run: env -u ELECTRON_RUN_AS_NODE xvfb-run -a pnpm qa:electron

@@ -75,7 +75,7 @@ jobs:
         run: node scripts/verify-zero-mock.mjs
 
       - name: Build candidate application bundle
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Package Windows distributions (NSIS Setup)
         env:

@@ -9,6 +9,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (
+  process.env.ZENKAI_RUST_ONLY === "1" ||
+  process.env.ZENKAI_SKIP_ELECTRON_INSTALL === "1" ||
+  process.env.ELECTRON_SKIP_BINARY_DOWNLOAD === "1"
+) {
+  console.log("[ensure-electron] Skipped (Rust-only / ELECTRON_SKIP_BINARY_DOWNLOAD mode).");
+  process.exit(0);
+}
+
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const electronDir = path.join(rootDir, "node_modules/electron");
 const pathTxt = path.join(electronDir, "path.txt");

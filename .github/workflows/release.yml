@@ -131,7 +131,7 @@ jobs:
         run: node scripts/verify-zero-mock.mjs
 
       - name: Build application bundle
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Package Linux distributions (AppImage, deb, rpm)
         env:
@@ -195,7 +195,7 @@ jobs:
         run: node scripts/verify-zero-mock.mjs
 
       - name: Build application bundle
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Package Windows distributions (NSIS Setup & Portable Zip)
         env:

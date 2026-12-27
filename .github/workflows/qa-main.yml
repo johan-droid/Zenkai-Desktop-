@@ -40,7 +40,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Application
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Execute Full QA Release Gate (qa:all)
         run: pnpm qa:all
@@ -89,5 +89,5 @@ jobs:
           pnpm test
 
       - name: Production Build
-        run: pnpm build
+        run: pnpm build:electron
 

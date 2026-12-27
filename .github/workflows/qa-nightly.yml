@@ -41,7 +41,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Full Application Build
-        run: pnpm build
+        run: pnpm build:electron
 
       - name: Execute Complete QA Suite
         run: pnpm qa:all

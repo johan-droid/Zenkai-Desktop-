@@ -40,7 +40,7 @@ const host = await vi.hoisted(async () => {
   };
 
   const shell = {
-    openExternal: vi.fn(async () => {}),
+    openExternal: vi.fn(async () => { }),
     openPath: vi.fn(async () => ""),
     showItemInFolder: vi.fn(),
   };
@@ -274,7 +274,7 @@ describe("Desktop Integration Suite", () => {
 
     // app:version contract + invalid argument rejection
     expect(await zenkai.app.version()).toBe("1.0.7");
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => { });
     await expect(
       (zenkai.app.version as unknown as (arg: unknown) => Promise<string>)({ extra: true }),
     ).rejects.toThrow(/invalid payload for app:version/);
@@ -410,7 +410,7 @@ describe("Desktop Integration Suite", () => {
     // Corrupt settings file triggers .bak recovery and falls back to schema defaults
     fs.writeFileSync(file, "{corrupt json!!!");
     vi.resetModules();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => { });
     const settingsMod3 = await import("../../src/main/settings");
     const recovered = settingsMod3.getSettings();
     expect(recovered).toEqual(SettingsSchema.parse({}));

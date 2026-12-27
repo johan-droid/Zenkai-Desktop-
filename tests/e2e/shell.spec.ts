@@ -101,7 +101,7 @@ async function until<T>(
   timeout = 15000,
 ): Promise<T> {
   const t0 = Date.now();
-  for (;;) {
+  for (; ;) {
     const v = await fn();
     if (v) return v as T;
     if (Date.now() - t0 > timeout)

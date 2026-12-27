@@ -46,43 +46,66 @@
 
 ---
 
-## 2. Explicit Technical Cautions (Not Yet Verified)
+## 2. M8-B CI Qualification Record — **PASS (`main` @ `905eacce`)**
 
-1. **`StartupWMClass=zenkai-desktop`:** Static check only — must be verified physically against the live X11/Wayland window identity (`xprop` / Wayland app_id).
-2. **GPU/Vulkan backend availability:** `wgpu::Backends::all()` enables discovery, not guaranteed availability on every system. Manual QA must distinguish: (a) Vulkan working, (b) GL/GLES fallback working, (c) software rendering working, (d) no usable backend.
-3. **Pinned Windows `libmpv-2.dll`:** Statically validated in YAML only — download, SHA-256 verification, extraction, compilation, tests, and portable smoke check have **not** yet run on Windows CI.
-4. **AppImage artifact:** Desktop entry passes `desktop-file-validate`, but the AppImage itself has **not** been built locally (`appimagetool` requires network download).
-5. **Windows `.rc` resources (`winres`):** Not implemented yet (deferred until Windows runner verification).
+- **Merged PR:** `#17` (`ci/m8-rust-qualification` → `main`; topic branch deleted; `main` is the single canonical branch locally and on `origin`).
+- **Commit SHA:** `905eacce4d7378ee0116706c603c4c3695bdf194`
+- **All 11/11 CI jobs green:**
+  - `CI` (`52101579427`): **2/2 PASS**
+  - `QA — Main Branch Integration` (`52101579492`): **3/3 PASS**
+  - `Rust Native CI` (`52101579511`): **6/6 PASS** (Stage 1, Stage 2 + 42/42 Updater E2E, Windows MSVC, macOS ARM64, Linux Packaging `33/33`, Stage 4 Aggregator)
+- **Verified CI Linux Artifacts (`52101579511`):**
+  - `zenkai-desktop-rust_1.3.0_amd64-devtrust.deb`: `7dad3744bdcba7b51761b928164efb55cbc83c0fc779e07787f03c19b46709e7`
+  - `zenkai-desktop-rust-1.3.0-linux-x86_64-devtrust.tar.gz`: `3eaafb78008fc8736ae2a211374f14e0b3353e4150e7f3728120b93a5b759a55`
+  - `Zenkai-Desktop-1.3.0-x86_64-devtrust.AppImage`: `3c74f8d9fcd82ae139fd1f40bf0dae9da4e76ba9800d6280f624259d3cfdb3ff` (pinned `appimagetool` 1.9.0 verified; passed `--version`, `--self-check`, `--probe`)
+- **Verified Platform Test-Count Reconciliation (`52101579511`):**
+  - **Linux (`161103848585`):** **171** passed, 0 failed, 0 ignored.
+  - **Windows MSVC (`161103848488`):** **162** passed, 0 failed, 0 ignored (`171 − 10 + 1 = 162`).
+    - *10 Linux/Unix-only tests excluded on Windows:*
+      - `discord_rpc::tests::discord_ipc_connect_update_reconnect_clear_and_shutdown`
+      - `end_to_end_updater_interruption_health_rollback_and_sqlite_integrity`
+      - `os_hooks::tests::power_pause_guard_terminates_and_reaps_child_process`
+      - `os_hooks::tests::single_instance_guard_full_acquire_listen_forward_release_reacquire`
+      - `os_hooks::tests::single_instance_lock_concurrent_threads_allow_only_one_winner`
+      - `os_hooks::tests::single_instance_lock_ignores_stale_and_reused_pid_text`
+      - `os_hooks::tests::single_instance_lock_prevents_races_and_recovers_stale_pid`
+      - `os_hooks::tests::single_instance_lock_recovers_after_child_sigkill`
+      - `os_hooks::tests::single_instance_lock_repeated_acquire_release_cycles`
+      - `security::tests::validate_open_path_blocks_unix_executable_files_and_symlink_escapes`
+    - *1 Windows-only test added on Windows:*
+      - `updater::embedded_key_tests::displaced_running_paths_are_unique_per_attempt`
+  - **macOS ARM64 (`161103848368`):** **169** passed, 0 failed, 0 ignored (`171 − 2 = 169`).
+    - *2 Linux-only tests excluded on macOS:*
+      - `os_hooks::tests::power_pause_guard_terminates_and_reaps_child_process`
+      - `os_hooks::tests::single_instance_lock_recovers_after_child_sigkill`
 
 ---
 
-## 3. Authorization-Gated Next Steps
+## 3. Explicit Technical Cautions & Backlog (Preserve `905eacce` Until M8-C Complete)
 
-### Step A — Review & Commit RC Baseline (Requires Explicit Approval)
-```bash
-git status
-git diff --stat
-# Only after explicit approval:
-git add .github/workflows/rust-ci.yml .github/workflows/rust-release.yml rust/ src/ tests/ docs/migration/
-git commit -m "feat(rust): complete M0-M7.11 migration hardening, IPC closure, and Linux packaging remediation"
-```
+1. **`StartupWMClass=zenkai-desktop` (P1 — M8-C):** Static check only — must be verified physically against the live X11/Wayland window identity (`xprop` / Wayland `app_id`).
+2. **GPU/Vulkan backend availability (P1 — M8-C):** `wgpu::Backends::all()` enables discovery, not guaranteed availability. Manual QA must distinguish: (a) Vulkan working, (b) GL/GLES fallback working, (c) software rendering working, (d) no usable backend.
+3. **Live Supabase Google OAuth (P1 — M8-C):** Confirm `zenkai://auth/callback` is allow-listed in Supabase Dashboard; verify sign-in, OS-keyring persistence, restore, and logout.
+4. **Windows `CreateMutexW` single-instance test (P2):** Add dedicated Windows-side unit tests verifying acquire, contention, release, stale-process recovery, and install/user scoping (separate from Windows deep-link forwarding).
+5. **Four unmaintained `cargo audit` warnings (P2):** `paste 1.0.15`, `zbus_names 3.0.0`, `zvariant 4.2.0`, `zvariant_derive 4.2.0` — audit exact dependency paths and production-binary inclusion before replacing.
+6. **GitHub Actions Node 20 deprecation warnings (P2)** & **Windows `.rc` resources (`winres`, P2)** — deferred post-M8-C.
+7. **Windows unused imports (`verify_sha256_hex`, `verify_sha512_base64`, P3)** & **AppImage AppStream metadata (P3)** — non-blocking polish.
 
-### Step B — Trigger Current-Tree CI (Windows MSVC + Linux + AppImage)
-```bash
-# After push to an approved branch/PR:
-gh workflow run rust-ci.yml --ref <approved-branch>
-gh run watch
-```
-Confirm **all 6 stages** pass — specifically `Stage 3 — Windows Native Acceptance` (verifying the pinned `libmpv-2.dll` SHA-256 + `zenkai-ui.exe` + all workspace tests) and `Stage 3 — Linux Native Acceptance & Packaging` (building & testing the real AppImage).
+---
 
-### Step C — Approved Physical Linux Qualification (Pop!_OS / Ubuntu 24.04, When Ready)
-- [ ] Launch `.deb` and AppImage builds on X11 and Wayland; verify window rendering, bounds persistence, icon, and `StartupWMClass`.
-- [ ] Test `zenkai://` deep link + single-instance focus forwarding.
-- [ ] Test tray icon (Show, Toggle Play/Pause, Quit) and clean exit (no zombie `dbus-monitor`).
-- [ ] Test opt-in notifications (`ZENKAI_ENABLE_NATIVE_NOTIFICATIONS=1`).
-- [ ] Test sleep/wake pause behavior (and verify wake does not unexpectedly auto-resume).
-- [ ] Test `libmpv` + AMD/GPU playback & record which backend actually ran (Vulkan / GL / CPU fallback).
-- [ ] Test signed OTA update download, verification, playback deferral (both `libmpv` and HTML5 `<video>`), install, and rollback.
+## 4. Next Phase — M8-C Controlled Physical Linux Qualification (Pop!_OS 24.04)
 
-### Step D — M8 Decision Gate
-Only after Steps B and C pass may M8 (controlled Electron retirement) be authorized.
+Run sequentially (do not merge P2/P3 cleanup into `905eacce` beforehand; resolve OAuth before attributing auth-dependent failures to the native runtime):
+
+1. [x] Commit, push via PR #17, pass all 11/11 CI jobs, merge to `main` (`905eacce`), delete extra branches.
+2. [ ] Confirm `zenkai://auth/callback` is allow-listed in Supabase Dashboard.
+3. [ ] Test desktop Google OAuth handoff and session restoration/logout (keyring).
+4. [ ] Launch the Rust desktop manually on Pop!_OS (`.deb` / AppImage); verify window rendering, bounds persistence, icon, and `StartupWMClass`.
+5. [ ] Verify React↔Rust IPC and window lifecycle (incl. `zenkai://` single-instance focus forwarding).
+6. [ ] Test `libmpv` playback and download resume/recovery.
+7. [ ] Verify AMD Vega GPU capability reporting and fallback (Vulkan / GL / CPU).
+8. [ ] Test opt-in notifications (`ZENKAI_ENABLE_NATIVE_NOTIFICATIONS=1`), tray icon (Show / Play-Pause / Quit), and sleep/wake pause (clean exit, no zombie `dbus-monitor`).
+9. [ ] Test signed OTA update download, verification, playback deferral (`libmpv` and HTML5 `<video>`), install, restart, and rollback.
+
+### Final Electron Retirement Gate
+Only after M8-C passes may Electron retirement be authorized (separate controlled change).

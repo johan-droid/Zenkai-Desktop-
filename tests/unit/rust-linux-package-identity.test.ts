@@ -11,6 +11,7 @@ describe("Linux Rust RC package identity & Electron coexistence", () => {
   const packageLinux = read("rust/scripts/package_linux.sh");
   const rustRelease = read(".github/workflows/rust-release.yml");
   const osHooks = read("rust/crates/zenkai-core/src/os_hooks.rs");
+  const updater = read("rust/crates/zenkai-core/src/updater.rs");
   const webview = read("rust/crates/zenkai-ui/src/webview.rs");
   const manifestGen = read("scripts/generate-rust-manifests.mjs");
 
@@ -59,7 +60,10 @@ describe("Linux Rust RC package identity & Electron coexistence", () => {
   });
 
   it("wires runtime web dist resolution, .desktop registration, socket path, and updater matching", () => {
-    expect(webview).toContain('../share/zenkai-desktop-rust/renderer');
+    expect(updater).toContain('pub const LINUX_EXE_NAME: &str = "zenkai-desktop-rust";');
+    expect(updater).toContain('pub const LINUX_PORTABLE_DIR_NAME: &str = "zenkai-desktop-rust-linux-x64";');
+    expect(updater).toContain('pub const LINUX_SHARE_RENDERER_DIR: &str = "share/zenkai-desktop-rust/renderer";');
+    expect(webview).toContain('zenkai_core::updater::LINUX_SHARE_RENDERER_DIR');
     expect(webview).toContain('isRust: true,');
     expect(osHooks).toContain('zenkai-desktop-rust.desktop');
     expect(osHooks).toContain('zenkai-desktop-rust-instance.sock');

@@ -59,11 +59,15 @@ pub fn resolve_web_dist_dir_with(
             if sibling.join("index.html").is_file() {
                 return Some(sibling);
             }
-            let rust_share = dir.join("../share/zenkai-desktop-rust/renderer");
+            let rust_share = dir
+                .join("..")
+                .join(zenkai_core::updater::LINUX_SHARE_RENDERER_DIR);
             if rust_share.join("index.html").is_file() {
                 return Some(rust_share);
             }
-            let share = dir.join("../share/zenkai-desktop/renderer");
+            let share = dir
+                .join("..")
+                .join(zenkai_core::updater::LEGACY_LINUX_SHARE_RENDERER_DIR);
             if share.join("index.html").is_file() {
                 return Some(share);
             }

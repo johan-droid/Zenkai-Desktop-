@@ -8,7 +8,7 @@ use zenkai_core::updater::{
     resolve_manifest_package_format, run_staged_archive_update_with_health_check,
     run_staged_update_with_health_check, stage_and_activate_update,
     verify_signed_manifest_with_key, verify_staged_binary_sha256, SignedReleaseManifest,
-    UpdatePackageFormat,
+    UpdatePackageFormat, LEGACY_LINUX_EXE_NAME, LINUX_EXE_NAME, LINUX_PORTABLE_DIR_NAME,
 };
 
 /// End-to-end updater acceptance exercising:
@@ -253,35 +253,29 @@ fn linux_tar_gz_archive_installs_updates_renderer_and_rolls_back_on_failed_healt
     let renderer_dir = app_dir.join("renderer/assets");
     std::fs::create_dir_all(&renderer_dir).unwrap();
 
-    let target_bin = app_dir.join("zenkai-desktop");
+    let target_bin = app_dir.join(LINUX_EXE_NAME);
     std::fs::write(&target_bin, b"exe-v1").unwrap();
     std::fs::write(app_dir.join("renderer/index.html"), b"<html>v1</html>").unwrap();
     std::fs::write(app_dir.join("renderer/assets/v1.js"), b"console.log(1)").unwrap();
 
-    // Build v2 .tar.gz matching Linux release structure; save locally under an untrusted
-    // `.bin` filename to prove format selection uses verified manifest metadata, not extension.
+    // Build v2 .tar.gz matching authoritative Linux release structure; save locally under an
+    // untrusted `.bin` filename to prove format selection uses verified manifest metadata, not extension.
+    let root_dir = format!("{LINUX_PORTABLE_DIR_NAME}/");
+    let exe_entry = format!("{LINUX_PORTABLE_DIR_NAME}/{LINUX_EXE_NAME}");
+    let renderer_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/");
+    let index_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/index.html");
+    let assets_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/assets/");
+    let v2_js_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/assets/v2.js");
     let v2_tar = tmp.join("downloaded_untrusted_name.bin");
     build_tar_gz_entries(
         &v2_tar,
         &[
-            ("zenkai-desktop-linux-x64/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/zenkai-desktop",
-                Some(b"exe-v2"),
-                0o755,
-            ),
-            ("zenkai-desktop-linux-x64/renderer/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/renderer/index.html",
-                Some(b"<html>v2</html>"),
-                0o644,
-            ),
-            ("zenkai-desktop-linux-x64/renderer/assets/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/renderer/assets/v2.js",
-                Some(b"console.log(2)"),
-                0o644,
-            ),
+            (root_dir.as_str(), None, 0o755),
+            (exe_entry.as_str(), Some(b"exe-v2"), 0o755),
+            (renderer_entry.as_str(), None, 0o755),
+            (index_entry.as_str(), Some(b"<html>v2</html>"), 0o644),
+            (assets_entry.as_str(), None, 0o755),
+            (v2_js_entry.as_str(), Some(b"console.log(2)"), 0o644),
         ],
     );
 
@@ -346,28 +340,17 @@ fn linux_tar_gz_archive_installs_updates_renderer_and_rolls_back_on_failed_healt
     assert_eq!(std::fs::read(&target_bin).unwrap(), b"exe-v2");
 
     // Failed health check rolls back BOTH executable and renderer completely
+    let v3_js_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/assets/v3-bad.js");
     let v3_tar = tmp.join("v3-broken.tar.gz");
     build_tar_gz_entries(
         &v3_tar,
         &[
-            ("zenkai-desktop-linux-x64/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/zenkai-desktop",
-                Some(b"exe-v3-broken"),
-                0o755,
-            ),
-            ("zenkai-desktop-linux-x64/renderer/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/renderer/index.html",
-                Some(b"<html>v3-bad</html>"),
-                0o644,
-            ),
-            ("zenkai-desktop-linux-x64/renderer/assets/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/renderer/assets/v3-bad.js",
-                Some(b"bad"),
-                0o644,
-            ),
+            (root_dir.as_str(), None, 0o755),
+            (exe_entry.as_str(), Some(b"exe-v3-broken"), 0o755),
+            (renderer_entry.as_str(), None, 0o755),
+            (index_entry.as_str(), Some(b"<html>v3-bad</html>"), 0o644),
+            (assets_entry.as_str(), None, 0o755),
+            (v3_js_entry.as_str(), Some(b"bad"), 0o644),
         ],
     );
     let manifest_v3 = SignedReleaseManifest {
@@ -497,7 +480,7 @@ fn archive_security_rejects_traversal_absolute_symlinks_spoofed_magic_and_bad_la
     let _ = std::fs::remove_dir_all(&tmp);
     let app_dir = tmp.join("app");
     std::fs::create_dir_all(app_dir.join("renderer")).unwrap();
-    let target_bin = app_dir.join("zenkai-desktop");
+    let target_bin = app_dir.join(LINUX_EXE_NAME);
     std::fs::write(&target_bin, b"untouched-exe").unwrap();
     std::fs::write(
         app_dir.join("renderer/index.html"),
@@ -543,11 +526,11 @@ fn archive_security_rejects_traversal_absolute_symlinks_spoofed_magic_and_bad_la
     )
     .is_err());
 
-    // 3. Raw tar.gz symlink escape (`zenkai-desktop-linux-x64/evil` -> `/etc/passwd`)
+    // 3. Raw tar.gz symlink escape (`zenkai-desktop-rust-linux-x64/evil` -> `/etc/passwd`)
     let sym_tar = tmp.join("sym.tar.gz");
     build_raw_unsafe_tar_gz(
         &sym_tar,
-        "zenkai-desktop-linux-x64/evil",
+        &format!("{LINUX_PORTABLE_DIR_NAME}/evil"),
         tar::EntryType::Symlink,
         Some("/etc/passwd"),
         b"",
@@ -612,17 +595,20 @@ fn archive_security_rejects_traversal_absolute_symlinks_spoofed_magic_and_bad_la
     )
     .is_err());
 
-    // 6. Unexpected archive layouts: missing renderer/, wrong executable name, stray top-level script
+    // 6. Unexpected archive layouts: missing renderer/, missing index.html, wrong exe, legacy root,
+    // flat layout, ambiguous extra top-level entry, stray top-level script.
+    let root_dir = format!("{LINUX_PORTABLE_DIR_NAME}/");
+    let exe_entry = format!("{LINUX_PORTABLE_DIR_NAME}/{LINUX_EXE_NAME}");
+    let renderer_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/");
+    let index_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/index.html");
+    let other_exe_entry = format!("{LINUX_PORTABLE_DIR_NAME}/other-binary");
+
     let no_renderer_tar = tmp.join("no_renderer.tar.gz");
     build_tar_gz_entries(
         &no_renderer_tar,
         &[
-            ("zenkai-desktop-linux-x64/", None, 0o755),
-            (
-                "zenkai-desktop-linux-x64/zenkai-desktop",
-                Some(b"exe"),
-                0o755,
-            ),
+            (root_dir.as_str(), None, 0o755),
+            (exe_entry.as_str(), Some(b"exe"), 0o755),
         ],
     );
     assert!(extract_and_validate_archive(
@@ -633,12 +619,54 @@ fn archive_security_rejects_traversal_absolute_symlinks_spoofed_magic_and_bad_la
     )
     .is_err());
 
+    let no_index_tar = tmp.join("no_index.tar.gz");
+    let asset_only_entry = format!("{LINUX_PORTABLE_DIR_NAME}/renderer/app.js");
+    build_tar_gz_entries(
+        &no_index_tar,
+        &[
+            (root_dir.as_str(), None, 0o755),
+            (exe_entry.as_str(), Some(b"exe"), 0o755),
+            (renderer_entry.as_str(), None, 0o755),
+            (asset_only_entry.as_str(), Some(b"console.log(1)"), 0o644),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &no_index_tar,
+        &tmp.join("stage8b"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
     let wrong_exe_tar = tmp.join("wrong_exe.tar.gz");
     build_tar_gz_entries(
         &wrong_exe_tar,
         &[
+            (root_dir.as_str(), None, 0o755),
+            (other_exe_entry.as_str(), Some(b"exe"), 0o755),
+            (renderer_entry.as_str(), None, 0o755),
+            (index_entry.as_str(), Some(b"<html/>"), 0o644),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &wrong_exe_tar,
+        &tmp.join("stage9"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    // Legacy Electron-named root dir & binary MUST be rejected for Linux Rust OTA
+    let legacy_root_tar = tmp.join("legacy_root.tar.gz");
+    build_tar_gz_entries(
+        &legacy_root_tar,
+        &[
             ("zenkai-desktop-linux-x64/", None, 0o755),
-            ("zenkai-desktop-linux-x64/other-binary", Some(b"exe"), 0o755),
+            (
+                &format!("zenkai-desktop-linux-x64/{LEGACY_LINUX_EXE_NAME}"),
+                Some(b"exe"),
+                0o755,
+            ),
             ("zenkai-desktop-linux-x64/renderer/", None, 0o755),
             (
                 "zenkai-desktop-linux-x64/renderer/index.html",
@@ -647,9 +675,80 @@ fn archive_security_rejects_traversal_absolute_symlinks_spoofed_magic_and_bad_la
             ),
         ],
     );
+    let legacy_root_err = extract_and_validate_archive(
+        &legacy_root_tar,
+        &tmp.join("stage9b"),
+        UpdatePackageFormat::TarGz,
+        "linux",
+    )
+    .expect_err("legacy zenkai-desktop-linux-x64 root must be rejected");
+    assert!(
+        legacy_root_err
+            .to_string()
+            .contains(LINUX_PORTABLE_DIR_NAME),
+        "err was: {legacy_root_err}"
+    );
+
+    // Wrong root dir containing Rust exe must also be rejected
+    let wrong_root_tar = tmp.join("wrong_root.tar.gz");
+    build_tar_gz_entries(
+        &wrong_root_tar,
+        &[
+            ("wrong-root-dir/", None, 0o755),
+            (
+                &format!("wrong-root-dir/{LINUX_EXE_NAME}"),
+                Some(b"exe"),
+                0o755,
+            ),
+            ("wrong-root-dir/renderer/", None, 0o755),
+            (
+                "wrong-root-dir/renderer/index.html",
+                Some(b"<html/>"),
+                0o644,
+            ),
+        ],
+    );
     assert!(extract_and_validate_archive(
-        &wrong_exe_tar,
-        &tmp.join("stage9"),
+        &wrong_root_tar,
+        &tmp.join("stage9c"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    // Flat top-level Linux archive (missing required single root dir) must be rejected
+    let flat_tar = tmp.join("flat.tar.gz");
+    build_tar_gz_entries(
+        &flat_tar,
+        &[
+            (LINUX_EXE_NAME, Some(b"exe"), 0o755),
+            ("renderer/", None, 0o755),
+            ("renderer/index.html", Some(b"<html/>"), 0o644),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &flat_tar,
+        &tmp.join("stage9d"),
+        UpdatePackageFormat::TarGz,
+        "linux"
+    )
+    .is_err());
+
+    // Ambiguous extra top-level file alongside valid root must be rejected
+    let ambig_tar = tmp.join("ambig.tar.gz");
+    build_tar_gz_entries(
+        &ambig_tar,
+        &[
+            (root_dir.as_str(), None, 0o755),
+            (exe_entry.as_str(), Some(b"exe"), 0o755),
+            (renderer_entry.as_str(), None, 0o755),
+            (index_entry.as_str(), Some(b"<html/>"), 0o644),
+            ("extra.txt", Some(b"unexpected"), 0o644),
+        ],
+    );
+    assert!(extract_and_validate_archive(
+        &ambig_tar,
+        &tmp.join("stage9e"),
         UpdatePackageFormat::TarGz,
         "linux"
     )

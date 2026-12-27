@@ -14,6 +14,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG_VERSION="${PKG_VERSION:-1.3.0}"
+PORTABLE_ONLY="${PORTABLE_ONLY:-0}"
+DIST="${OUT_DIR:-$ROOT/target/dist}"
+# Authoritative Linux Rust identity (matches rust-release.yml & zenkai_core::updater).
+LINUX_BIN_NAME="zenkai-desktop-rust"
+LINUX_PORTABLE_DIR="zenkai-desktop-rust-linux-x64"
 WORK="$(mktemp -d /tmp/zenkai_pkg_84.XXXXXX)"
 PASS=0; FAIL=0
 # Phase 8.5: pinned to a versioned release (1.9.0, git 81ee1db) with a hard
@@ -30,9 +35,45 @@ ok() { printf 'PASS: %s\n' "$1"; PASS=$((PASS+1)); }
 bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL+1)); }
 check() { if [ "$1" -eq 0 ]; then ok "$2"; else bad "$2"; fi; }
 
-step "Release build (dev trust key explicitly opted in — development artifact)"
-( cd "$ROOT" && ZENKAI_BUILD_VERSION="${PKG_VERSION}" ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui )
+WEB_DIST="${WEB_DIST:-$ROOT/../out/renderer}"
+test -f "$WEB_DIST/index.html" || { echo "FAIL: missing $WEB_DIST/index.html (run pnpm build)"; exit 1; }
+
+if [ -n "${ZENKAI_UPDATE_PUBLIC_KEY_B64:-}" ]; then
+  TRUST_SUFFIX="${TRUST_SUFFIX:-}"
+  step "Release build (embedded trust key supplied via ZENKAI_UPDATE_PUBLIC_KEY_B64)"
+  ( cd "$ROOT" && ZENKAI_BUILD_VERSION="${PKG_VERSION}" ZENKAI_UPDATE_PUBLIC_KEY_B64="${ZENKAI_UPDATE_PUBLIC_KEY_B64}" cargo build --release -p zenkai-ui )
+else
+  TRUST_SUFFIX="${TRUST_SUFFIX:--devtrust}"
+  step "Release build (dev trust key explicitly opted in — development artifact)"
+  ( cd "$ROOT" && ZENKAI_BUILD_VERSION="${PKG_VERSION}" ZENKAI_UPDATE_ALLOW_DEV_KEY=1 cargo build --release -p zenkai-ui )
+fi
 BIN="$ROOT/target/release/zenkai-ui"
+mkdir -p "$DIST"
+
+build_portable_tar_gz() {
+  local out_tar="$WORK/${LINUX_BIN_NAME}-${PKG_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz"
+  local port="$WORK/portable/${LINUX_PORTABLE_DIR}"
+  rm -rf "$WORK/portable"
+  mkdir -p "$port"
+  cp "$BIN" "$port/${LINUX_BIN_NAME}"
+  chmod 755 "$port/${LINUX_BIN_NAME}"
+  cp -r "$WEB_DIST" "$port/renderer"
+  tar -C "$WORK/portable" -czf "$out_tar" "${LINUX_PORTABLE_DIR}"
+}
+
+if [ "$PORTABLE_ONLY" = "1" ]; then
+  step "Portable .tar.gz build (PORTABLE_ONLY=1)"
+  build_portable_tar_gz
+  check $? "tar.gz built"
+  TAR_NAME="${LINUX_BIN_NAME}-${PKG_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz"
+  ( cd "$WORK" && sha256sum "$TAR_NAME" > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt > /dev/null 2>&1 )
+  check $? "SHA256SUMS verifies"
+  cp "$WORK/$TAR_NAME" "$WORK/SHA256SUMS.txt" "$DIST/"
+  ok "portable artifact persisted to $DIST/$TAR_NAME"
+  printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+  [ "$FAIL" -eq 0 ]
+  exit 0
+fi
 
 step ".deb package build (mirrors CI — Ubuntu/Pop!_OS 24.04 x86-64 baseline, GLIBC >= 2.39)"
 DEBROOT="$WORK/deb"
@@ -70,11 +111,11 @@ MimeType=x-scheme-handler/zenkai;
 EOF
 desktop-file-validate "$DEBROOT/usr/share/applications/zenkai-desktop-rust.desktop"
 check $? ".deb desktop entry validates"
-dpkg-deb --root-owner-group --build "$DEBROOT" "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > /dev/null
+dpkg-deb --root-owner-group --build "$DEBROOT" "$WORK/${LINUX_BIN_NAME}_${PKG_VERSION}_amd64${TRUST_SUFFIX}.deb" > /dev/null
 check $? ".deb built (root-owner-group)"
 
 step ".deb metadata & Electron coexistence verification"
-dpkg-deb --info "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
+dpkg-deb --info "$WORK/${LINUX_BIN_NAME}_${PKG_VERSION}_amd64${TRUST_SUFFIX}.deb" > "$WORK/debinfo.txt" 2>&1
 grep -q "^ Package: zenkai-desktop-rust$" "$WORK/debinfo.txt" && ok "package identity zenkai-desktop-rust" || bad "package identity"
 grep -q "Architecture: amd64" "$WORK/debinfo.txt" && ok "architecture amd64" || bad "architecture"
 grep -q "Version: ${PKG_VERSION}" "$WORK/debinfo.txt" && ok "version ${PKG_VERSION}" || bad "version"
@@ -84,7 +125,7 @@ grep -q "libvulkan1" "$WORK/debinfo.txt" && ok "recommended GPU runtime libvulka
 grep -q "libwebkit2gtk-4.1-0" "$WORK/debinfo.txt" && ok "runtime dependency libwebkit2gtk-4.1-0 declared" || bad "deps: libwebkit2gtk-4.1-0"
 grep -q "libgtk-3-0t64" "$WORK/debinfo.txt" && ok "runtime dependency libgtk-3-0t64 declared" || bad "deps: libgtk-3-0t64"
 grep -q "libsoup-3.0-0" "$WORK/debinfo.txt" && ok "runtime dependency libsoup-3.0-0 declared" || bad "deps: libsoup-3.0-0"
-dpkg-deb --contents "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
+dpkg-deb --contents "$WORK/${LINUX_BIN_NAME}_${PKG_VERSION}_amd64${TRUST_SUFFIX}.deb" > "$WORK/debcontents.txt" 2>&1
 grep -q "usr/bin/zenkai-desktop-rust$" "$WORK/debcontents.txt" \
   && ok "payload contains usr/bin/zenkai-desktop-rust" || bad "payload binary"
 ! grep -qE "(^|[[:space:]])\./usr/bin/zenkai-desktop$" "$WORK/debcontents.txt" \
@@ -99,7 +140,7 @@ grep -q "usr/bin/zenkai-desktop-rust$" "$WORK/debcontents.txt" \
 step "Isolated installation (dpkg-deb -x; root-less equivalent of dpkg -i)"
 INSTALL="$WORK/install"
 mkdir -p "$INSTALL"
-dpkg-deb -x "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "$INSTALL"
+dpkg-deb -x "$WORK/${LINUX_BIN_NAME}_${PKG_VERSION}_amd64${TRUST_SUFFIX}.deb" "$INSTALL"
 check $? "package extracted to isolated root"
 test -x "$INSTALL/usr/bin/zenkai-desktop-rust" && ok "installed binary executable" || bad "binary"
 
@@ -142,14 +183,9 @@ rm -rf "$INSTALL"
 test ! -e "$INSTALL" && ok "package tree fully removed (clean uninstall)" || bad "uninstall"
 
 step "Portable .tar.gz build + checksums"
-PORT="$WORK/portable/zenkai-desktop-rust-linux-x64"
-mkdir -p "$PORT"
-cp "$BIN" "$PORT/zenkai-desktop-rust"
-chmod 755 "$PORT/zenkai-desktop-rust"
-cp -r "$WEB_DIST" "$PORT/renderer"
-tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" zenkai-desktop-rust-linux-x64
+build_portable_tar_gz
 check $? "tar.gz built"
-( cd "$WORK" && sha256sum "zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" > SHA256SUMS.txt )
+( cd "$WORK" && sha256sum "${LINUX_BIN_NAME}_${PKG_VERSION}_amd64${TRUST_SUFFIX}.deb" "${LINUX_BIN_NAME}-${PKG_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" > SHA256SUMS.txt )
 ( cd "$WORK" && sha256sum -c SHA256SUMS.txt ) > /dev/null 2>&1
 check $? "SHA256SUMS verifies"
 
@@ -210,38 +246,37 @@ open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chun
 PY
 fi
 cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png" "$APPDIR/zenkai-desktop-rust.png"
-DIST="$ROOT/target/dist"
 mkdir -p "$DIST"
 chmod -R a+rX "$APPDIR"
 chmod 755 "$APPDIR/usr/bin/zenkai-desktop-rust"
 # appimagetool (continuous build) requires an explicit executable AppRun.
 ln -sf usr/bin/zenkai-desktop-rust "$APPDIR/AppRun"
 chmod 755 "$APPDIR/AppRun"
-if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage"; then
+if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage"; then
   ok "AppImage built by appimagetool"
 else
   bad "AppImage built by appimagetool (see appimagetool output above)"
   printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
   exit 1
 fi
-test -s "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" && ok "AppImage artifact non-empty" || bad "AppImage artifact"
+test -s "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage" && ok "AppImage artifact non-empty" || bad "AppImage artifact"
 
 step "AppImage runtime test (no FUSE: --appimage-extract-and-run)"
-"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --version > "$WORK/appimage_ver.txt" 2>&1
+"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage" --appimage-extract-and-run --version > "$WORK/appimage_ver.txt" 2>&1
 check $? "AppImage launches and reports version"
 grep -q "zenkai-ui ${PKG_VERSION}" "$WORK/appimage_ver.txt" && ok "AppImage identity verified" || bad "AppImage identity"
-"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --self-check --data-dir "$WORK/appimage_data" > "$WORK/appimage_check.txt" 2>&1
+"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage" --appimage-extract-and-run --self-check --data-dir "$WORK/appimage_data" > "$WORK/appimage_check.txt" 2>&1
 check $? "AppImage self-check (isolated data dir)"
-"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" --appimage-extract-and-run --probe > "$WORK/appimage_probe.txt" 2>&1
+"$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage" --appimage-extract-and-run --probe > "$WORK/appimage_probe.txt" 2>&1
 check $? "AppImage --probe"
 grep -q "libmpv_available" "$WORK/appimage_probe.txt" && ok "AppImage probe reports libmpv status" || bad "AppImage probe output"
 
 step "Checksums of produced artifacts"
-( cd "$WORK" && sha256sum "Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" >> SHA256SUMS.txt && cat SHA256SUMS.txt )
+( cd "$WORK" && sha256sum "Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage" >> SHA256SUMS.txt && cat SHA256SUMS.txt )
 
 # Persist artifacts + checksums outside the temp workspace for report evidence.
-cp "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "$WORK/zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" \
-   "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage" "$WORK/SHA256SUMS.txt" "$DIST/"
+cp "$WORK/${LINUX_BIN_NAME}_${PKG_VERSION}_amd64${TRUST_SUFFIX}.deb" "$WORK/${LINUX_BIN_NAME}-${PKG_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" \
+   "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage" "$WORK/SHA256SUMS.txt" "$DIST/"
 ok "artifacts persisted to $DIST"
 
 printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"

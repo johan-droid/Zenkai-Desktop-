@@ -1,6 +1,6 @@
 use crate::security::{
     build_ssrf_safe_client, read_response_bytes_bounded, send_ssrf_safe_get, validate_external_url,
-    verify_file_sha256_hex, verify_sha512_base64, MAX_UPDATE_BYTES,
+    verify_file_sha256_hex, verify_file_sha512_base64, MAX_UPDATE_BYTES,
 };
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -589,10 +589,33 @@ pub struct SelfUpdateCapability {
     pub manual_upgrade_hint: Option<String>,
 }
 
+/// Authoritative Linux Rust package identity and archive layout constants.
+/// Shared by the updater validator, capability detector, and WebView renderer
+/// lookup so installation paths cannot drift from `package_linux.sh` or
+/// `.github/workflows/rust-release.yml`.
+pub const LINUX_EXE_NAME: &str = "zenkai-desktop-rust";
+pub const LINUX_PORTABLE_DIR_NAME: &str = "zenkai-desktop-rust-linux-x64";
+pub const LINUX_SHARE_RENDERER_DIR: &str = "share/zenkai-desktop-rust/renderer";
+/// Legacy Electron Linux identity (NEVER upgraded in place by Rust OTA).
+pub const LEGACY_LINUX_EXE_NAME: &str = "zenkai-desktop";
+pub const LEGACY_LINUX_SHARE_RENDERER_DIR: &str = "share/zenkai-desktop/renderer";
+pub const WINDOWS_EXE_NAME: &str = "zenkai-desktop.exe";
+pub const MACOS_EXE_NAME: &str = "zenkai-desktop";
+
 fn has_system_share_renderer(exe_dir: &Path) -> bool {
-    exe_dir
-        .parent()
-        .is_some_and(|p| p.join("share/zenkai-desktop/renderer/index.html").is_file())
+    exe_dir.parent().is_some_and(|p| {
+        p.join(LINUX_SHARE_RENDERER_DIR)
+            .join("index.html")
+            .is_file()
+    })
+}
+
+fn has_legacy_system_share_renderer(exe_dir: &Path) -> bool {
+    exe_dir.parent().is_some_and(|p| {
+        p.join(LEGACY_LINUX_SHARE_RENDERER_DIR)
+            .join("index.html")
+            .is_file()
+    })
 }
 
 fn is_system_managed_bin_dir(exe_dir: &Path) -> bool {
@@ -603,9 +626,11 @@ fn is_system_managed_bin_dir(exe_dir: &Path) -> bool {
 /// Detects whether the current installation layout supports in-place signed
 /// archive OTA self-update (`portable` binary + sibling `renderer/`).
 ///
-/// `.deb` installations (`/usr/bin/zenkai-desktop` +
-/// `/usr/share/zenkai-desktop/renderer`) and AppImage mounts (`$APPIMAGE` /
-/// `/tmp/.mount_*`) fail closed with an explicit manual upgrade path.
+/// `.deb` installations (`/usr/bin/zenkai-desktop-rust` +
+/// `/usr/share/zenkai-desktop-rust/renderer`), legacy Electron installations
+/// (`/usr/share/zenkai-desktop/renderer` or `/usr/bin/zenkai-desktop`), and
+/// AppImage mounts (`$APPIMAGE` / `/tmp/.mount_*`) fail closed with an explicit
+/// manual upgrade path.
 pub fn detect_self_update_capability(
     exe_path: &Path,
     appimage_env: Option<&str>,
@@ -632,6 +657,22 @@ pub fn detect_self_update_capability(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let has_sibling_renderer = exe_dir.join("renderer").join("index.html").is_file();
+    let is_legacy_linux_exe = cfg!(target_os = "linux")
+        && exe_path.file_name().and_then(|n| n.to_str()) == Some(LEGACY_LINUX_EXE_NAME);
+    if is_legacy_linux_exe || (!has_sibling_renderer && has_legacy_system_share_renderer(exe_dir)) {
+        return SelfUpdateCapability {
+            supported: false,
+            install_kind: InstallPackageKind::Deb,
+            reason: Some(
+                "Legacy zenkai-desktop installation detected; in-place Rust archive OTA is refused to avoid overwriting Electron-owned paths."
+                    .into(),
+            ),
+            manual_upgrade_hint: Some(
+                "Install zenkai-desktop-rust separately alongside Electron from GitHub Releases."
+                    .into(),
+            ),
+        };
+    }
     if !has_sibling_renderer
         && (has_system_share_renderer(exe_dir) || is_system_managed_bin_dir(exe_dir))
     {
@@ -733,6 +774,8 @@ where
             }
         }
         f.flush()?;
+        f.sync_all()
+            .with_context(|| format!("syncing downloaded update {}", part.display()))?;
     }
 
     if let Some(h) = expected_sha256 {
@@ -742,8 +785,7 @@ where
         }
     }
     if let Some(h) = expected_sha512_b64 {
-        let full = std::fs::read(&part)?;
-        if let Err(e) = verify_sha512_base64(&full, h) {
+        if let Err(e) = verify_file_sha512_base64(&part, h) {
             let _ = std::fs::remove_file(&part);
             return Err(e.into());
         }
@@ -1566,12 +1608,30 @@ fn validate_staged_archive_layout(
             .ok_or_else(|| anyhow::anyhow!("macOS .app bundle missing Contents/Info.plist"))?;
         let macos =
             macos_dir.ok_or_else(|| anyhow::anyhow!("macOS .app bundle missing Contents/MacOS"))?;
-        return validate_standard_payload_dir(&macos, "zenkai-desktop", false, Some(plist));
+        return validate_standard_payload_dir(&macos, MACOS_EXE_NAME, false, Some(plist));
+    }
+
+    if target_os == "linux" {
+        if !top_files.is_empty() || top_dirs.len() != 1 {
+            anyhow::bail!(
+                "Unexpected Linux update archive layout: expected single top-level directory {LINUX_PORTABLE_DIR_NAME}/ containing {LINUX_EXE_NAME} + renderer/"
+            );
+        }
+        let root_name = top_dirs[0]
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
+        if root_name != LINUX_PORTABLE_DIR_NAME {
+            anyhow::bail!(
+                "Unexpected Linux update archive root directory {:?}: expected {LINUX_PORTABLE_DIR_NAME} (legacy zenkai-desktop archives are not supported for in-place Rust OTA)",
+                root_name
+            );
+        }
+        return validate_standard_payload_dir(&top_dirs[0], LINUX_EXE_NAME, false, None);
     }
 
     let (expected_exe, allow_dlls) = match target_os {
-        "linux" => ("zenkai-desktop", false),
-        "windows" => ("zenkai-desktop.exe", true),
+        "windows" => (WINDOWS_EXE_NAME, true),
         other => anyhow::bail!("Unsupported update target_os: {other}"),
     };
 
@@ -1706,6 +1766,16 @@ where
     let format = resolve_manifest_package_format(manifest)?;
     if matches!(format, UpdatePackageFormat::RawBinary) {
         anyhow::bail!("Manifest does not specify an archive package format");
+    }
+
+    if manifest.target_os == "linux"
+        && target_bin.file_name().and_then(|n| n.to_str()) == Some(LEGACY_LINUX_EXE_NAME)
+    {
+        anyhow::bail!(
+            "Refusing to overwrite legacy executable {:?} with a Rust Linux update archive. \
+             Install {LINUX_EXE_NAME} separately alongside Electron.",
+            target_bin.display()
+        );
     }
 
     let cap = detect_self_update_capability(target_bin, None);
@@ -2294,12 +2364,12 @@ mod embedded_key_tests {
         let dir = std::env::temp_dir().join(format!("zenkai_deb_cap_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
-        // .deb layout: /usr/bin/zenkai-desktop + /usr/share/zenkai-desktop/renderer/index.html
+        // .deb layout: /usr/bin/zenkai-desktop-rust + /usr/share/zenkai-desktop-rust/renderer/index.html
         let deb_bin_dir = dir.join("usr/bin");
-        let deb_share_renderer = dir.join("usr/share/zenkai-desktop/renderer");
+        let deb_share_renderer = dir.join("usr").join(LINUX_SHARE_RENDERER_DIR);
         std::fs::create_dir_all(&deb_bin_dir).unwrap();
         std::fs::create_dir_all(&deb_share_renderer).unwrap();
-        let deb_bin = deb_bin_dir.join("zenkai-desktop");
+        let deb_bin = deb_bin_dir.join(LINUX_EXE_NAME);
         std::fs::write(&deb_bin, b"deb-bin").unwrap();
         std::fs::write(deb_share_renderer.join("index.html"), b"<html></html>").unwrap();
 
@@ -2312,9 +2382,26 @@ mod embedded_key_tests {
             .unwrap_or("")
             .contains("apt install"));
 
+        // Legacy Electron .deb layout: /usr/bin/zenkai-desktop + /usr/share/zenkai-desktop/renderer/index.html
+        let legacy_dir = dir.join("legacy-sys");
+        let legacy_bin_dir = legacy_dir.join("usr/bin");
+        let legacy_share_renderer = legacy_dir.join("usr").join(LEGACY_LINUX_SHARE_RENDERER_DIR);
+        std::fs::create_dir_all(&legacy_bin_dir).unwrap();
+        std::fs::create_dir_all(&legacy_share_renderer).unwrap();
+        let legacy_sys_bin = legacy_bin_dir.join(LEGACY_LINUX_EXE_NAME);
+        std::fs::write(&legacy_sys_bin, b"legacy-bin").unwrap();
+        std::fs::write(legacy_share_renderer.join("index.html"), b"<html></html>").unwrap();
+        let legacy_cap = detect_self_update_capability(&legacy_sys_bin, None);
+        assert!(!legacy_cap.supported);
+        assert!(legacy_cap
+            .reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("Legacy zenkai-desktop"));
+
         // AppImage runtime detection via $APPIMAGE or mount path
         let appimage_cap = detect_self_update_capability(
-            Path::new("/tmp/.mount_Zenkai123/usr/bin/zenkai-desktop"),
+            Path::new("/tmp/.mount_Zenkai123/usr/bin/zenkai-desktop-rust"),
             Some("/home/user/Zenkai-Desktop.AppImage"),
         );
         assert!(!appimage_cap.supported);
@@ -2323,14 +2410,14 @@ mod embedded_key_tests {
         // Portable layout: sibling renderer/index.html exists -> supported
         let port_dir = dir.join("portable");
         std::fs::create_dir_all(port_dir.join("renderer")).unwrap();
-        let port_bin = port_dir.join("zenkai-desktop");
+        let port_bin = port_dir.join(LINUX_EXE_NAME);
         std::fs::write(&port_bin, b"port-bin").unwrap();
         std::fs::write(port_dir.join("renderer/index.html"), b"<html></html>").unwrap();
         let port_cap = detect_self_update_capability(&port_bin, None);
         assert!(port_cap.supported);
         assert_eq!(port_cap.install_kind, InstallPackageKind::Portable);
 
-        // Staged archive update refuses .deb layout before writing anything
+        // Staged archive update refuses .deb layout AND legacy target exe before writing anything
         let manifest = SignedReleaseManifest {
             version: "1.3.1".into(),
             target_os: "linux".into(),
@@ -2357,6 +2444,28 @@ mod embedded_key_tests {
         assert!(err.to_string().contains(".deb"), "err was: {err}");
         assert!(!deb_bin_dir.join("renderer").exists());
         assert!(!deb_bin.with_extension("update.lock").exists());
+
+        let legacy_port_dir = dir.join("legacy-portable");
+        std::fs::create_dir_all(legacy_port_dir.join("renderer")).unwrap();
+        let legacy_port_bin = legacy_port_dir.join(LEGACY_LINUX_EXE_NAME);
+        std::fs::write(&legacy_port_bin, b"electron-bin").unwrap();
+        std::fs::write(
+            legacy_port_dir.join("renderer/index.html"),
+            b"<html></html>",
+        )
+        .unwrap();
+        let legacy_err = run_staged_archive_update_with_health_check(
+            &dummy_archive,
+            &manifest,
+            &legacy_port_bin,
+            |_| true,
+        )
+        .expect_err("legacy zenkai-desktop target must be refused for Linux Rust OTA");
+        assert!(
+            legacy_err.to_string().contains("legacy executable"),
+            "err was: {legacy_err}"
+        );
+        assert_eq!(std::fs::read(&legacy_port_bin).unwrap(), b"electron-bin");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

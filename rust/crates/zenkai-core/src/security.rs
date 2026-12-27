@@ -306,6 +306,36 @@ pub fn verify_sha512_base64(bytes: &[u8], expected_b64: &str) -> Result<(), Secu
     Ok(())
 }
 
+/// Streams `file` in fixed-size chunks through SHA-512 and compares the Base64
+/// digest to `expected_b64`, bounding memory use for large updater artifacts.
+pub fn verify_file_sha512_base64(
+    file: &std::path::Path,
+    expected_b64: &str,
+) -> Result<(), SecurityError> {
+    use base64::Engine;
+    use std::io::Read;
+    let mut reader = std::fs::File::open(file).map_err(|e| SecurityError::Io(e.to_string()))?;
+    let mut hasher = Sha512::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| SecurityError::Io(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let actual = base64::engine::general_purpose::STANDARD.encode(hasher.finalize());
+    if actual != expected_b64.trim() {
+        return Err(SecurityError::ChecksumMismatch {
+            expected: expected_b64.to_string(),
+            actual,
+        });
+    }
+    Ok(())
+}
+
 /// Validates a list of resolved socket addresses for SSRF safety, rejecting empty
 /// results or any private/loopback/link-local/ULA/CGNAT/metadata address.
 pub fn filter_safe_resolved_addrs(

@@ -1,4 +1,6 @@
-use crate::platform::{parse_deep_link, DeepLinkAction};
+#[cfg(unix)]
+use crate::platform::parse_deep_link;
+use crate::platform::DeepLinkAction;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -560,9 +562,15 @@ pub fn start_linux_tray_guarded() -> Option<(mpsc::Receiver<TrayEvent>, TrayGuar
 
 /// Registers a native Linux StatusNotifierItem system tray icon over session D-Bus.
 pub fn start_linux_tray() -> Option<mpsc::Receiver<TrayEvent>> {
-    start_linux_tray_guarded().map(|(rx, mut guard)| {
+    start_linux_tray_guarded().map(|(rx, guard)| {
         // Legacy callers leak guard intentionally until process exit; prefer start_linux_tray_guarded.
-        std::mem::forget(guard.stop_tx.take());
+        #[cfg(target_os = "linux")]
+        {
+            let mut g = guard;
+            std::mem::forget(g.stop_tx.take());
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = guard;
         rx
     })
 }

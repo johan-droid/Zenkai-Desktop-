@@ -1,11 +1,11 @@
 # Zenkai Desktop — Platform Support Scope & M8 Exit Gate (M7.9B)
 
-- **Effective Milestone:** M7.9B
-- **Baseline SHA:** `1a4afbe` + uncommitted M0–M7.9B working tree
+- **Effective Milestone:** M7.9B (authoritative platform-support matrix)
+- **Baseline SHA:** `6fbef862` (`main`, doc advance over M8-B CI baseline `905eacce`; originally established at `1a4afbe`)
 - **Electron Status:** Preserved intact (do NOT retire until Tier 1/2 Essential & Important gates pass qualification)
 
 > [!IMPORTANT]
-> **Architectural Rule:** Electron retirement depends on **Essential** capabilities and explicitly promised **Important** features on supported release targets — **NOT** on reproducing every optional Electron convenience API.
+> **Architectural Rule:** Electron retirement depends on **Essential** capabilities and explicitly promised **Important** features on supported release targets — **NOT** on reproducing every optional Electron convenience API. This file is the **single authoritative platform-support matrix** for Zenkai 2.
 
 ---
 
@@ -13,9 +13,9 @@
 
 | Tier | Platform | Release Scope | Notes |
 |---|---|---|---|
-| **Tier 1 (Primary)** | **Linux** (Pop!_OS / Ubuntu, X11 & Wayland) | Full desktop target | Primary development and release qualification target. Wayland global shortcuts remain explicitly unsupported without XDG portal. |
-| **Tier 2 (Secondary)** | **Windows 10/11** (`x86_64-pc-windows-msvc` / `gnu`) | Secondary desktop target | Requires Windows CI/MinGW toolchain compile check + Windows hardware QA before M8. |
-| **Deferred** | **macOS** | **Explicitly deferred** | Not a current release target; Unix core compiles, but AppKit/Carbon/AppleEvent integrations remain deferred until Apple hardware & signing are available. |
+| **Tier 1 (Primary)** | **Linux** (Pop!_OS / Ubuntu 24.04+, `libc6 >= 2.39`, X11 & Wayland) | Full desktop target | Primary development and release qualification target (CI `52101579511`: 171/171 PASS). Physical M8-C pending. Wayland global shortcuts remain explicitly unsupported without XDG portal. |
+| **Tier 2 (Preview)** | **Windows 10/11** (`x86_64-pc-windows-msvc`) | Preview target | CI `52101579511`: 162/162 PASS & portable ZIP smoke check PASS. Missing `CreateMutexW` unit tests, URI handler, named-pipe deep-link forwarding, tray, power events, and `.rc` embedding. |
+| **Deferred** | **macOS** (`arm64`) | **Explicitly deferred** | CI `52101579511`: 169/169 PASS (opt-in `include_macos: false` in `rust-release.yml`). AppKit/Carbon/AppleEvent integrations remain deferred until Apple hardware & signing are available. |
 
 ---
 

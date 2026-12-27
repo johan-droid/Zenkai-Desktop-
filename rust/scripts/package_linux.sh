@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase 8.4 — Linux release packaging acceptance (reproducible, no root required).
 # Phase 8.5 — Linux release packaging acceptance (pinned tooling, no root required).
-# Mirrors the CI packaging steps in .github/workflows/rust-poc.yml and adds:
+# Mirrors the CI packaging steps in .github/workflows/rust-ci.yml and .github/workflows/rust-release.yml and adds:
 #   * package metadata verification (.deb control, architecture, checksums)
 #   * isolated installation (dpkg-deb -x), launch, --probe, self-check
 #   * upgrade-with-data-preservation test
@@ -36,18 +36,18 @@ BIN="$ROOT/target/release/zenkai-ui"
 
 step ".deb package build (mirrors CI — Ubuntu/Pop!_OS 24.04 x86-64 baseline, GLIBC >= 2.39)"
 DEBROOT="$WORK/deb"
-mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications" "$DEBROOT/usr/share/icons/hicolor/256x256/apps" "$DEBROOT/usr/share/zenkai-desktop"
-cp "$BIN" "$DEBROOT/usr/bin/zenkai-desktop"
-chmod 755 "$DEBROOT/usr/bin/zenkai-desktop"
+mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/applications" "$DEBROOT/usr/share/icons/hicolor/256x256/apps" "$DEBROOT/usr/share/zenkai-desktop-rust"
+cp "$BIN" "$DEBROOT/usr/bin/zenkai-desktop-rust"
+chmod 755 "$DEBROOT/usr/bin/zenkai-desktop-rust"
 WEB_DIST="$ROOT/../out/renderer"
 test -f "$WEB_DIST/index.html" || { echo "FAIL: missing $WEB_DIST/index.html (run pnpm build)"; exit 1; }
-cp -r "$WEB_DIST" "$DEBROOT/usr/share/zenkai-desktop/renderer"
+cp -r "$WEB_DIST" "$DEBROOT/usr/share/zenkai-desktop-rust/renderer"
 ICON_SRC="$ROOT/../resources/icon.png"
 test -f "$ICON_SRC" || { echo "FAIL: missing $ICON_SRC"; exit 1; }
-cp "$ICON_SRC" "$DEBROOT/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png"
-chmod 644 "$DEBROOT/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png"
+cp "$ICON_SRC" "$DEBROOT/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png"
+chmod 644 "$DEBROOT/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png"
 cat > "$DEBROOT/DEBIAN/control" <<EOF
-Package: zenkai-desktop
+Package: zenkai-desktop-rust
 Version: ${PKG_VERSION}
 Section: video
 Priority: optional
@@ -55,26 +55,27 @@ Architecture: amd64
 Depends: libc6 (>= 2.39), libgcc-s1, libglib2.0-0t64, libgtk-3-0t64, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
 Recommends: libvulkan1, mesa-vulkan-drivers
 Maintainer: Zenkai Desktop Maintainers <dev@zenkai.cfd>
-Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+)
+Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+; coexists with Electron)
 EOF
-cat > "$DEBROOT/usr/share/applications/zenkai-desktop.desktop" <<'EOF'
+cat > "$DEBROOT/usr/share/applications/zenkai-desktop-rust.desktop" <<'EOF'
 [Desktop Entry]
-Name=Zenkai Desktop
-Exec=/usr/bin/zenkai-desktop %u
-Icon=zenkai-desktop
+Name=Zenkai Desktop (Rust RC)
+Exec=/usr/bin/zenkai-desktop-rust %u
+Icon=zenkai-desktop-rust
 Type=Application
 Terminal=false
 Categories=AudioVideo;Video;
-StartupWMClass=zenkai-desktop
+StartupWMClass=zenkai-desktop-rust
 MimeType=x-scheme-handler/zenkai;
 EOF
-desktop-file-validate "$DEBROOT/usr/share/applications/zenkai-desktop.desktop"
+desktop-file-validate "$DEBROOT/usr/share/applications/zenkai-desktop-rust.desktop"
 check $? ".deb desktop entry validates"
 dpkg-deb --root-owner-group --build "$DEBROOT" "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > /dev/null
 check $? ".deb built (root-owner-group)"
 
-step ".deb metadata verification"
+step ".deb metadata & Electron coexistence verification"
 dpkg-deb --info "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debinfo.txt" 2>&1
+grep -q "^ Package: zenkai-desktop-rust$" "$WORK/debinfo.txt" && ok "package identity zenkai-desktop-rust" || bad "package identity"
 grep -q "Architecture: amd64" "$WORK/debinfo.txt" && ok "architecture amd64" || bad "architecture"
 grep -q "Version: ${PKG_VERSION}" "$WORK/debinfo.txt" && ok "version ${PKG_VERSION}" || bad "version"
 grep -q "libc6 (>= 2.39)" "$WORK/debinfo.txt" && ok "runtime baseline libc6 (>= 2.39) declared" || bad "deps: libc6 (>= 2.39)"
@@ -84,37 +85,47 @@ grep -q "libwebkit2gtk-4.1-0" "$WORK/debinfo.txt" && ok "runtime dependency libw
 grep -q "libgtk-3-0t64" "$WORK/debinfo.txt" && ok "runtime dependency libgtk-3-0t64 declared" || bad "deps: libgtk-3-0t64"
 grep -q "libsoup-3.0-0" "$WORK/debinfo.txt" && ok "runtime dependency libsoup-3.0-0 declared" || bad "deps: libsoup-3.0-0"
 dpkg-deb --contents "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" > "$WORK/debcontents.txt" 2>&1
-grep -q "usr/bin/zenkai-desktop" "$WORK/debcontents.txt" \
-  && ok "payload contains usr/bin/zenkai-desktop" || bad "payload"
+grep -q "usr/bin/zenkai-desktop-rust$" "$WORK/debcontents.txt" \
+  && ok "payload contains usr/bin/zenkai-desktop-rust" || bad "payload binary"
+! grep -qE "(^|[[:space:]])\./usr/bin/zenkai-desktop$" "$WORK/debcontents.txt" \
+  && ok "does NOT collide with Electron /usr/bin/zenkai-desktop" || bad "collision: /usr/bin/zenkai-desktop"
+! grep -qE "applications/zenkai(-desktop)?\.desktop$" "$WORK/debcontents.txt" \
+  && ok "does NOT collide with Electron .desktop entry" || bad "collision: .desktop"
+! grep -qE "icons/.*/zenkai-desktop\.png$" "$WORK/debcontents.txt" \
+  && ok "does NOT collide with Electron icon" || bad "collision: icon"
+! grep -qE "usr/share/zenkai-desktop(/|$)" "$WORK/debcontents.txt" \
+  && ok "does NOT collide with Electron /usr/share/zenkai-desktop" || bad "collision: share dir"
 
 step "Isolated installation (dpkg-deb -x; root-less equivalent of dpkg -i)"
 INSTALL="$WORK/install"
 mkdir -p "$INSTALL"
 dpkg-deb -x "$WORK/zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "$INSTALL"
 check $? "package extracted to isolated root"
-test -x "$INSTALL/usr/bin/zenkai-desktop" && ok "installed binary executable" || bad "binary"
+test -x "$INSTALL/usr/bin/zenkai-desktop-rust" && ok "installed binary executable" || bad "binary"
 
 step "Launch installed application (--version, --probe, --self-check with isolated data)"
-v="$("$INSTALL/usr/bin/zenkai-desktop" --version)"
+v="$("$INSTALL/usr/bin/zenkai-desktop-rust" --version)"
 echo "$v" | grep -q "zenkai-ui ${PKG_VERSION}" && ok "installed app identity: $v" || bad "identity ($v)"
 DATA="$WORK/data"
-"$INSTALL/usr/bin/zenkai-desktop" --self-check --data-dir "$DATA" > "$WORK/selfcheck1.txt" 2>&1
-check $? "installed app self-check (SQLite created + quick_check ok)"
-"$INSTALL/usr/bin/zenkai-desktop" --probe > "$WORK/probe.txt" 2>&1
+"$INSTALL/usr/bin/zenkai-desktop-rust" --self-check --data-dir "$DATA" > "$WORK/selfcheck1.txt" 2>&1
+check $? "installed app self-check (read-only on missing DB)"
+"$INSTALL/usr/bin/zenkai-desktop-rust" --probe > "$WORK/probe.txt" 2>&1
 check $? "--probe on installed app"
 grep -q "libmpv_available" "$WORK/probe.txt" && ok "probe reports libmpv status" || bad "probe output"
 
 step "Upgrade with user-data preservation"
 python3 - "$DATA/zenkai.db" <<'PY'
-import sqlite3, sys
+import os, sqlite3, sys
+os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
 db = sqlite3.connect(sys.argv[1])
+db.execute("CREATE TABLE IF NOT EXISTS watchlist (media_id INTEGER, media_type TEXT, title TEXT, list_status TEXT, progress INTEGER, updated_at INTEGER, PRIMARY KEY (media_id, media_type))")
 db.execute("INSERT OR REPLACE INTO watchlist (media_id, media_type, title, list_status, progress, updated_at) VALUES (77, 'ANIME', 'Upgrade Survivor', 'WATCHING', 3, 1763000000000)")
 db.commit()
 PY
 # "Upgrade": replace the installed binary with a rebuilt artifact (package upgrade path).
-cp "$BIN" "$INSTALL/usr/bin/zenkai-desktop.new"
-mv "$INSTALL/usr/bin/zenkai-desktop.new" "$INSTALL/usr/bin/zenkai-desktop"
-"$INSTALL/usr/bin/zenkai-desktop" --self-check --data-dir "$DATA" > "$WORK/selfcheck2.txt" 2>&1
+cp "$BIN" "$INSTALL/usr/bin/zenkai-desktop-rust.new"
+mv "$INSTALL/usr/bin/zenkai-desktop-rust.new" "$INSTALL/usr/bin/zenkai-desktop-rust"
+"$INSTALL/usr/bin/zenkai-desktop-rust" --self-check --data-dir "$DATA" > "$WORK/selfcheck2.txt" 2>&1
 check $? "upgraded installation passes self-check"
 python3 - "$DATA/zenkai.db" <<'PY'
 import sqlite3, sys
@@ -131,12 +142,12 @@ rm -rf "$INSTALL"
 test ! -e "$INSTALL" && ok "package tree fully removed (clean uninstall)" || bad "uninstall"
 
 step "Portable .tar.gz build + checksums"
-PORT="$WORK/portable/zenkai-desktop-linux-x64"
+PORT="$WORK/portable/zenkai-desktop-rust-linux-x64"
 mkdir -p "$PORT"
-cp "$BIN" "$PORT/zenkai-desktop"
-chmod 755 "$PORT/zenkai-desktop"
+cp "$BIN" "$PORT/zenkai-desktop-rust"
+chmod 755 "$PORT/zenkai-desktop-rust"
 cp -r "$WEB_DIST" "$PORT/renderer"
-tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" zenkai-desktop-linux-x64
+tar -C "$WORK/portable" -czf "$WORK/zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" zenkai-desktop-rust-linux-x64
 check $? "tar.gz built"
 ( cd "$WORK" && sha256sum "zenkai-desktop-rust_${PKG_VERSION}_amd64-devtrust.deb" "zenkai-desktop-rust-${PKG_VERSION}-linux-x86_64-devtrust.tar.gz" > SHA256SUMS.txt )
 ( cd "$WORK" && sha256sum -c SHA256SUMS.txt ) > /dev/null 2>&1
@@ -163,31 +174,31 @@ fi
 ok "appimagetool SHA-256 matches pinned release"
 # Build the AppDir the same way the .deb payload is laid out.
 APPDIR="$WORK/AppDir"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/zenkai-desktop"
-cp "$BIN" "$APPDIR/usr/bin/zenkai-desktop"
-chmod 755 "$APPDIR/usr/bin/zenkai-desktop"
-cp -r "$WEB_DIST" "$APPDIR/usr/share/zenkai-desktop/renderer"
-cat > "$APPDIR/zenkai-desktop.desktop" <<'EOF'
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/zenkai-desktop-rust"
+cp "$BIN" "$APPDIR/usr/bin/zenkai-desktop-rust"
+chmod 755 "$APPDIR/usr/bin/zenkai-desktop-rust"
+cp -r "$WEB_DIST" "$APPDIR/usr/share/zenkai-desktop-rust/renderer"
+cat > "$APPDIR/zenkai-desktop-rust.desktop" <<'EOF'
 [Desktop Entry]
-Name=Zenkai Desktop
-Exec=zenkai-desktop %u
-Icon=zenkai-desktop
+Name=Zenkai Desktop (Rust RC)
+Exec=zenkai-desktop-rust %u
+Icon=zenkai-desktop-rust
 Type=Application
 Terminal=false
 Categories=AudioVideo;Video;
-StartupWMClass=zenkai-desktop
+StartupWMClass=zenkai-desktop-rust
 MimeType=x-scheme-handler/zenkai;
 EOF
-desktop-file-validate "$APPDIR/zenkai-desktop.desktop"
+desktop-file-validate "$APPDIR/zenkai-desktop-rust.desktop"
 check $? "AppImage desktop entry validates"
-cp "$APPDIR/zenkai-desktop.desktop" "$APPDIR/usr/share/applications/zenkai-desktop.desktop"
+cp "$APPDIR/zenkai-desktop-rust.desktop" "$APPDIR/usr/share/applications/zenkai-desktop-rust.desktop"
 # Copy real repository icon if available, otherwise generate a valid fallback PNG
 # so appimagetool's desktop-file validation passes (required at both AppDir root
 # and hicolor theme path).
 if [ -f "$ROOT/../resources/icon.png" ]; then
-  cp "$ROOT/../resources/icon.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png"
+  cp "$ROOT/../resources/icon.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png"
 else
-  python3 - "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" <<'PY'
+  python3 - "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png" <<'PY'
 import struct, zlib, sys
 w = h = 32
 raw = b''.join(b'\x00' + b'\x33\x66\x99' * w for _ in range(h))
@@ -198,13 +209,13 @@ ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
 open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 PY
 fi
-cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png" "$APPDIR/zenkai-desktop.png"
+cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png" "$APPDIR/zenkai-desktop-rust.png"
 DIST="$ROOT/target/dist"
 mkdir -p "$DIST"
 chmod -R a+rX "$APPDIR"
-chmod 755 "$APPDIR/usr/bin/zenkai-desktop"
+chmod 755 "$APPDIR/usr/bin/zenkai-desktop-rust"
 # appimagetool (continuous build) requires an explicit executable AppRun.
-ln -sf usr/bin/zenkai-desktop "$APPDIR/AppRun"
+ln -sf usr/bin/zenkai-desktop-rust "$APPDIR/AppRun"
 chmod 755 "$APPDIR/AppRun"
 if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64-devtrust.AppImage"; then
   ok "AppImage built by appimagetool"

@@ -515,12 +515,12 @@ mod tests {
                             let full = b"0123456789";
                             if req.contains("Range: bytes=4-") {
                                 let resp = format!(
-                                    "HTTP/1.1 206 Partial Content\r\nContent-Length: 6\r\nConnection: close\r\n\r\n{}",
+                                    "HTTP/1.1 206 Partial Content\r\nETag: \"v1\"\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\nConnection: close\r\n\r\n{}",
                                     String::from_utf8_lossy(&full[4..])
                                 );
                                 let _ = sock.write_all(resp.as_bytes()).await;
                             } else {
-                                let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789";
+                                let resp = b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789";
                                 let _ = sock.write_all(resp).await;
                             }
                         }
@@ -542,11 +542,16 @@ mod tests {
             assert_eq!(std::fs::read(&hls_dest).unwrap(), b"SEG0SEG1");
 
             let resume_dest = tmp.join("full.bin");
-            std::fs::write(resume_dest.with_extension("part"), b"0123").unwrap();
-            let resumed =
-                download_file_resumable_for_test(&format!("http://{addr}/full.bin"), &resume_dest)
-                    .await
-                    .unwrap();
+            let resume_url = format!("http://{addr}/full.bin");
+            std::fs::write(downloader::partial_download_path(&resume_dest), b"0123").unwrap();
+            std::fs::write(
+                downloader::partial_meta_path(&resume_dest),
+                format!("url={resume_url}\netag=\"v1\"\n"),
+            )
+            .unwrap();
+            let resumed = download_file_resumable_for_test(&resume_url, &resume_dest)
+                .await
+                .unwrap();
             assert_eq!(resumed, 10);
             assert_eq!(std::fs::read(&resume_dest).unwrap(), b"0123456789");
 

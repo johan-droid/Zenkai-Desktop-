@@ -1,6 +1,9 @@
 # Zenkai Desktop — Native Rust System Architecture (Phase 7)
 
-**Status:** Canonical architecture for native Rust PoC (`feat/rust-poc`). Protected Electron baseline (`v1.1.1`, `main`, commit `ce68f2ace6d0d96e4a729b9bffd66bc459225dc1`) remains untouched (`0` lines modified in `src/` or `tests/`).
+> [!NOTE]
+> **Historical / Superseded:** This document records the earlier Phase 7 Iced `0.13.1` PoC (`feat/rust-poc`). Zenkai 2 now uses **Tao + Wry + React 19 + libmpv + wgpu** on `main`; see [OVERVIEW.md](OVERVIEW.md) and [docs/migration/README.md](../migration/README.md) for the current architecture.
+
+**Status:** Historical architecture record for native Rust PoC (`feat/rust-poc`). Protected Electron baseline (`v1.1.1`, `main`, commit `ce68f2ace6d0d96e4a729b9bffd66bc459225dc1`) remains untouched (`0` lines modified in `src/` or `tests/`).
 
 ---
 

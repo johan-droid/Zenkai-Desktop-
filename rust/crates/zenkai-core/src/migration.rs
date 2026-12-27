@@ -252,8 +252,12 @@ pub fn import_electron_userdata_with_options(
         if let Some(db) = db_path {
             if db.exists() {
                 let bak = db.with_extension("db.pre-migration.bak");
-                std::fs::copy(db, &bak).with_context(|| {
-                    format!("creating pre-migration backup at {}", bak.display())
+                // Use SQLite VACUUM INTO for a complete, WAL-safe snapshot rather than raw file copy.
+                storage.backup_to_path(&bak).with_context(|| {
+                    format!(
+                        "creating WAL-safe pre-migration backup at {}",
+                        bak.display()
+                    )
                 })?;
                 // Verify the backup is a readable, integral SQLite database.
                 report.backup_verified = verify_sqlite_backup(&bak);

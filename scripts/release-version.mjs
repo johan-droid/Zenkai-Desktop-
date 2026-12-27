@@ -227,11 +227,13 @@ function generateReleaseNotes(version, analysis) {
 function main() {
   const args = process.argv.slice(2);
   const isApply = args.includes("--apply");
+  const isRust = args.includes("--rust");
+  const tagPrefix = isRust ? "rust-v" : "v";
 
   const pkg = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
   const packageVersion = pkg.version;
   const latestTag = getLatestTag();
-  const latestTagVersion = latestTag ? latestTag.replace(/^v/, "") : "0.0.0";
+  const latestTagVersion = latestTag ? latestTag.replace(/^(?:rust-)?v/, "") : "0.0.0";
 
   // Base version is the max of package.json and highest git tag
   const baseVersion = compareSemver(packageVersion, latestTagVersion) >= 0 ? packageVersion : latestTagVersion;
@@ -252,7 +254,7 @@ function main() {
   }
 
   const nextVersion = calculateNextVersion(baseVersion, analysis.bump);
-  const nextTag = `v${nextVersion}`;
+  const nextTag = `${tagPrefix}${nextVersion}`;
   const releaseNotes = generateReleaseNotes(nextVersion, analysis);
 
   console.log(`[release-version] Recommended bump: ${analysis.bump}`);

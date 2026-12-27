@@ -99,6 +99,28 @@ fn apply_signed_update_cli(args: &[String]) -> anyhow::Result<()> {
     }
 }
 
+fn run_readonly_self_check(db: &std::path::Path) -> anyhow::Result<()> {
+    if !db.exists() {
+        println!(
+            "self-check ok version={APP_VERSION} db={} state=missing",
+            db.display()
+        );
+        return Ok(());
+    }
+    let storage = Storage::open_file_readonly(db)?;
+    if !storage.quick_check()? {
+        anyhow::bail!(
+            "self-check failed: SQLite quick_check reported corruption at {}",
+            db.display()
+        );
+    }
+    println!(
+        "self-check ok version={APP_VERSION} db={} state=ok",
+        db.display()
+    );
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     init_tracing();
     let rt = tokio::runtime::Runtime::new()?;
@@ -154,17 +176,7 @@ fn main() -> anyhow::Result<()> {
             Some(d) => std::path::PathBuf::from(d).join("zenkai.db"),
             None => Storage::default_db_path(),
         };
-        let (storage, recovered) = Storage::open_file_with_recovery(&db)?;
-        if !storage.quick_check()? {
-            anyhow::bail!(
-                "self-check failed: SQLite quick_check reported corruption at {}",
-                db.display()
-            );
-        }
-        println!(
-            "self-check ok version={APP_VERSION} db={} recovered={recovered}",
-            db.display()
-        );
+        run_readonly_self_check(&db)?;
         return Ok(());
     }
     if let Some(pos) = args.iter().position(|a| a == "--playback-smoke") {
@@ -827,6 +839,38 @@ mod tests {
             read_update_state_seq(&dir).is_err(),
             "corrupt anti-replay state must fail closed"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn readonly_self_check_never_mutates_corrupt_or_missing_db() {
+        let dir = std::env::temp_dir().join(format!("zenkai_selfcheck_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 1. Missing DB/directory: passes without creating directory or DB file.
+        let missing_db = dir.join("missing").join("zenkai.db");
+        run_readonly_self_check(&missing_db).unwrap();
+        assert!(!missing_db.exists());
+        assert!(!missing_db.parent().unwrap().exists());
+
+        // 2. Corrupt DB: fails without quarantining, recreating, or altering bytes.
+        std::fs::create_dir_all(&dir).unwrap();
+        let corrupt_db = dir.join("zenkai.db");
+        let junk = b"not a valid sqlite database payload!!!".to_vec();
+        std::fs::write(&corrupt_db, &junk).unwrap();
+        assert!(run_readonly_self_check(&corrupt_db).is_err());
+        assert_eq!(std::fs::read(&corrupt_db).unwrap(), junk);
+        assert!(!corrupt_db.with_extension("db.corrupt.bak").exists());
+        assert!(!corrupt_db.with_extension("db-wal").exists());
+
+        // 3. Valid initialized DB: passes read-only self-check.
+        let valid_db = dir.join("valid.db");
+        {
+            let (st, recovered) = Storage::open_file_with_recovery(&valid_db).unwrap();
+            assert!(!recovered);
+            assert!(st.quick_check().unwrap());
+        }
+        run_readonly_self_check(&valid_db).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

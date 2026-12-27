@@ -1195,7 +1195,7 @@ pub fn select_github_release_from_json(
             continue;
         }
         let tag = rel["tag_name"].as_str().unwrap_or("").trim();
-        if tag.is_empty() {
+        if tag.is_empty() || !zenkai_core::updater::is_rust_release_tag(tag) {
             continue;
         }
         let is_pre = rel["prerelease"].as_bool() == Some(true)
@@ -1445,62 +1445,74 @@ mod tests {
     fn release_selector_enforces_stable_beta_isolation_and_finds_signed_manifests() {
         let releases = vec![
             serde_json::json!({
-                "tag_name": "v1.2.0-beta.4",
+                "tag_name": "rust-v1.2.0-beta.4",
                 "prerelease": true,
                 "draft": false,
                 "body": "Beta 4 notes",
-                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.4",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/rust-v1.2.0-beta.4",
                 "assets": [
                     {
                         "name": "zenkai-rust-manifest-linux-x86_64.json",
-                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0-beta.4/zenkai-rust-manifest-linux-x86_64.json"
+                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/rust-v1.2.0-beta.4/zenkai-rust-manifest-linux-x86_64.json"
                     },
                     {
                         "name": "zenkai-rust-manifest-linux-x86_64.json.sig",
-                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0-beta.4/zenkai-rust-manifest-linux-x86_64.json.sig"
+                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/rust-v1.2.0-beta.4/zenkai-rust-manifest-linux-x86_64.json.sig"
                     },
                     {
                         "name": "zenkai-desktop-rust-1.2.0-beta.4-linux-x86_64.tar.gz",
-                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/v1.2.0-beta.4/zenkai-desktop-rust-1.2.0-beta.4-linux-x86_64.tar.gz"
+                        "browser_download_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/download/rust-v1.2.0-beta.4/zenkai-desktop-rust-1.2.0-beta.4-linux-x86_64.tar.gz"
                     }
                 ]
             }),
             serde_json::json!({
-                "tag_name": "v1.2.0-beta.3",
+                "tag_name": "rust-v1.2.0-beta.3",
                 "prerelease": true,
                 "draft": false,
                 "body": "Beta 3 notes",
-                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0-beta.3",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/rust-v1.2.0-beta.3",
                 "assets": []
             }),
             serde_json::json!({
-                "tag_name": "v1.1.1",
+                "tag_name": "rust-v1.1.1",
                 "prerelease": false,
                 "draft": false,
                 "body": "Stable 1.1.1",
-                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.1.1",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/rust-v1.1.1",
+                "assets": []
+            }),
+            // Electron release with a higher semver MUST be ignored by the Rust updater.
+            serde_json::json!({
+                "tag_name": "v99.0.0",
+                "prerelease": false,
+                "draft": false,
+                "body": "Electron release ignored",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v99.0.0",
                 "assets": []
             }),
             serde_json::json!({
-                "tag_name": "v9.9.9",
+                "tag_name": "rust-v9.9.9",
                 "prerelease": false,
                 "draft": true,
                 "body": "Draft ignored",
-                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v9.9.9",
+                "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/rust-v9.9.9",
                 "assets": []
             }),
         ];
 
-        // Stable channel from 1.1.1 never selects prereleases or drafts.
+        // Stable channel from 1.1.1 never selects prereleases, drafts, or Electron v* tags.
         let stable =
             select_github_release_from_json(&releases, "1.1.1", "stable", "linux", "x86_64");
         assert!(!stable.update_available);
-        assert_eq!(stable.available_version.as_deref(), Some("v1.1.1"));
+        assert_eq!(stable.available_version.as_deref(), Some("rust-v1.1.1"));
 
-        // Beta channel from 1.1.1 discovers v1.2.0-beta.4 and its signed manifest + sig URLs.
+        // Beta channel from 1.1.1 discovers rust-v1.2.0-beta.4 and its signed manifest + sig URLs.
         let beta = select_github_release_from_json(&releases, "1.1.1", "beta", "linux", "x86_64");
         assert!(beta.update_available);
-        assert_eq!(beta.available_version.as_deref(), Some("v1.2.0-beta.4"));
+        assert_eq!(
+            beta.available_version.as_deref(),
+            Some("rust-v1.2.0-beta.4")
+        );
         assert!(beta
             .manifest_url
             .as_deref()
@@ -1512,20 +1524,23 @@ mod tests {
             .unwrap()
             .ends_with("linux-x86_64.json.sig"));
 
-        // Beta channel upgrades from v1.2.0-beta.3 to v1.2.0-beta.4 cleanly.
+        // Beta channel upgrades from 1.2.0-beta.3 to rust-v1.2.0-beta.4 cleanly.
         let beta_inc =
             select_github_release_from_json(&releases, "1.2.0-beta.3", "beta", "linux", "x86_64");
         assert!(beta_inc.update_available);
-        assert_eq!(beta_inc.available_version.as_deref(), Some("v1.2.0-beta.4"));
+        assert_eq!(
+            beta_inc.available_version.as_deref(),
+            Some("rust-v1.2.0-beta.4")
+        );
 
-        // Stable channel upgrades from v1.2.0-beta.4 when stable v1.2.0 is released.
+        // Stable channel upgrades from 1.2.0-beta.4 when stable rust-v2.0.0 is released.
         let mut with_stable = releases.clone();
         with_stable.push(serde_json::json!({
-            "tag_name": "v1.2.0",
+            "tag_name": "rust-v2.0.0",
             "prerelease": false,
             "draft": false,
-            "body": "Stable 1.2.0",
-            "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/v1.2.0",
+            "body": "Stable 2.0.0",
+            "html_url": "https://github.com/johan-droid/Zenkai-Desktop-/releases/tag/rust-v2.0.0",
             "assets": []
         }));
         let promote = select_github_release_from_json(
@@ -1536,6 +1551,6 @@ mod tests {
             "x86_64",
         );
         assert!(promote.update_available);
-        assert_eq!(promote.available_version.as_deref(), Some("v1.2.0"));
+        assert_eq!(promote.available_version.as_deref(), Some("rust-v2.0.0"));
     }
 }

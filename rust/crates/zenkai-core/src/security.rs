@@ -309,6 +309,17 @@ pub async fn send_ssrf_safe_get(
     url: &str,
     range_header: Option<&str>,
 ) -> Result<reqwest::Response, SecurityError> {
+    send_ssrf_safe_get_with_headers(client, url, range_header, None).await
+}
+
+/// Performs an outbound HTTPS GET with optional `Range` and `If-Range` headers,
+/// validating the initial URL and every redirect target via `assert_safe_url`.
+pub async fn send_ssrf_safe_get_with_headers(
+    client: &reqwest::Client,
+    url: &str,
+    range_header: Option<&str>,
+    if_range_header: Option<&str>,
+) -> Result<reqwest::Response, SecurityError> {
     let mut current = assert_safe_url(url).await?;
     if current.scheme() != "https" {
         return Err(SecurityError::DisallowedScheme(
@@ -320,6 +331,9 @@ pub async fn send_ssrf_safe_get(
         let mut req = client.get(current.as_str());
         if let Some(r) = range_header {
             req = req.header(reqwest::header::RANGE, r);
+        }
+        if let Some(ir) = if_range_header {
+            req = req.header(reqwest::header::IF_RANGE, ir);
         }
         let resp = req
             .send()

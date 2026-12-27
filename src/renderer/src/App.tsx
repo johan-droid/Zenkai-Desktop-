@@ -16,6 +16,7 @@ import { ShieldGate } from './components/ShieldGate'
 import { ApiIntro } from './components/ApiIntro'
 import { WelcomeNotes } from './components/WelcomeNotes'
 import { PreReleaseNotice } from './components/PreReleaseNotice'
+import { RustMigrationNotice } from './components/RustMigrationNotice'
 import { ShortcutsHelp } from './components/ShortcutsHelp'
 import { Toaster } from './components/Toaster'
 import { UpdatePrompt } from './components/UpdatePrompt'
@@ -270,6 +271,7 @@ export default function App() {
       <ChangelogModal />
       <ChooseUsernameModal />
       <PreReleaseNotice enabled={!bare} />
+      <RustMigrationNotice enabled={!isApi && !isEmbed} />
       <WelcomeNotes enabled={!isApi && !isEmbed && !reader && !isWatchPath(pathname) && !isCall && !isMessages && pathname !== '/busted'} />
       {!isApi && !isEmbed && !reader && !isWatchPath(pathname) && pathname !== '/busted' && <ApiIntro />}
     </div>

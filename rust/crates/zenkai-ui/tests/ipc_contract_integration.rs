@@ -256,6 +256,25 @@ async fn task_supervisor_prevents_request_id_collision_across_reload() {
 }
 
 #[tokio::test]
+async fn task_supervisor_aborts_stragglers_and_is_panic_safe() {
+    let sup = TaskSupervisor::new();
+    // Panicking task must still decrement active_count via Drop guard.
+    sup.spawn_tracked(async move {
+        panic!("intentional task panic");
+    });
+    // Task ignoring cancellation must be aborted & reaped on shutdown timeout.
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag_clone = std::sync::Arc::clone(&flag);
+    sup.spawn_tracked(async move {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        flag_clone.store(true, std::sync::atomic::Ordering::Release);
+    });
+    sup.shutdown(Duration::from_millis(30)).await;
+    assert_eq!(sup.active_count(), 0);
+    assert!(!flag.load(std::sync::atomic::Ordering::Acquire));
+}
+
+#[tokio::test]
 async fn startup_recovers_interrupted_downloads_and_emits_typed_events() {
     let dir = std::env::temp_dir().join(format!("zenkai_dl_recover_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -598,4 +617,69 @@ fn concurrent_mpv_and_html5_transitions_never_leave_stale_aggregate() {
     assert!(!state.html5_playing.load(Ordering::Acquire));
     assert!(!state.is_any_playback_active());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn task_supervisor_rejects_spawns_during_and_after_shutdown() {
+    use std::sync::atomic::Ordering;
+
+    let sup = Arc::new(TaskSupervisor::new());
+    let executed_after_shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let shutdown_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let rejected = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+    let handle = tokio::runtime::Handle::current();
+    let barrier = Arc::new(std::sync::Barrier::new(9));
+    let mut spawners = Vec::new();
+    for _ in 0..8 {
+        let sup_c = Arc::clone(&sup);
+        let h_c = handle.clone();
+        let b = Arc::clone(&barrier);
+        let acc = Arc::clone(&accepted);
+        let rej = Arc::clone(&rejected);
+        let done_c = Arc::clone(&shutdown_done);
+        let bad_c = Arc::clone(&executed_after_shutdown);
+        spawners.push(std::thread::spawn(move || {
+            let _enter = h_c.enter();
+            b.wait();
+            for _ in 0..40 {
+                let done_inner = Arc::clone(&done_c);
+                let bad_inner = Arc::clone(&bad_c);
+                let ok = sup_c.spawn_tracked(async move {
+                    if done_inner.load(Ordering::Acquire) {
+                        bad_inner.store(true, Ordering::Release);
+                    }
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                });
+                if ok {
+                    acc.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    rej.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }));
+    }
+
+    barrier.wait();
+    sup.shutdown(Duration::from_millis(200)).await;
+    shutdown_done.store(true, Ordering::Release);
+
+    for t in spawners {
+        t.join().unwrap();
+    }
+
+    // Any spawn attempted after shutdown completes MUST be rejected.
+    let late_ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let late_ran_c = Arc::clone(&late_ran);
+    assert!(!sup.spawn_tracked(async move {
+        late_ran_c.store(true, Ordering::Release);
+    }));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    assert!(sup.is_shutting_down());
+    assert_eq!(sup.active_count(), 0);
+    assert!(!late_ran.load(Ordering::Acquire));
+    assert!(!executed_after_shutdown.load(Ordering::Acquire));
+    assert!(rejected.load(Ordering::Relaxed) > 0);
 }

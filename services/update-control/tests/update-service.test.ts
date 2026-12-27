@@ -60,6 +60,22 @@ afterAll(async () => {
 
 describe("Update-Control Service & Security (Phase 2 & Phase 3)", () => {
   describe("Webhook Security & Verification", () => {
+    it("refuses to initialize without an explicit webhook secret", () => {
+      const prev = process.env.GITHUB_WEBHOOK_SECRET;
+      delete process.env.GITHUB_WEBHOOK_SECRET;
+      try {
+        expect(() => createUpdateServer({ port: 0 })).toThrow(/Missing required webhook secret/i);
+        expect(() => createUpdateServer({ port: 0, webhookSecret: "   " })).toThrow(
+          /Missing required webhook secret/i,
+        );
+        expect(verifyGitHubWebhookSignature("", "body", sign("", "body"))).toBe(false);
+      } finally {
+        if (prev !== undefined) {
+          process.env.GITHUB_WEBHOOK_SECRET = prev;
+        }
+      }
+    });
+
     it("rejects request without signature header", async () => {
       const res = await fetch(`${baseUrl}/webhooks/github/releases`, {
         method: "POST",

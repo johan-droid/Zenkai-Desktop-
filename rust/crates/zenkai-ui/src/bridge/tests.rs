@@ -1080,18 +1080,28 @@ mod local_fixture {
                         .and_then(|s| s.split('-').next().unwrap_or("0").parse::<usize>().ok())
                         .unwrap_or(0);
                     if range > 0 {
-                        let part = &movie[range.min(movie.len())..];
-                        format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", part.len()).into_bytes()
-                                .into_iter().chain(part.iter().copied()).collect::<Vec<u8>>()
+                        let start = range.min(movie.len());
+                        let part = &movie[start..];
+                        let end = movie.len().saturating_sub(1);
+                        format!(
+                            "HTTP/1.1 206 Partial Content\r\nETag: \"movie-v1\"\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            movie.len(),
+                            part.len()
+                        )
+                        .into_bytes()
+                        .into_iter()
+                        .chain(part.iter().copied())
+                        .collect::<Vec<u8>>()
                     } else {
                         hits.fetch_add(1, Ordering::SeqCst);
                         let half = movie.len() / 2;
                         // First attempt drops the connection mid-body to simulate interruption.
                         if hits.load(Ordering::SeqCst) == 1 {
-                            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", movie.len()).into_bytes()
+                            format!("HTTP/1.1 200 OK\r\nETag: \"movie-v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", movie.len()).into_bytes()
                                     .into_iter().chain(movie[..half].iter().copied()).collect::<Vec<u8>>()
                         } else {
-                            bytes(&movie)
+                            format!("HTTP/1.1 200 OK\r\nETag: \"movie-v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", movie.len()).into_bytes()
+                                    .into_iter().chain(movie.iter().copied()).collect::<Vec<u8>>()
                         }
                     }
                 } else {
@@ -1226,7 +1236,7 @@ mod local_fixture {
                 rec.output_path.is_none(),
                 "cancelled download must not be marked complete"
             );
-            let part = dl.join("Fixture_Episode_ep1.part");
+            let part = dl.join("Fixture_Episode_ep1.mp4.part");
             assert!(part.exists(), "partial file should remain for retry");
 
             // Retry must complete and produce the exact concatenated bytes.
@@ -1347,7 +1357,7 @@ mod local_fixture {
                 wait_status(&state, "resume_flow", "error").await,
                 "mid-body interruption should surface as an error, not silent corruption"
             );
-            let part = dl.join("Resume_Fixture_ep1.part");
+            let part = dl.join("Resume_Fixture_ep1.mp4.part");
             let partial = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
             assert!(
                 partial > 0 && partial < movie.len() as u64,

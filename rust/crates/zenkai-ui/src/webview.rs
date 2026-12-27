@@ -59,6 +59,10 @@ pub fn resolve_web_dist_dir_with(
             if sibling.join("index.html").is_file() {
                 return Some(sibling);
             }
+            let rust_share = dir.join("../share/zenkai-desktop-rust/renderer");
+            if rust_share.join("index.html").is_file() {
+                return Some(rust_share);
+            }
             let share = dir.join("../share/zenkai-desktop/renderer");
             if share.join("index.html").is_file() {
                 return Some(share);
@@ -329,6 +333,7 @@ pub fn build_init_script(disable_startup_update_check: bool) -> String {
 
   window.zenkai = {{
     isDesktop: true,
+    isRust: true,
     platform: "{platform}",
     settings: {{
       get: () => invoke("settings:get"),

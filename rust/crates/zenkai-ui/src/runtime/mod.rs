@@ -6,6 +6,11 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+struct TrackedTasks {
+    shutting_down: bool,
+    handles: Vec<JoinHandle<()>>,
+}
+
 /// Lightweight async task supervisor providing cooperative shutdown signaling,
 /// active-task accounting, and per-request cancellation for IPC operations.
 pub struct TaskSupervisor {
@@ -13,7 +18,7 @@ pub struct TaskSupervisor {
     shutdown_rx: watch::Receiver<bool>,
     active_tasks: Arc<AtomicU64>,
     next_handle_id: AtomicU64,
-    handles: Mutex<Vec<JoinHandle<()>>>,
+    tasks: Mutex<TrackedTasks>,
     /// Keyed by host-monotonic `handle_id` -> `(wire_request_id, cancel_sender)` so a WebView
     /// reload resetting JS `nextId = 1` can never overwrite or delete an older in-flight request.
     inflight_requests: Mutex<HashMap<u64, (u64, watch::Sender<bool>)>>,
@@ -33,7 +38,10 @@ impl TaskSupervisor {
             shutdown_rx,
             active_tasks: Arc::new(AtomicU64::new(0)),
             next_handle_id: AtomicU64::new(1),
-            handles: Mutex::new(Vec::new()),
+            tasks: Mutex::new(TrackedTasks {
+                shutting_down: false,
+                handles: Vec::new(),
+            }),
             inflight_requests: Mutex::new(HashMap::new()),
         }
     }
@@ -121,44 +129,73 @@ impl TaskSupervisor {
         }
     }
 
-    /// Spawns a background task tracked by this supervisor until completion or shutdown.
-    pub fn spawn_tracked<F>(&self, fut: F)
+    /// Spawns a background task tracked by this supervisor until completion, panic, or abort.
+    ///
+    /// Returns `true` if the task was accepted and tracked, or `false` if shutdown has already
+    /// begun (in which case the future is dropped without incrementing `active_tasks` or spawning).
+    pub fn spawn_tracked<F>(&self, fut: F) -> bool
     where
         F: Future<Output = ()> + Send + 'static,
     {
+        struct ActiveTaskGuard(Arc<AtomicU64>);
+        impl Drop for ActiveTaskGuard {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        let Ok(mut state) = self.tasks.lock() else {
+            return false;
+        };
+        if state.shutting_down {
+            return false;
+        }
         let counter = Arc::clone(&self.active_tasks);
         counter.fetch_add(1, Ordering::AcqRel);
         let handle = tokio::spawn(async move {
+            let _guard = ActiveTaskGuard(counter);
             fut.await;
-            counter.fetch_sub(1, Ordering::AcqRel);
         });
-        if let Ok(mut handles) = self.handles.lock() {
-            handles.retain(|h| !h.is_finished());
-            handles.push(handle);
-        }
+        state.handles.retain(|h| !h.is_finished());
+        state.handles.push(handle);
+        true
     }
 
-    /// Signals shutdown, cancels all in-flight requests, and waits up to `timeout`
-    /// for tracked tasks to exit before aborting stragglers.
+    /// Signals shutdown, rejects any subsequent `spawn_tracked` calls, cancels all in-flight
+    /// requests, waits up to `timeout` for tracked tasks to exit cleanly, then explicitly
+    /// aborts and reaps any stragglers.
     pub async fn shutdown(&self, timeout: Duration) {
-        let _ = self.shutdown_tx.send(true);
+        let mut handles: Vec<JoinHandle<()>> = if let Ok(mut state) = self.tasks.lock() {
+            state.shutting_down = true;
+            let _ = self.shutdown_tx.send(true);
+            std::mem::take(&mut state.handles)
+        } else {
+            let _ = self.shutdown_tx.send(true);
+            Vec::new()
+        };
         if let Ok(mut map) = self.inflight_requests.lock() {
             for (_, (_, tx)) in map.drain() {
                 let _ = tx.send(true);
             }
         }
-        let handles: Vec<JoinHandle<()>> = self
-            .handles
-            .lock()
-            .map(|mut h| std::mem::take(&mut *h))
-            .unwrap_or_default();
 
-        let drain = async move {
-            for h in handles {
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut timed_out = false;
+        for h in &mut handles {
+            if timed_out || tokio::time::Instant::now() >= deadline {
+                timed_out = true;
+                h.abort();
                 let _ = h.await;
+                continue;
             }
-        };
-        let _ = tokio::time::timeout(timeout, drain).await;
+            match tokio::time::timeout_at(deadline, &mut *h).await {
+                Ok(_) => {}
+                Err(_) => {
+                    timed_out = true;
+                    h.abort();
+                    let _ = h.await;
+                }
+            }
+        }
     }
 }
 

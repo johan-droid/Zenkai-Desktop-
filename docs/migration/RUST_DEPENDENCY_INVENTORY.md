@@ -1,5 +1,8 @@
 # Zenkai Desktop — Dependency Inventory (HEAD `1a4afbe`)
 
+> [!NOTE]
+> **Historical Snapshot:** Point-in-time inventory captured at `1a4afbe`. Subsequent updates (e.g., `getrandom 0.4` in `zenkai-core`, current M8-B CI baseline) are reflected in `rust/Cargo.toml`, `package.json`, and the root [README.md](../../README.md).
+
 ## 1. Rust Workspace Crates (`rust/Cargo.toml`, v1.3.0)
 
 | Crate | Purpose | Internal Deps | Key External Deps |

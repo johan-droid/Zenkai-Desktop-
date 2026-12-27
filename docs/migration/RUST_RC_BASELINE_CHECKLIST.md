@@ -1,7 +1,9 @@
 # Zenkai Desktop — Rust Release-Candidate Baseline & Qualification Checklist
 
-- **Baseline Commit:** `1a4afbe9579a04d35a0825ac6040d8ae4472d130` (`main` / `origin/main`)
-- **Working Tree State:** Uncommitted, unpushed (39 modified files, 36 untracked files; **0** binaries, **0** secrets, **0** debug markers added)
+> [!NOTE]
+> **Current Repository State (Updated post-M8-B):** `main` / `origin/main` is at `6fbef862c42b7c1e63c54391450239deb5420b2f` (doc-only advance over the CI-qualified code baseline `905eacce4d7378ee0116706c603c4c3695bdf194` recorded in Section 2 below). GitHub Actions signing configuration names (`ZENKAI_UPDATE_PUBLIC_KEY_B64` repository variable and `ZENKAI_UPDATE_SIGNING_KEY_B64` repository secret) are verified present; no published production-signed `rust-v*` release manifest has been verified end-to-end yet. Uncommitted local Batches 1–2 fixes and cleanup/doc modernization changes sit on top of `6fbef862`.
+
+- **Original Audit Baseline Commit:** `1a4afbe9579a04d35a0825ac6040d8ae4472d130` (pre-PR #17; merged M8-B CI baseline is `905eacce` below)
 - **Electron Status:** Preserved intact (do **NOT** retire until all gates below pass)
 
 ---

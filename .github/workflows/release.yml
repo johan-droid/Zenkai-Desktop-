@@ -246,7 +246,7 @@ jobs:
       - name: Consolidate packages, metadata, and checksums
         shell: bash
         run: |
-          mkdir -p dist
+          rm -rf dist && mkdir -p dist
           # Copy all binaries, update metadata YAMLs, and blockmaps
           find downloaded-artifacts -type f \( -name "Zenkai-Desktop-*" -o -name "latest*.yml" -o -name "*.blockmap" \) ! -name "*.txt" -exec cp {} dist/ \;
           # Generate consolidated, authoritative SHA256SUMS.txt

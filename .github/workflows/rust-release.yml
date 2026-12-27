@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.3.0-beta.4 or rust-v1.3.0)"
+        description: "Rust release tag (must start with rust-v, e.g. rust-v2.0.0-beta.1 or rust-v2.0.0)"
         required: true
         type: string
       publish:
@@ -20,6 +20,11 @@ on:
         required: false
         default: false
         type: boolean
+      include_macos:
+        description: "Include experimental macOS ARM64 bundle (excluded by default for Zenkai 2)"
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - "rust-v*"
@@ -30,6 +35,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,6 +69,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_ALLOW_DEV_TRUST: ${{ inputs.allow_dev_trust }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           ZENKAI_UPDATE_PUBLIC_KEY_B64: ${{ vars.ZENKAI_UPDATE_PUBLIC_KEY_B64 }}
           HAS_SIGNING_KEY: ${{ secrets.ZENKAI_UPDATE_SIGNING_KEY_B64 != '' && 'true' || 'false' }}
         run: |
@@ -72,8 +80,14 @@ jobs:
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
+          case "$TAG" in
+            rust-v*) ;;
+            *)
+              echo "::error::Rust release tag must start with 'rust-v' (got '$TAG'). Bare 'v*' tags belong to Electron."
+              exit 1
+              ;;
+          esac
           VERSION="${TAG#rust-v}"
-          VERSION="${VERSION#v}"
           PKG_VERSION="$(node -p "require('./package.json').version")"
           echo "Tag=$TAG Version=$VERSION package.json=$PKG_VERSION"
           if [ "$VERSION" != "$PKG_VERSION" ]; then
@@ -82,6 +96,13 @@ jobs:
           fi
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::Release commit is not on origin/main"
+            exit 1
+          fi
+          TAG_SHA="$(git rev-parse HEAD)"
+          CI_SUCCESS_COUNT="$(gh api "/repos/${GH_REPO}/actions/workflows/rust-ci.yml/runs?head_sha=${TAG_SHA}&status=completed" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
+          echo "Successful Rust Native CI runs on ${TAG_SHA}: ${CI_SUCCESS_COUNT}"
+          if [ "${CI_SUCCESS_COUNT}" -lt 1 ]; then
+            echo "::error::No passing Rust Native CI run found for exact tagged commit ${TAG_SHA}. Refusing to release unqualified commit."
             exit 1
           fi
 
@@ -194,17 +215,17 @@ jobs:
           fi
           "$BIN" --version
           "$BIN" --probe
-          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/deb/usr/share/icons/hicolor/256x256/apps dist/deb/usr/share/zenkai-desktop dist/portable/zenkai-desktop-linux-x64
-          cp "$BIN" dist/deb/usr/bin/zenkai-desktop
-          cp "$BIN" dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
-          chmod 755 dist/deb/usr/bin/zenkai-desktop dist/portable/zenkai-desktop-linux-x64/zenkai-desktop
-          cp -r out/renderer dist/deb/usr/share/zenkai-desktop/renderer
-          cp -r out/renderer dist/portable/zenkai-desktop-linux-x64/renderer
+          mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/deb/usr/share/icons/hicolor/256x256/apps dist/deb/usr/share/zenkai-desktop-rust dist/portable/zenkai-desktop-rust-linux-x64
+          cp "$BIN" dist/deb/usr/bin/zenkai-desktop-rust
+          cp "$BIN" dist/portable/zenkai-desktop-rust-linux-x64/zenkai-desktop-rust
+          chmod 755 dist/deb/usr/bin/zenkai-desktop-rust dist/portable/zenkai-desktop-rust-linux-x64/zenkai-desktop-rust
+          cp -r out/renderer dist/deb/usr/share/zenkai-desktop-rust/renderer
+          cp -r out/renderer dist/portable/zenkai-desktop-rust-linux-x64/renderer
           test -f resources/icon.png
-          cp resources/icon.png dist/deb/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png
-          chmod 644 dist/deb/usr/share/icons/hicolor/256x256/apps/zenkai-desktop.png
+          cp resources/icon.png dist/deb/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png
+          chmod 644 dist/deb/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png
           cat > dist/deb/DEBIAN/control <<EOF
-          Package: zenkai-desktop
+          Package: zenkai-desktop-rust
           Version: $ZENKAI_BUILD_VERSION
           Section: video
           Priority: optional
@@ -212,21 +233,21 @@ jobs:
           Depends: libc6 (>= 2.39), libgcc-s1, libglib2.0-0t64, libgtk-3-0t64, libwebkit2gtk-4.1-0, libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libcairo2, libgdk-pixbuf-2.0-0, libdbus-1-3, libwayland-client0, libxkbcommon0, libx11-6, libfontconfig1, libmpv2
           Recommends: libvulkan1, mesa-vulkan-drivers
           Maintainer: Zenkai Desktop Maintainers <dev@zenkai.cfd>
-          Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+)
+          Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+; coexists with Electron)
           EOF
-          cat > dist/deb/usr/share/applications/zenkai-desktop.desktop <<'EOF'
+          cat > dist/deb/usr/share/applications/zenkai-desktop-rust.desktop <<'EOF'
           [Desktop Entry]
-          Name=Zenkai Desktop
-          Exec=/usr/bin/zenkai-desktop %u
-          Icon=zenkai-desktop
+          Name=Zenkai Desktop (Rust RC)
+          Exec=/usr/bin/zenkai-desktop-rust %u
+          Icon=zenkai-desktop-rust
           Type=Application
           Terminal=false
           Categories=AudioVideo;Video;
-          StartupWMClass=zenkai-desktop
+          StartupWMClass=zenkai-desktop-rust
           MimeType=x-scheme-handler/zenkai;
           EOF
           dpkg-deb --root-owner-group --build dist/deb "dist/zenkai-desktop-rust_${ZENKAI_BUILD_VERSION}_amd64${TRUST_SUFFIX}.deb"
-          tar -C dist/portable -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-linux-x64
+          tar -C dist/portable -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-rust-linux-x64
           (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS-linux.txt)
 
       - uses: actions/upload-artifact@v7
@@ -362,7 +383,8 @@ jobs:
           retention-days: 30
 
   build-macos:
-    name: 2c. Build & Verify macOS Release
+    name: 2c. Build & Verify macOS Release (opt-in)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
     needs: [validate-release]
     runs-on: macos-latest
     timeout-minutes: 30
@@ -448,6 +470,7 @@ jobs:
   stage-release:
     name: 3. Stage Checksums, Manifest & Optional Publish
     needs: [validate-release, build-linux, build-windows, build-macos]
+    if: ${{ !cancelled() && needs.validate-release.result == 'success' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

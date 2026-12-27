@@ -14,10 +14,10 @@ pub use security::test_hooks;
 pub use security::{
     assert_safe_url, build_ssrf_safe_client, generate_oauth_state, is_private_ip,
     read_response_bytes_bounded, redact_secrets, safe_join_within, sanitize_filename,
-    send_ssrf_safe_get, sha256_hex, validate_api_path, validate_external_launch_uri,
-    validate_external_url, validate_oauth_authorize_url, validate_open_path, verify_sha256_hex,
-    verify_sha512_base64, SecurityError, DEFAULT_SUPABASE_ORIGIN, DESKTOP_OAUTH_REDIRECT_URI,
-    MAX_MEDIA_BYTES, MAX_UPDATE_BYTES,
+    send_ssrf_safe_get, send_ssrf_safe_get_with_headers, sha256_hex, validate_api_path,
+    validate_external_launch_uri, validate_external_url, validate_oauth_authorize_url,
+    validate_open_path, verify_sha256_hex, verify_sha512_base64, SecurityError,
+    DEFAULT_SUPABASE_ORIGIN, DESKTOP_OAUTH_REDIRECT_URI, MAX_MEDIA_BYTES, MAX_UPDATE_BYTES,
 };
 pub use storage::{
     AppSettings, AscensionState, DownloadRecord, InstalledExtensionRecord, MangaProgress,
@@ -158,7 +158,17 @@ mod tests {
     #[test]
     fn updater_semver_and_playback_deferral_work() {
         assert!(is_newer_version("v1.2.0", "1.1.1"));
+        assert!(is_newer_version("rust-v2.0.0", "1.3.0"));
         assert!(!is_newer_version("1.1.1", "v1.1.1"));
+        assert!(!is_newer_version("rust-v1.3.0", "1.3.0"));
+        assert!(updater::is_rust_release_tag("rust-v2.0.0"));
+        assert!(updater::is_rust_release_tag("rust-v2.0.0-beta.1"));
+        assert!(!updater::is_rust_release_tag("v2.0.0"));
+        assert!(!updater::is_rust_release_tag("vv2.0.0"));
+        assert!(!updater::is_rust_release_tag("rust-vv2.0.0"));
+        assert!(!updater::is_rust_release_tag("rust-vrust-v2.0.0"));
+        assert!(!updater::is_rust_release_tag("rust-v-2.0.0"));
+        assert!(!updater::is_rust_release_tag("rust-v"));
         assert!(can_install_update_now(false).is_ok());
         assert!(can_install_update_now(true).is_err());
 
@@ -211,6 +221,23 @@ mod tests {
         assert_eq!(st1.rank_name, "D-Rank");
         assert_eq!(st1.episodes_watched, 3);
         assert_eq!(st1.chapters_read, 2);
+
+        // Collision-safe backup: a second corrupt DB must NOT overwrite the first `.corrupt.bak`
+        let bak1 = db.with_extension("db.corrupt.bak");
+        let original_bak = std::fs::read(&bak1).unwrap();
+        drop(storage);
+        std::fs::write(&db, b"SECOND CORRUPT FILE").unwrap();
+        let (_storage2, recovered2) = Storage::open_file_with_recovery(&db).unwrap();
+        assert!(recovered2);
+        assert_eq!(std::fs::read(&bak1).unwrap(), original_bak);
+
+        // Non-corruption errors must NOT be classified as corruption
+        assert!(!Storage::is_sqlite_corruption_error(&anyhow::anyhow!(
+            "permission denied opening database"
+        )));
+        assert!(Storage::is_sqlite_corruption_error(&anyhow::anyhow!(
+            "file is not a database"
+        )));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -451,5 +478,39 @@ mod tests {
         assert_eq!(storage.list_recent_manga_progress(5).unwrap().len(), 1);
         storage.clear_manga_progress(30013, "ch-10").unwrap();
         assert!(storage.list_recent_manga_progress(5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn schema_version_propagates_sqlite_errors_and_readonly_preserves_corrupt_db() {
+        let dir = std::env::temp_dir().join(format!("zenkai_ro_schema_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Read-only open fails on corrupt DB without renaming or creating backups.
+        let corrupt = dir.join("corrupt.db");
+        let raw = b"corrupt-bytes-do-not-touch".to_vec();
+        std::fs::write(&corrupt, &raw).unwrap();
+        assert!(Storage::open_file_readonly(&corrupt).is_err());
+        assert_eq!(std::fs::read(&corrupt).unwrap(), raw);
+        assert!(!corrupt.with_extension("db.corrupt.bak").exists());
+
+        // Valid DB schema_version() returns current schema version and propagates SQL errors
+        // if schema_migrations is replaced with an unreadable/incompatible schema.
+        let valid = dir.join("valid.db");
+        let st = Storage::open_file(&valid).unwrap();
+        assert!(st.schema_version().unwrap() >= 7);
+        drop(st);
+        let ro = Storage::open_file_readonly(&valid).unwrap();
+        assert!(ro.schema_version().unwrap() >= 7);
+        drop(ro);
+
+        let mem = Storage::open_in_memory().unwrap();
+        mem.execute_raw_for_test("DROP TABLE schema_migrations; CREATE TABLE schema_migrations (version TEXT); INSERT INTO schema_migrations VALUES ('bad');");
+        assert!(
+            mem.schema_version().is_err(),
+            "incompatible schema_migrations query error must propagate, not coerce to 0"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

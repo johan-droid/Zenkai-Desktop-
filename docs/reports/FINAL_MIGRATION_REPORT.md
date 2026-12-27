@@ -1,5 +1,8 @@
 # Zenkai Desktop — Phase 8.1 Migration & Release Acceptance Report
 
+> [!NOTE]
+> **Historical / Superseded:** Phase 8.1 report for the earlier Iced `0.13.1` PoC (`feat/rust-poc`). Preserved for audit trail. See [docs/migration/RUST_RC_BASELINE_CHECKLIST.md](../migration/RUST_RC_BASELINE_CHECKLIST.md) for current Zenkai 2 status.
+
 **Branch:** `feat/rust-poc` | **Protected Electron Baseline:** `v1.1.1` (`ce68f2ace6d0d96e4a729b9bffd66bc459225dc1`, `main`, `0` lines touched in `src/` or `tests/`)  
 **Toolchain:** `rustc 1.98.1` / `cargo 1.98.1` | **UI Framework:** Iced `0.13.1` | **Media:** `libmpv 2.2.0` | **GPU:** `wgpu 23.0` (Vulkan `RADV RENOIR`)  
 **Date:** `2026-12-07` | **Audits:** [PHASE_7_1_INDEPENDENT_ACCEPTANCE.md](./PHASE_7_1_INDEPENDENT_ACCEPTANCE.md) · [PHASE_8_1_ACCEPTANCE.md](./PHASE_8_1_ACCEPTANCE.md)

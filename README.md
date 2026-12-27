@@ -1,517 +1,241 @@
-<p align="center">
-  <img src="public/logo.png" alt="Zenkai Official Trademark Logo" width="128" height="128" style="border-radius: 28px; box-shadow: 0 12px 36px rgba(0,0,0,0.4);" />
-</p>
+# Zenkai Desktop
 
-<h1 align="center">Zenkai Desktop</h1>
+**Version:** `1.3.0` (Zenkai 2 — Rust-native desktop architecture)
+**Canonical Branch:** `main` (`6fbef862c42b7c1e63c54391450239deb5420b2f` — doc update over CI-qualified code baseline `905eacce4d7378ee0116706c603c4c3695bdf194`)
+**License:** `UNLICENSED` (proprietary)
 
-<p align="center">
-  <strong>The premier, standalone desktop application for Zenkai</strong><br />
-  Watch anime online in HD with English Sub &amp; Dub, stream movies, and read manga &amp; novels in one sleek native application.
-</p>
+Zenkai Desktop wraps the shared **React 19** Zenkai web application in a cross-platform desktop runtime for anime, movies/TV, manga, and local light novels. The repository currently houses **both** runtimes side by side during the final qualification phase of the Zenkai 2 migration:
 
-<p align="center">
-  <a href="https://github.com/johan-droid/Zenkai-Desktop-/actions/workflows/ci.yml"><img src="https://github.com/johan-droid/Zenkai-Desktop-/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
-  <a href="https://github.com/johan-droid/Zenkai-Desktop-/actions/workflows/release.yml"><img src="https://github.com/johan-droid/Zenkai-Desktop-/actions/workflows/release.yml/badge.svg" alt="Release Workflow" /></a>
-  <a href="package.json"><img src="https://img.shields.io/github/package-json/v/johan-droid/Zenkai-Desktop-?label=version" alt="Version" /></a>
-  <a href="electron-builder.yml"><img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-purple.svg" alt="Supported Platforms" /></a>
-  <a href="tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-strict-informational.svg" alt="TypeScript Strict" /></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/license-UNLICENSED-lightgrey.svg" alt="License" /></a>
-</p>
+- **Rust-native desktop runtime (`rust/`)** — 5-crate workspace using **Tao + Wry** (WebKitGTK 4.1 on Linux, WebView2 on Windows, WKWebView on macOS), **libmpv**, **wgpu**, **SQLite v7**, and an **Ed25519-signed auto-updater**.
+- **Electron desktop shell (`src/main/`, `src/preload/`)** — Electron `45.3.2` runtime preserved intact as the fallback until controlled physical Linux qualification (M8-C) passes and Electron retirement is explicitly approved.
 
 ---
 
-## Table of Contents
+## 1. Current Release Status
 
-- [About Zenkai Desktop](#about-zenkai-desktop)
-- [Key Features](#key-features)
-- [Application Showcase & Real Screenshots](#application-showcase--real-screenshots)
-- [Installation Guide](#installation-guide)
-  - [Linux (AppImage, DEB, RPM)](#linux)
-  - [Windows (NSIS Setup & Portable Zip)](#windows)
-  - [macOS (DMG & Zip)](#macos)
-  - [Building From Source](#building-from-source)
-- [Release History & Downloads](#release-history--downloads)
-- [Update Management Engine & Active Playback Guard](#update-management-engine--active-playback-guard)
-- [System Requirements](#system-requirements)
-- [Development Setup & Quality Verification](#development-setup--quality-verification)
-- [Application Architecture](#application-architecture)
-- [Troubleshooting & FAQ](#troubleshooting--faq)
-- [Security & Privacy Boundaries](#security--privacy-boundaries)
-- [Contributing](#contributing)
-- [License & Acknowledgements](#license--acknowledgements)
-
----
-
-## About Zenkai Desktop
-
-**Zenkai Desktop** bridges the gap between lightweight web streaming and high-fidelity desktop software. Rather than acting as a superficial web wrapper, the application runs a verified offline-first build of the authentic [Zenkai Web](https://github.com/nyyrox2/Zenkai) React 19 application locally inside an isolated Chromium sandbox. Native capabilities are managed by an Electron main process communicating through a strictly typed 9-module preload bridge.
-
-```
-┌───────────────────────────────────────────────────────────────┐
-│                    Zenkai Desktop Window                      │
-│                                                               │
-│  ┌─────────────────────────┐   ┌───────────────────────────┐  │
-│  │   DesktopSidebar        │   │  React 19 Renderer        │  │
-│  │   - Zenkai Trademark    │   │  - Discover Hero Carousel │  │
-│  │   - Nav Icons           │   │  - CinePlayer Video Core  │  │
-│  │   - Quick Search        │   │  - Manga / Novel Readers  │  │
-│  │   - Status Indicators   │   │  - Offline Catalog Cache  │  │
-│  └─────────────────────────┘   └───────────────────────────┘  │
-│                                 │ (Typed Zod-Validated IPC)   │
-│                                 ▼                             │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │       Hardened Preload Bridge (window.zenkai)           │  │
-│  └─────────────────────────────────────────────────────────┘  │
-│                                 │                             │
-│                                 ▼                             │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │   Main Process Engine (Node.js Sandbox)                 │  │
-│  │   - HLS Concurrent Downloader with AES-128 Decryption   │  │
-│  │   - Active Playback Guard & Dual-Track OTA Updater     │  │
-│  │   - Discord Rich Presence & OS Native Tray Integration  │  │
-│  └─────────────────────────────────────────────────────────┘  │
-└───────────────────────────────────────────────────────────────┘
-```
-
-### Native Desktop vs. Online Services Boundary
-
-| Capability | Execution Model | Architectural Implementation |
+| Track / Target | Status | Evidence & Notes |
 |---|---|---|
-| **HLS Stream Downloader** | **Desktop Native** | Concurrent segment streaming with resumable `.part` file buffering, in-memory AES-128 decryption, and automatic `.srt` subtitle embedding. |
-| **Active Playback Guard** | **Desktop Native** | Monitors media playback state globally; automatically defers background downloads, update prompts, and restarts while video is playing. |
-| **Dual-Track Updater** | **Desktop Native** | Independent OTA frontend updates with 5-second canary health checks & instant rollback + native runtime auto-updater via GitHub Releases. |
-| **Discord Rich Presence** | **Desktop Native** | IPC-driven live activity status broadcasting show title, episode number, elapsed time, and posters directly to Discord. |
-| **System Tray & Hotkeys** | **Desktop Native** | OS tray integration with quick actions (Play/Pause, Show/Hide, Quit) and window state persistence. |
-| **Anime Catalog Discovery** | **Online API + Scraped Fallback** | AniList GraphQL query engine with resilient pre-scraped home and catalog datasets for 100% offline and rate-limit resilience. |
-| **Stream Resolvers** | **Online API** | Deterministic multi-server resolver (MegaPlay, Vidstream, FlixCloud, AnimeSalt, ACDN) with canonical ID mapping. |
-| **Cloud Library Sync** | **Online API** | Supabase authentication, watch party synchronization, and AniList OAuth2 progress tracking. |
+| **M8-B Automated CI (`905eacce`)** | **PASS (11/11 jobs)** | `CI` (`52101579427`: 2/2), `QA — Main Branch Integration` (`52101579492`: 3/3), `Rust Native CI` (`52101579511`: 6/6, incl. Updater E2E 42/42 & Linux packaging 33/33). |
+| **Linux (Ubuntu / Pop!_OS 24.04 x86_64)** | **Tier 1 — CI Verified, Physical QA Pending** | `.deb`, `.tar.gz`, and `-devtrust.AppImage` built and smoke-tested in CI (`libc6 >= 2.39`). Physical desktop M8-C (GUI, GPU, libmpv, tray, notifications, sleep/wake, live OAuth, signed OTA) is pending. |
+| **Windows 10/11 (x86_64 MSVC)** | **Preview — CI Compile/Test Verified** | 162/162 Rust tests & portable ZIP smoke checks passed in CI (`52101579511`). Missing `CreateMutexW` unit tests, Windows URI handler, named-pipe deep-link forwarding, tray, power events, and `.rc` icon/manifest embedding. |
+| **macOS (ARM64)** | **Deferred** | 169/169 Rust tests & release build passed in CI (`52101579511`). Opt-in only in `rust-release.yml` (`include_macos: false` by default). |
+| **Electron Shell (`v*` releases)** | **Preserved Fallback** | Retained intact until M8-C passes and retirement is explicitly authorized. |
+| **Signed Production Rust Release (`rust-v*`)** | **Not Yet Published** | GitHub Actions signing key/var names are configured, but no published production-signed `rust-v*` manifest has been verified end-to-end yet. |
 
 ---
 
-## Key Features
+## 2. Key Features
 
-### 🌟 Discovery & Catalog Browsing
-- **AniList GraphQL Engine**: Instant access to seasonal populars, trending titles, genre filtering, studio information, and community ratings.
-- **Scraped Fallback Architecture**: Bundled authentic fallback catalog ensuring discovery shelves, hero carousel, and latest episodes never display 403 or server error states.
-- **Search Modal (`Ctrl+K`)**: Rapid debounced search across thousands of titles with keyboard navigation.
-- **Spotlight Cards & Carousels**: Featured anime spotlights with hover-responsive 3D perspective tilt.
-
-### 🎬 CinePlayer Playback Engine
-- **Hardware-Accelerated HLS**: Adaptive bitrate video streaming (1080p, 720p, 480p, 360p) with seamless server failover.
-- **Anime4K WebGPU Neural Upscaler**: Local GPU shader pipeline upscaling anime footage to crisp 4K fidelity in real time.
-- **OctoSub ASS/SSA Subtitle Parser**: WebGL-rendered styled subtitles with karaoke typesetting, font embedding, and positioning, alongside standard SRT and WebVTT tracks.
-- **Multi-Track Audio**: Switch between Japanese Original (Sub) and English/Regional Dubs directly in the player.
-- **Spatial & TV Mode Navigation**: Full D-Pad remote and keyboard shortcut navigation (`useSpatialNav`) for home-theater setups.
-- **Picture-in-Picture (PiP)**: Native always-on-top floating player window.
-
-### ⚡ Resilient Offline Download Manager
-- **Concurrent Queue**: Multi-connection downloader supporting up to 3 active concurrent jobs with auto-throttling.
-- **Resumable Segments (`.part`)**: Network interruptions, sleep modes, or app restarts resume from the exact last verified segment.
-- **In-Memory AES-128 Processing**: Decryption keys and vectors are processed strictly in RAM and never written to disk in unencrypted intermediate files.
-- **Automated Subtitle Pairing**: Fetches and embeds matching `.srt` or `.ass` subtitle files beside downloaded media (`<title>.ep<num>.<lang>.srt`).
-- **Taskbar Progress Indicator**: Synchronizes real-time download completion percentage with the OS taskbar badge.
-
-### 📖 Integrated Manga & Novel Readers
-- **Manga Reader**: Continuous vertical webtoon scroll, single/double page reading, chapter caching, and reading progress synchronization.
-- **Novel Reader**: Clean typography reflow engine with customizable font families, sizes, night modes, and chapter indexes.
-
-### 📺 Movies, TV & Watch Parties
-- **Movies & TV Section**: TMDB-backed metadata, season indexes, and embed servers for western films and series.
-- **Watch Parties & Calls**: WebRTC voice rooms and Supabase real-time watch sessions with synchronized playback.
-
-### ⚙️ Native Desktop Settings & Playback Health Center
-- **Release Channel Switching**: Toggle between `Stable` (verified releases with canary rollouts) and `Beta` (bleeding-edge server adapters).
-- **Playback Health Center**: Real-time diagnostic latency probes to AniList GraphQL API, GitHub Releases, and Cloud CDN.
-- **Storage Management**: Visual download directory display with one-click native file-manager folder opener.
+- **Unified React 19 UI (39 pages)** — Browse/Discover, Details, Anime/Movie Watch Player, Manga Reader (`Single`/`Strip`/`Double`, `LTR`/`RTL`, zoom), Local Novel Reader, Downloads, Schedule, Watchlist, Ascension, Community, and Settings.
+- **Typed IPC Bridge (`window.zenkai`)** — Rust bridge decomposed into `app/`, `runtime/`, `platform/`, and `bridge/` with typed `IpcCommand` dispatch, origin authorization, structured `BridgeIpcError` codes, correlation IDs, and cancellable in-flight requests (`TaskSupervisor`).
+- **Native Playback & Downloads (`zenkai-media`)** — Dynamic `libmpv` loading (with software fallback), SRT/ASS subtitle parsing/sanitization, and SSRF-guarded HTTP/HLS downloading with `206` `Content-Range` validation, `.part` resume, retry/backoff, and startup interrupted-download recovery.
+- **GPU Capability Policy & Shaders (`zenkai-gpu`)** — `wgpu 23.0` Anime4K preset shaders (`Fast/CNNx2M`, `Denoise`, `ModeA/B/C/AA`) and honest capability/metrics policy (`policy.rs`) with automatic software fallback. *(See [Known Limitations](#13-known-limitations--technical-debt) regarding `libmpv` `"sw"` frame copy.)*
+- **SQLite Persistence (`zenkai-core`)** — Bundled SQLite schema v7 (`WAL`, `foreign_keys = ON`, `PRAGMA quick_check`) with corruption-only recovery (sidecar `-wal`/`-shm` preserved, collision-safe `.bak`) and `VACUUM INTO` backups.
+- **Offline Fallback Integrity** — Connects to live upstream APIs and falls back to authentic bundled catalog snapshots (`public/home-data.json`, `public/anime-mapping.json`) rather than synthetic mocks.
 
 ---
 
-## Application Showcase & Real Screenshots
+## 3. Screenshots
 
-All screenshots below are authentic captures from the actual running **Zenkai Desktop** application window (1280x800 resolution) with live media and catalogue content populated:
+Captures from the application QA suite (`qa/screenshots/`):
 
-### 1. Home / Discover Screen
-Featuring the persistent collapsible `DesktopSidebar` with the official Zenkai trademark logo, spotlight hero carousel, trending anime rows, continue-watching tracker, and latest released episodes.
+| Home & Discover | Watch Player |
+|---|---|
+| ![Zenkai Home](qa/screenshots/02-anime-home.png) | ![Zenkai Watch Player](qa/screenshots/07-watch-player.png) |
 
-<p align="center">
-  <img src="docs/screenshots/01-home.png" alt="Zenkai Desktop Home Screen" width="100%" />
-</p>
+| Desktop Settings & Updates | Manga Reader |
+|---|---|
+| ![Zenkai Settings](qa/screenshots/03-desktop-settings.png) | ![Zenkai Manga Reader](qa/screenshots/12-manga-reader.png) |
 
----
-
-### 2. Anime Catalog & Filtering Grid
-Comprehensive catalogue exploration powered by AniList GraphQL with genre filtering, release year, season, media format, and sort order controls.
-
-<p align="center">
-  <img src="docs/screenshots/02-browse.png" alt="Zenkai Desktop Browse Screen" width="100%" />
-</p>
+Additional historical captures are indexed in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
 ---
 
-### 3. Anime Details & Episode Selector
-Full show overview for *One Piece* (ID: 21), including banner artwork, synopsis, rankings, character carousels, related franchises, recommendations, and episode list.
+## 4. Architecture Overview
 
-<p align="center">
-  <img src="docs/screenshots/03-details.png" alt="Zenkai Desktop Details Screen" width="100%" />
-</p>
-
----
-
-### 4. Desktop Settings & Playback Health Center
-Native desktop configuration hub featuring release channel selection (`Stable` vs `Beta`), manual update check, active playback protection status, download storage path viewer, and live API latency telemetry.
-
-<p align="center">
-  <img src="docs/screenshots/04-desktop-settings.png" alt="Zenkai Desktop Settings Screen" width="100%" />
-</p>
-
----
-
-### 5. Manga Reader & Catalog
-Integrated manga reader with vertical webtoon scrolling, single-page reading mode, chapter caching, and reading progress synchronization.
-
-<p align="center">
-  <img src="docs/screenshots/05-manga.png" alt="Zenkai Desktop Manga Screen" width="100%" />
-</p>
-
----
-
-### 6. Movies & TV Series
-TMDB-backed catalog integration for western cinema and television series with multi-source server resolution and season browsing.
-
-<p align="center">
-  <img src="docs/screenshots/06-movies.png" alt="Zenkai Desktop Movies Screen" width="100%" />
-</p>
-
----
-
-## Release Downloads & Checksums
-
-### Latest Release
-
-Download the newest packages from **[GitHub Releases → latest](https://github.com/johan-droid/Zenkai-Desktop-/releases/latest)**.
-
-| Platform | Format | Asset name |
-|---|---|---|
-| **Linux** | AppImage (`x86_64`) | `Zenkai-Desktop-<version>-x86_64.AppImage` |
-| **Linux** | Debian / Ubuntu (`.deb`) | `Zenkai-Desktop-v<version>-Linux-x64.deb` |
-| **Linux** | Fedora / RHEL (`.rpm`) | `Zenkai-Desktop-v<version>-Linux-x64.rpm` |
-| **Windows** | NSIS Setup (`x64`) | `Zenkai-Desktop-Setup-<version>-x64.exe` |
-| **Windows** | Portable (`.zip`) | `Zenkai-Desktop-v<version>-Windows-x64-Portable.zip` |
-
-*Cryptographic manifest:* `SHA256SUMS.txt` in the same release. Update metadata: `latest-linux.yml` (Linux) and `latest.yml` (Windows).
-
----
-
-## Installation & Packaging Documentation
-
-Comprehensive technical documentation is maintained under [`docs/releases/`](docs/releases/):
-
-- 📖 **[Installation & User Guide](docs/releases/INSTALLATION_GUIDE.md)**: Linux AppImage and Windows NSIS installation, system requirements, troubleshooting, and verification.
-- 🏗️ **[Packaging Architecture Specification](docs/releases/PACKAGING_ARCHITECTURE.md)**: Hardened ASAR layout, native ONNX Runtime unpack rules, desktop integration, and security controls.
-- 🛡️ **[Production Data Integrity & Zero-Mock Audit](docs/releases/PRODUCTION_DATA_INTEGRITY_AUDIT.md)**: Evidence-backed certification of zero mock data, real API connectivity, and authentic fallback resilience.
-- 📋 **[Packaging Baseline & Readiness Audit](docs/releases/PACKAGING_BASELINE_AUDIT.md)**: Complete dependency classification, toolchain baseline, and platform profiles.
-- ⚙️ **[Building & Compilation Guide](docs/releases/BUILDING.md)**: Step-by-step instructions for building, testing, and packaging from source.
-- 🧹 **[Uninstallation & Data Preservation Architecture](docs/releases/UNINSTALL_AND_DATA_PRESERVATION.md)**: Transparent documentation of what the uninstaller removes vs. what user data is preserved.
-- ✅ **[Release Quality Gates Checklist](docs/releases/RELEASE_CHECKLIST.md)**: Complete status of all six quality gates (Gate A through Gate F).
-
----
-
-## Installation Guide
-
-### Linux
-
-#### Option A: AppImage (Recommended for all distributions)
-The AppImage is fully self-contained and requires no installation privileges:
-```bash
-# 1. Make executable
-chmod +x Zenkai-Desktop-<version>-x86_64.AppImage
-
-# 2. Run
-./Zenkai-Desktop-<version>-x86_64.AppImage
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│                   Shared React 19 Frontend (39 pages)                │
+│         src/renderer/src/  •  React Router v7  •  Tailwind v4        │
+└───────────────────┬──────────────────────────────────┬───────────────┘
+                    │ window.zenkai (shared contract)  │
+         ┌──────────▼───────────┐           ┌──────────▼───────────┐
+         │ Rust Desktop Runtime │           │ Electron Shell       │
+         │ (rust/crates/*)      │           │ (preserved fallback) │
+         │                      │           │                      │
+         │ zenkai-ui            │           │ src/main/            │
+         │  • Tao + Wry host    │           │ src/preload/         │
+         │  • IPC bridge        │           │ server/*.js          │
+         │  • TaskSupervisor    │           │ electron-updater     │
+         │  • Platform hooks    │           └──────────────────────┘
+         │ zenkai-core          │
+         │  • SQLite v7 + bak   │
+         │  • SSRF / URI / SHA  │
+         │  • Ed25519 updater   │
+         │  • OS keyring        │
+         │ zenkai-api           │
+         │  • Resilient clients │
+         │ zenkai-media         │
+         │  • libmpv + download │
+         │ zenkai-gpu           │
+         │  • wgpu + policy     │
+         └──────────────────────┘
 ```
 
-#### Option B: Debian / Ubuntu Package (`.deb`)
-```bash
-sudo dpkg -i Zenkai-Desktop-*-Linux-x64.deb
-sudo apt-get install -f  # Resolve any missing desktop dependencies
-```
+| Directory | Role |
+|---|---|
+| `rust/crates/zenkai-core/` | SQLite v7 storage, Electron importer, SSRF/path/URI/SHA security, Ed25519 updater, OS keyring, Discord RPC, single-instance lock |
+| `rust/crates/zenkai-api/` | External API clients (AniList, TMDB, Movies, Manga, Novel, Extensions, Auth, Social, Schedule, Shield) and HTTP resilience |
+| `rust/crates/zenkai-media/` | Dynamic `libmpv` playback engine, SRT/ASS subtitle parser/sanitizer, HTTP/HLS downloader |
+| `rust/crates/zenkai-gpu/` | `wgpu 23.0` Anime4K shader pipeline and GPU enhancement policy/metrics |
+| `rust/crates/zenkai-ui/` | Tao + Wry desktop host, modular IPC bridge (`app/`, `runtime/`, `platform/`, `bridge/`), novel parser, binary entry point |
+| `src/renderer/` | Shared React 19 + TypeScript UI bundled into `out/renderer/` |
+| `src/main/`, `src/preload/`, `src/shared/` | Preserved Electron shell and cross-process IPC contracts (`IpcContract` & `RustIpcContract`) |
+| `server/` | 16 standalone Node streaming/metadata resolvers and SSRF helpers (used by Electron/local proxy) |
+| `services/update-control/` | Dormant isolated backend microservice for rollout governance (not wired into `rust/` or CI) |
+| `qa/`, `tests/` | QA registries (`37` features, `59` components, `20` gates), Vitest suites, and Playwright Electron E2E specs |
 
-#### Option C: Fedora / RHEL Package (`.rpm`)
-```bash
-sudo rpm -Uvh Zenkai-Desktop-*-Linux-x64.rpm
-```
-
----
-
-### Windows
-
-#### Option A: Interactive NSIS Setup (`.exe`)
-1. Download `Zenkai-Desktop-Setup-<version>-x64.exe` from [Releases](https://github.com/johan-droid/Zenkai-Desktop-/releases/latest).
-2. Run the installer and select your destination directory (default: `%LOCALAPPDATA%\Programs\Zenkai`).
-3. The installer creates desktop and Start Menu shortcuts, associates `.zenkaits` files, and registers the `zenkai://` protocol.
-4. Launch **Zenkai Desktop** from the Start Menu or Desktop shortcut.
-
-#### Option B: Standalone Portable (`.zip`)
-1. Download `Zenkai-Desktop-*-Windows-x64-Portable.zip`.
-2. Extract the archive to any desired folder.
-3. Double-click `Zenkai.exe` to run immediately with zero system modifications.
+See [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md) and [docs/architecture/ELECTRON_ARCHITECTURE.md](docs/architecture/ELECTRON_ARCHITECTURE.md) for details.
 
 ---
 
-### macOS
+## 5. Platform Support Summary
 
-1. Download `Zenkai-Desktop-*-macOS-universal.dmg`.
-2. Open the disk image and drag **Zenkai** into your `/Applications` folder.
-3. Launch Zenkai from Launchpad or Spotlight.
+The **single authoritative platform-support matrix** lives in [docs/migration/RUST_PLATFORM_SUPPORT_SCOPE.md](docs/migration/RUST_PLATFORM_SUPPORT_SCOPE.md). High-level snapshot:
+
+- **Tier 1 (Primary) — Linux (Ubuntu / Pop!_OS 24.04+):** CI `52101579511` **171/171 PASS**, `.deb` / `.tar.gz` / `-devtrust.AppImage` smoke-tested; physical M8-C pending.
+- **Tier 2 (Preview) — Windows 10/11 (x64 MSVC):** CI `52101579511` **162/162 PASS** & portable ZIP smoke-tested; missing `CreateMutexW` unit tests, URI handler, named-pipe deep-link forwarding, tray, power events, and `.rc` embedding.
+- **Deferred — macOS (ARM64):** CI `52101579511` **169/169 PASS**; opt-in only (`include_macos: false` in `rust-release.yml`).
+- **Global shortcuts:** Explicitly unsupported (`UnsupportedSession`) on all platforms.
 
 ---
 
-### Building From Source
+## 6. Technology Stack
 
-You can compile and package the application directly from source:
+- **Rust workspace (`1.3.0`, Edition 2021):** `tao 0.38`, `wry 0.58`, `wgpu 23.0`, `tokio 1.42`, `reqwest 0.12` (`rustls-tls`), `rusqlite 0.43` (`bundled`), `ed25519-dalek 3.0`, `keyring 3.6`, `libloading 0.8`, `getrandom 0.4`, `serde`, `thiserror 2.0`, `tracing`, `zbus 4.4` (Linux), `webkit2gtk 3.1` / `cairo-rs 0.22` (Linux).
+- **Frontend & Tooling (`1.3.0`):** React `19.3.1`, React Router `7.18.5`, TypeScript `7.0.2`, Vite `8.3.8`, Tailwind CSS `4.3.5`, Framer Motion `14.14.0`, `hls.js 1.7.4`, `anime4k-webgpu 1.0.0`, `@supabase/supabase-js 2.119.0`, `zod 4.6.7`, Vitest `5.1.0`, Playwright `1.65.1`, ESLint `10.15.0`.
+- **Preserved Electron Shell:** Electron `45.3.2`, `electron-vite 6.0.0`, `electron-builder 26.18.0`, `electron-updater 6.8.11`, `@xhayper/discord-rpc 1.5.1`.
+
+---
+
+## 7. Prerequisites
+
+- **Rust toolchain** (stable, with `rustfmt` and `clippy`).
+- **Node.js 22.x+** and **pnpm 12.x+**.
+- **Linux runtime/build libraries (Ubuntu / Pop!_OS 24.04+, `libc6 >= 2.39`):**
+  `libwebkit2gtk-4.1-0`, `libjavascriptcoregtk-4.1-0`, `libsoup-3.0-0`, `libgtk-3-0t64`, `libglib2.0-0t64`, `libcairo2`, `libgdk-pixbuf-2.0-0`, `libdbus-1-3`, `libwayland-client0`, `libxkbcommon0`, `libx11-6`, `libfontconfig1`, `libmpv2` (plus optional `libvulkan1`, `mesa-vulkan-drivers` for Vulkan GPU discovery).
+  For compilation, install the corresponding `-dev` headers (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libmpv-dev`, etc.).
+- **Windows builds:** MSVC toolchain + pinned `libmpv-2.dll` (tag `20261210`, SHA-256 verified in CI).
+
+---
+
+## 8. Quick Start (Local Development)
 
 ```bash
-# 1. Clone the repository
 git clone https://github.com/johan-droid/Zenkai-Desktop-.git
 cd Zenkai-Desktop-
 
-# 2. Install dependencies
+# Install JS dependencies
 pnpm install --frozen-lockfile
 
-# 3. Build application bundle
+# Build frontend & Electron bundles (does not launch a window)
 pnpm build
 
-# 4. Package for your platform
-pnpm dist:linux   # Generates AppImage in dist/linux/ and release/
-pnpm dist:win     # Generates NSIS exe in dist/windows/ and release/
+# Headless Rust workspace checks
+cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+env -u DBUS_SESSION_BUS_ADDRESS cargo test --manifest-path rust/Cargo.toml --workspace --no-fail-fast
+
+# Frontend quality & test checks
+pnpm typecheck && pnpm lint && pnpm release:check && pnpm qa:registry && pnpm test
 ```
+
+> **Note:** Interactive GUI launch commands (`pnpm dev`, running `zenkai-ui` / Electron binaries, or `pnpm e2e`) open desktop windows / Xvfb sessions. See [docs/development/SETUP.md](docs/development/SETUP.md) and [docs/development/COMMANDS.md](docs/development/COMMANDS.md).
 
 ---
 
-## Release History & Downloads
+## 9. Build, Packaging & Release Pipelines
 
-Official binary packages are published on the GitHub Releases page:
+Release tracks are strictly separated by tag prefix (via `scripts/release-version.mjs`):
 
-👉 **[Zenkai Desktop GitHub Releases](https://github.com/johan-droid/Zenkai-Desktop-/releases)**
-
-### Verified Release History
-
-| Release Tag | Status | Date | Highlights |
+| Track | Tag Prefix | Workflow | Artifacts |
 |---|---|---|---|
-| **`v1.0.4`** | Latest | Nov 18, 2026 | Version is shown in About, single authoritative version source, tag-driven cross-platform release pipeline. |
-| **`v1.0.3`** | Stable | Nov 18, 2026 | Update checks always resolve the newest release; rate limits no longer reported as up to date. |
-| **`v1.0.2`** | Stable | Nov 18, 2026 | Movie and TV playback restored (`vidsrc.su` default server), dead movie hosts hidden. |
-| **`v1.0.1`** | Stable | Nov 18, 2026 | Direct anime servers restored in the packaged AppImage; embed pop-ups contained. |
-| **`v0.0.1`** | Certified Production | Nov 15, 2026 | Production packaging for Linux AppImage & Windows NSIS Setup, Zenkai Vision GPU AI upscaling, offline downloads manager, zero mock data policy. |
+| **Rust 2.0** | `rust-v<version>` (`node scripts/release-version.mjs --rust`) | `.github/workflows/rust-release.yml` | Linux: `zenkai-desktop-rust_<ver>_amd64.deb`, `zenkai-desktop-rust-<ver>-linux-x86_64.tar.gz`<br>Windows: `zenkai-desktop-rust-<ver>-windows-x64.zip`<br>macOS *(opt-in `include_macos: true`)*: `zenkai-desktop-rust-<ver>-macos-arm64.tar.gz` |
+| **Rust CI (devtrust)** | push / PR | `.github/workflows/rust-ci.yml` | Also builds & smoke-tests `Zenkai-Desktop-<ver>-x86_64-devtrust.AppImage` using pinned `appimagetool 1.9.0` |
+| **Electron (legacy)** | `v<version>` (`pnpm release:version`) | `.github/workflows/release.yml` | `Zenkai-Desktop-<ver>-x86_64.AppImage`, `.deb`, `.rpm`, NSIS Setup `.exe`, Portable `.zip`, `latest*.yml`, `SHA256SUMS.txt` |
 
-> [!NOTE]
-> Every published release includes cryptographic SHA-256 checksums in `SHA256SUMS.txt` for binary verification.
-
----
-
-## Update Management Engine & Active Playback Guard
-
-Zenkai Desktop implements an enterprise-grade dual-track update mechanism designed to keep the user experience seamless:
-
-```mermaid
-flowchart LR
-    subgraph Detection["Update Detection"]
-        Poll["6h Jittered Poll"] --> Check["GitHub Releases API"]
-        User["User Check"] --> Check
-    end
-
-    subgraph Guard["Active Playback Guard"]
-        Check --> Playing{"Is Video Playing?"}
-        Playing -->|Yes| Defer["Defer Downloads & Prompts"]
-        Playing -->|No| Notify["Display Notification / Badge"]
-    end
-
-    subgraph Execution["Execution Track"]
-        Notify --> Type{"Update Type"}
-        Type -->|OTA Frontend| OTA["Stage -> 5s Canary Health Check"]
-        Type -->|Native Windows / AppImage| AU["electron-updater Background Staging"]
-        Type -->|Native Linux DEB / RPM| DL["Direct Download to Downloads Folder"]
-    end
-```
-
-### 1. Active Playback Guard
-- Globally monitors `<video>` playback events in the renderer.
-- If media is playing, the updater **never** displays intrusive popups, downloads heavy packages, or interrupts playback with restarts.
-- Update actions are deferred until playback ceases.
-
-### 2. Over-The-Air (OTA) Canary Health Check & Rollback
-- Frontend updates are staged in `userData/renderer-updates/staged` and activated atomically into `active`.
-- Upon launch, the new build is monitored for 5 seconds. If a fatal crash (`render-process-gone`) or load failure occurs, the engine automatically rolls back to the previous snapshot or the bundled baseline.
-
-### 3. In-App Update Notification
-- When a newer stable release is detected, a polished glass popup (bottom-right, never modal) shows the installed vs. available version, the release date, and a short "What's new" summary.
-- Actions: **Update Now** (guarded download), **Later** (remembered per version, so a declined release never re-prompts), and **View Release Notes**.
-- Download progress, verification, error/retry, and restart states render in the same card. Details: [`docs/IN-APP-UPDATE-UX.md`](docs/IN-APP-UPDATE-UX.md), [`docs/UPDATE-SYSTEM.md`](docs/UPDATE-SYSTEM.md).
-
-### 4. Linux Package Direct-to-Downloads
-- For native Linux package users (`.deb` / `.rpm`), the application avoids fragile system-file overwrites.
-- Clicking "Download Update" streams the installer directly into the user's `Downloads` folder, with one-click file manager highlighting when finished.
-
----
-
-## System Requirements
-
-| Specification | Minimum Requirement | Recommended Specification |
-|---|---|---|
-| **Operating System** | Linux (Ubuntu 20.04+, Debian 11+, Fedora 36+, Arch)<br>Windows 10 / 11 (64-bit)<br>macOS 12.0+ (Monterey or newer) | Linux (Ubuntu 22.04+ / Arch Linux)<br>Windows 11 (64-bit)<br>macOS 14.0+ (Sonoma) |
-| **Processor (CPU)** | 64-bit Dual-Core x86_64 or ARM64 | Modern Quad-Core Processor or Apple Silicon (M1/M2/M3) |
-| **Memory (RAM)** | 2 GB RAM (350 MB idle footprint) | 4 GB–8 GB RAM (for Anime4K WebGPU neural upscaling) |
-| **Graphics (GPU)** | OpenGL 3.3 / DirectX 11 compatible | Dedicated GPU or Apple Silicon supporting **WebGPU** |
-| **Storage Space** | 250 MB for installation | 10 GB+ free space for offline anime episode downloads |
-| **Network** | 5 Mbps broadband for 720p streaming | 25+ Mbps high-speed internet for 1080p stream resolution |
-
----
-
-## Development Setup & Quality Verification
-
-### Prerequisites
-- **Node.js**: `22.x` (LTS)
-- **pnpm**: `12.x`
-- **Git**: Modern git client
-
-### Verification Commands
+Local Linux development package build (uses `ZENKAI_UPDATE_ALLOW_DEV_KEY=1`, no root required):
 
 ```bash
-# 1. Install exact frozen dependencies
-pnpm install --frozen-lockfile
-
-# 2. Launch local development environment with hot-reloading
-pnpm dev
-
-# 3. Type check all TypeScript source files
-pnpm typecheck
-
-# 4. Run strict ESLint verification
-pnpm lint
-
-# 5. Run Vitest unit & integration test suite (109 tests)
-pnpm test
-
-# 6. Run T4 Preload Bridge Contract Check (5 assertions)
-node scripts/t4-bridge-check.mjs
-
-# 7. Run T3 Security Sandbox Check (5 assertions)
-node scripts/t3-security-check.mjs
-
-# 8. Scrape authentic website fallback data
-node scripts/scrape-zenkai-home.mjs
-
-# 9. Capture real application showcase screenshots
-node scripts/capture-real-screenshots.mjs
-
-# 10. Full production build (SSR main + preload + client renderer)
 pnpm build
+bash rust/scripts/package_linux.sh
 ```
 
----
-
-## Application Architecture
-
-```mermaid
-flowchart TD
-    subgraph Main_Process["Electron Main Process (Node.js Sandbox)"]
-        APP["App Lifecycle & Single Instance Lock"]
-        WIN["BrowserWindow (Sandboxed, ContextIsolated)"]
-        DL["HLS Download Manager (Resumable .part)"]
-        UP["Dual-Track Updater (Active Playback Guard)"]
-        RPC["Discord Rich Presence"]
-        TRAY["System Tray & Power Monitor"]
-        SEC["Security & Header Normalization"]
-    end
-
-    subgraph Preload["Preload Isolated Bridge (contextBridge)"]
-        BRIDGE["window.zenkai (9 Sanctioned API Modules)"]
-    end
-
-    subgraph Renderer["Chromium Renderer Process (React 19)"]
-        ROUTER["HashRouter / React Router 7"]
-        PAGES["36 Pages (Home, Browse, Details, Manga, Novel, Profile)"]
-        CINE["CinePlayer (HLS.js + WebGPU Anime4K + ASS Subtitles)"]
-        SETTINGS["Desktop Settings & Playback Health Center"]
-    end
-
-    WIN --> Preload
-    Preload --> Renderer
-    Renderer <-->|Zod-Validated Typed IPC| BRIDGE
-    BRIDGE <--> Main_Process
-```
-
-### Architecture Highlights
-- **Main Process (`src/main/`)**: Handles window creation, native download streaming, HLS decryption, Discord RPC, system tray, and auto-update scheduling.
-- **Preload Bridge (`src/preload/index.ts`)**: Strictly exposes 9 sanctioned modules on `window.zenkai` via `contextBridge`. Direct access to `ipcRenderer`, `process`, or Node built-ins is completely blocked.
-- **Renderer (`src/renderer/`)**: Bundled React 19 single-page application with Tailwind CSS v4 styling, Lucide icons, and WebGL/WebGPU shaders.
-- **Anti-Cross-Title Resolver (`server/mapping.js` & `src/renderer/src/lib/servers.ts`)**: Resolves canonical AniList IDs to provider slugs deterministically, eliminating mismatched stream playback.
-- **Experimental Native Rust Workspace (`rust/`)**: `zenkai-core`, `zenkai-api`, `zenkai-media`, `zenkai-gpu`, and `zenkai-ui` provide an in-progress native Iced + `libmpv` + `wgpu` implementation alongside Electron. **Electron `v1.1.1` remains the production application**; see [`docs/reports/CONSOLIDATED_REMEDIATION_REGISTER.md`](docs/reports/CONSOLIDATED_REMEDIATION_REGISTER.md) for current readiness and blockers.
+Note: `rust-release.yml` enforces an exact-commit CI gate (`actions: read`) on `TAG_SHA` and does **not** yet include a production AppImage packaging step.
 
 ---
 
-## Troubleshooting & FAQ
+## 10. Testing & Verification
 
-### Video Fails to Play or Keeps Buffering
-- **Cause**: The active upstream stream provider (e.g. MegaPlay) may be experiencing temporary rate limits or DDoS mitigation.
-- **Solution**: Click the **Server** selector inside `CinePlayer` and choose an alternate provider (e.g. **Vidstream**, **FlixCloud**, or **AnimeSalt**).
+Latest verified headless totals:
 
-### High CPU Usage During Playback
-- **Cause**: Software video decoding or CPU-based shader fallback.
-- **Solution**: Open **Profile → Desktop & Updates** and verify that **Hardware Accelerated Decoding** is enabled. If your device has an older integrated GPU, disable **AI Upscale** in player settings.
-
-### Linux AppImage Fails to Launch
-- **Cause**: Missing execution permissions.
-- **Solution**: Run `chmod +x Zenkai-Desktop-*.AppImage` in your terminal, then launch `./Zenkai-Desktop-*.AppImage`.
-
-### Downloads Pause or Disappear After Interruption
-- **Cause**: Interrupted network connection or system sleep.
-- **Solution**: Zenkai Desktop automatically saves partial `.part` chunks. Simply relaunch the application; pending downloads will automatically resume from the last segment.
-
-### Update Was Not Installed Immediately
-- **Cause**: The **Active Playback Guard** detected media playing and deferred the restart to prevent disrupting your watch session.
-- **Solution**: Once your episode finishes, open **Profile → Desktop & Updates** and click **Restart & Install**.
+- **Rust workspace (local, Linux):** **174/174 PASS** (0 failed, 0 ignored) on `main` @ `6fbef862` + uncommitted Batches 1–2 remediation edits.
+  *(CI `905eacce` reconciliation: Linux **171**, Windows MSVC **162** [`171 − 10 + 1`], macOS ARM64 **169** [`171 − 2`] — see [RUST_RC_BASELINE_CHECKLIST.md](docs/migration/RUST_RC_BASELINE_CHECKLIST.md).)*
+- **Frontend (Vitest):** **57/57 files, 403/403 tests** verified on `905eacce` (1 live remote sub-check inside `tests/unit/stream-proxy.test.ts` skips on upstream Shield HTTP 405).
+- **Environment-sensitive test:** `stremio_remote_e2e::real_remote_stremio_addon_playback_audio_video_subs_referer_switch_and_errors` passed on CI (`52101579511`) and locally with `ZENKAI_MPV_AO=null`, and the underlying `archive.wubby.tv` H.264 stream decodes non-black frames in `ffmpeg` and a direct `libmpv` probe (`1.01s`). Under live PipeWire + network latency (`1.87s` HTTP `206` Range timing), its fixed 20-iteration `poll_events(0.2)` loop can expire before the seek completes; it is preserved unmodified rather than skipped or weakened.
+- **Static & QA Gates:** `pnpm typecheck`, `pnpm lint`, `pnpm release:check` (zero-mock integrity), `pnpm qa:registry` (`37` features, `59` components, `20` gates).
+- **Pending manual qualification:** Physical Linux M8-C (GUI/Wayland/X11, `StartupWMClass`, AMD Vega GPU backends, `libmpv` playback, tray, opt-in notifications, DBus sleep/wake, live Supabase OAuth, signed OTA install/rollback).
 
 ---
 
-## Security & Privacy Boundaries
+## 11. Authentication & Supabase OAuth
 
-Zenkai Desktop enforces a strict defense-in-depth security model:
+Zenkai uses **Supabase Auth** with Google as an OAuth provider inside Supabase (no standalone Google token exchange and no embedded service-role keys):
 
-1. **Chromium Sandbox Enforcement**: `sandbox: true` and `contextIsolation: true` are mandatory on all BrowserWindows.
-2. **Zero Node.js Leaks**: `nodeIntegration: false` ensures third-party web content cannot execute system commands.
-3. **Preload Contract Lockdown**: Only 9 strictly typed APIs are bridged to the DOM.
-4. **Sanitized File Access**: All download paths and media titles are sanitized against directory traversal attacks (`../`) and illegal OS characters via `sanitizeFilename()`.
-5. **Privacy Invariant**: Zenkai Desktop contains zero telemetry trackers, third-party advertising SDKs, or analytics beacons. All watch progress is stored locally or on your own configured Supabase / AniList accounts.
-
----
-
-## Contributing
-
-We welcome community contributions! Please review our contributing guide before opening pull requests:
-
-👉 **[`CONTRIBUTING.md`](CONTRIBUTING.md)**  
-👉 **[`docs/ENGINEERING_QUALITY_GATES.md`](docs/ENGINEERING_QUALITY_GATES.md)**
-
-All submissions must pass 100% of unit tests, E2E tests, security audits, and UI consistency checks.
+- Desktop sign-in uses **Authorization Code Flow with PKCE** targeting `zenkai://auth/callback`, CSPRNG state generated via `getrandom 0.4`, and `OAuthAttemptManager` correlation.
+- The Rust desktop runtime rejects legacy token-in-URI deep links (`AuthCallback`). Electron retains legacy compatibility.
+- Session tokens are stored via `keyring 3.6` (OS keyring). If the OS keyring is unavailable, the Rust desktop runtime falls back to an **ephemeral in-memory map** rather than writing plaintext refresh tokens to `localStorage`.
+- **Action required before M8-C:** Confirm `zenkai://auth/callback` is allow-listed in the Supabase Auth Dashboard redirect configuration and verify sign-in/restore/logout live.
 
 ---
 
-## License & Acknowledgements
+## 12. Security & Privacy
 
-### License
-This repository is currently designated as `UNLICENSED` in `package.json`. All rights reserved by the repository owner (`johan-droid` / `Nyyrox`). Third-party open-source components are subject to their respective licenses.
-
-### Upstream & Ecosystem Acknowledgements
-- **[Zenkai Web](https://github.com/nyyrox2/Zenkai)**: Upstream web client design, React 19 pages, and component library.
-- **[Zenkai Android](https://github.com/Nyyrox/Zenkai)**: Feature baseline reference for mobile streaming and download architecture.
-- **[AniList GraphQL API](https://anilist.co)**: Anime catalog discovery, metadata, and community tracking.
-- **[The Movie Database (TMDB)](https://www.themoviedb.org/)**: Artwork and series metadata.
-- **[Anime4K](https://github.com/bloc97/Anime4K)**: High-quality real-time anime upscaling algorithms.
-- **[HLS.js](https://github.com/video-dev/hls.js)**: Resilient HTTP Live Streaming video engine.
-- **[Lucide Icons](https://lucide.dev/)**: Clean, accessible desktop iconography.
-- **[Tailwind CSS v4](https://tailwindcss.com/)**: Modern utility-first styling system.
+- **Context Isolation & Preload Boundary:** Electron keeps `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, and `webSecurity: true`. Rust enforces origin authorization (`is_trusted_ipc_origin`) and strict `api:fetch` path/method allow-lists.
+- **Network & File Safety:** SSRF validation on outbound requests, `Content-Range` validation on `206` downloads, HLS manifest guards (`#EXT-X-STREAM-INF`, encrypted `#EXT-X-KEY`, `#EXT-X-MAP`), path containment (`safe_join_within`), symlink checks (`validate_open_path`), and secret redaction in logs.
+- **Updater Integrity:** Detached Ed25519 manifest verification (`ed25519-dalek 3.0`), fail-closed release trust-anchor check (`E0080` panic guard without key unless `ZENKAI_UPDATE_ALLOW_DEV_KEY=1`), SHA-256/512 digest verification, durable fsync + temp cleanup, and `.prev.bak` rollback on failed health probe.
+- **GitHub Actions Signing Config:** `ZENKAI_UPDATE_PUBLIC_KEY_B64` (repository variable) and `ZENKAI_UPDATE_SIGNING_KEY_B64` (repository secret) are configured; end-to-end verification against a published `rust-v*` release manifest is still pending.
+- **Vulnerability reporting:** See [SECURITY.md](SECURITY.md).
 
 ---
 
-*Zenkai Desktop is an independent application and is not officially affiliated with AniList, TMDB, or upstream stream hosts.*
+## 13. Known Limitations & Technical Debt
+
+Verified open findings kept transparent until remediated in dedicated changes:
+
+- **SQLite / self-check:** `schema_version()` in `rust/crates/zenkai-core/src/storage.rs` swallows query errors via `.unwrap_or(0)`; `--self-check` in `zenkai-ui/src/main.rs` calls `open_file_with_recovery()` which can mutate the DB during updater health probes.
+- **Electron-to-Rust migration wiring (explicit RC restriction):** Automatic migration is **intentionally not wired** for RC, and old Electron profiles remain completely untouched. See [docs/migration/ELECTRON_MIGRATION_RC_POLICY.md](docs/migration/ELECTRON_MIGRATION_RC_POLICY.md) for the exact offline importer key matrix and excluded dynamic/`IndexedDB` keys.
+- **Downloader:** No `If-Range`/`ETag` validator on `206` resume; HLS downloads restart on retry without segment checkpoints and write raw TS bytes to `dest`; `dest.with_extension("part")` collides across extensions sharing a stem.
+- **EventBus & socket hardening:** `webview.rs` uses `mpsc::unbounded_channel` (no progress coalescing/backpressure); Unix fallback socket uses `temp_dir()/zenkai-desktop-instance.sock` with `0o600` permissions but no `SO_PEERCRED` peer-UID check.
+- **Media / GPU presentation:** `libmpv` uses the `"sw"` render API producing CPU RGBA frames copied over `/__player-frame` (not zero-copy GPU presentation). Physical GPU backend availability (Vulkan vs GL/GLES vs software) is unverified.
+- **Security hardening backlog:** `security.rs` DNS checks are per-hop without IP pinning against DNS rebinding; `shield.rs` lacks explicit 401/403 token invalidation after IP change; Electron `src/main/security.ts` has `will-navigate` without `will-redirect`.
+- **Packaging & dependencies:** `rust-release.yml` omits production AppImage generation; `dist/SHA256SUMS.txt` holds stale `0.0.1` hashes (not used by `release.yml`, which clears and recreates `dist/` cleanly via `rm -rf dist && mkdir -p dist`); `cargo audit` reports 0 vulnerabilities and 4 unmaintained transitive warnings (`paste`, `zbus_names`, `zvariant`, `zvariant_derive`).
+- **Dormant service:** `services/update-control/` has zero active references from `rust/`, `src/`, or `.github/`. Its `server.ts` now fails closed if no webhook secret is provided (removed the `"development-secret"` fallback).
+- **Upstream-preserved unused UI files:** 22 React files in `src/renderer/src/` (from upstream sync commit `7f3e25c`) have no active imports and are tree-shaken out of the production bundle; they are intentionally retained to minimize upstream sync drift (`scripts/check-upstream-sync.mjs`).
+
+---
+
+## 14. Contributing & Documentation
+
+- Read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [docs/ENGINEERING_QUALITY_GATES.md](docs/ENGINEERING_QUALITY_GATES.md) before making changes.
+- **Documentation Hub:** [docs/README.md](docs/README.md)
+- **Rust Migration Index:** [docs/migration/README.md](docs/migration/README.md)
+- **Release Process & Signing:** [docs/releases/RELEASE_PROCESS.md](docs/releases/RELEASE_PROCESS.md) · [docs/releases/RUST_SIGNING_CEREMONY.md](docs/releases/RUST_SIGNING_CEREMONY.md)
+- **GPU Architecture & Diagnostics:** [docs/gpu/README.md](docs/gpu/README.md)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+
+---
+
+## 15. License
+
+`UNLICENSED` — Proprietary. See [LICENSE](LICENSE).

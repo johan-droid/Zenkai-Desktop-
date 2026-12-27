@@ -1,5 +1,8 @@
 # Zenkai Desktop — Rust Backend Migration Final Qualification Report
 
+> [!NOTE]
+> **Historical Snapshot:** Pre-PR #17 report captured at `1a4afbe`. For the merged M8-B CI qualification (`905eacce`, 11/11 jobs PASS) and current `main` (`6fbef862`), see [RUST_RC_BASELINE_CHECKLIST.md](RUST_RC_BASELINE_CHECKLIST.md).
+
 - **Candidate Baseline:** `1a4afbe` (`main`, working tree with M0–M9 migration changes, uncommitted per policy)
 - **Version:** `1.3.0`
 - **Toolchain:** `rustc 1.98.1`, `cargo 1.98.1`, `node v24.22.1`, `pnpm 12.31.0`

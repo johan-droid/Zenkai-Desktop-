@@ -5,6 +5,7 @@ declare global {
   interface Window {
     zenkai: {
       isDesktop: true;
+      isRust?: boolean;
       platform: NodeJS.Platform;
       settings: {
         get: () => Promise<import("../../shared/settings.schema").Settings>;

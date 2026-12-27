@@ -18,7 +18,12 @@ export function createUpdateServer(config: ServerConfig = {}): {
   close: () => Promise<void>;
 } {
   const registry = config.initialRegistry || new UpdateRegistry();
-  const webhookSecret = config.webhookSecret || process.env.GITHUB_WEBHOOK_SECRET || "development-secret";
+  const webhookSecret = (config.webhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET ?? "").trim();
+  if (!webhookSecret) {
+    throw new Error(
+      "Missing required webhook secret: provide config.webhookSecret or set GITHUB_WEBHOOK_SECRET",
+    );
+  }
   const expectedRepo = config.expectedRepo || process.env.GITHUB_REPOSITORY || "johan-droid/Zenkai-Desktop-";
 
   const server = http.createServer(async (req, res) => {

@@ -2,7 +2,6 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256, Sha512};
 use std::process::Command;
-use zenkai_core::security::{verify_sha256_hex, verify_sha512_base64};
 use zenkai_core::storage::{Storage, WatchlistItem};
 use zenkai_core::updater::{
     can_install_update_now, download_and_verify_update, extract_and_validate_archive,
@@ -22,6 +21,8 @@ use zenkai_core::updater::{
 #[cfg(unix)]
 #[test]
 fn end_to_end_updater_interruption_health_rollback_and_sqlite_integrity() {
+    use zenkai_core::security::{verify_sha256_hex, verify_sha512_base64};
+
     let tmp = std::env::temp_dir().join("zenkai_p71_updater_acceptance");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();

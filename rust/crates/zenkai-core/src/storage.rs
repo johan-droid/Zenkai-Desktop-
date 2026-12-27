@@ -420,15 +420,108 @@ impl Storage {
         Ok(s)
     }
 
-    /// Opens SQLite file and quarantines corrupt database files to `<name>.corrupt.bak` before reinitializing.
+    /// Returns true only when `err` represents confirmed SQLite file corruption
+    /// (never transient I/O, permission, locking, or schema errors).
+    pub fn is_sqlite_corruption_error(err: &anyhow::Error) -> bool {
+        for cause in err.chain() {
+            if let Some(rusqlite::Error::SqliteFailure(ffi, _)) =
+                cause.downcast_ref::<rusqlite::Error>()
+            {
+                if matches!(
+                    ffi.code,
+                    rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+                ) {
+                    return true;
+                }
+            }
+            let msg = cause.to_string().to_ascii_lowercase();
+            if msg.contains("file is not a database")
+                || msg.contains("database disk image is malformed")
+                || msg.contains("sqlite quick_check failed")
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn collision_safe_corrupt_backup_path(path: &Path) -> PathBuf {
+        let base = path.with_extension("db.corrupt.bak");
+        if !base.exists() {
+            return base;
+        }
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        for n in 0..1000u32 {
+            let candidate = path.with_extension(format!("db.corrupt.{ts}.{n}.bak"));
+            if !candidate.exists() {
+                return candidate;
+            }
+        }
+        path.with_extension(format!("db.corrupt.{ts}.bak"))
+    }
+
+    /// Creates a consistent, WAL-safe SQLite snapshot at `dest` using `VACUUM INTO`.
+    pub fn backup_to_path(&self, dest: &Path) -> Result<()> {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = dest.with_extension("bak.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        let escaped = tmp.to_string_lossy().replace('\'', "''");
+        self.conn
+            .execute(&format!("VACUUM INTO '{escaped}'"), [])
+            .with_context(|| format!("SQLite VACUUM INTO {}", tmp.display()))?;
+        std::fs::rename(&tmp, dest)
+            .with_context(|| format!("renaming backup to {}", dest.display()))?;
+        Ok(())
+    }
+
+    /// Opens SQLite file and quarantines confirmed-corrupt database files to a collision-safe
+    /// `<name>.corrupt.bak` before reinitializing. Non-corruption errors (permissions, locking,
+    /// transient I/O) are returned untouched without renaming or deleting WAL/SHM files.
+    /// Opens an existing SQLite file strictly read-only without creating directories,
+    /// changing journal mode, migrating schemas, quarantining files, or mutating data.
+    pub fn open_file_readonly(path: &Path) -> Result<Self> {
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags)
+            .with_context(|| format!("opening SQLite database read-only at {}", path.display()))?;
+        conn.busy_timeout(std::time::Duration::from_millis(5000))?;
+        let qc: String = conn
+            .query_row("PRAGMA quick_check", [], |r| r.get(0))
+            .with_context(|| {
+                format!("SQLite read-only quick_check failed at {}", path.display())
+            })?;
+        if !qc.eq_ignore_ascii_case("ok") {
+            anyhow::bail!("SQLite quick_check failed: {qc}");
+        }
+        Ok(Self { conn })
+    }
+
     pub fn open_file_with_recovery(path: &Path) -> Result<(Self, bool)> {
         match Self::open_file(path) {
             Ok(s) => Ok((s, false)),
-            Err(_) if path.exists() => {
-                let bak = path.with_extension("db.corrupt.bak");
-                let _ = std::fs::rename(path, &bak);
-                for ext in ["db-wal", "db-shm"] {
-                    let _ = std::fs::remove_file(path.with_extension(ext));
+            Err(e) if path.exists() && Self::is_sqlite_corruption_error(&e) => {
+                let bak = Self::collision_safe_corrupt_backup_path(path);
+                std::fs::rename(path, &bak).with_context(|| {
+                    format!(
+                        "quarantining corrupt database {} -> {}",
+                        path.display(),
+                        bak.display()
+                    )
+                })?;
+                // Move sidecar WAL/SHM files alongside the backup only after main DB rename succeeded.
+                for (ext, bak_suffix) in [("db-wal", "wal"), ("db-shm", "shm")] {
+                    let sidecar = path.with_extension(ext);
+                    if sidecar.exists() {
+                        let sidecar_bak = bak.with_extension(format!("bak-{bak_suffix}"));
+                        if std::fs::rename(&sidecar, &sidecar_bak).is_err() {
+                            let _ = std::fs::remove_file(&sidecar);
+                        }
+                    }
                 }
                 Ok((Self::open_file(path)?, true))
             }
@@ -437,24 +530,48 @@ impl Storage {
     }
 
     pub fn default_db_path() -> PathBuf {
-        let base = std::env::var("XDG_DATA_HOME")
+        #[cfg(target_os = "windows")]
+        let base = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("APPDATA"))
             .map(PathBuf::from)
-            .unwrap_or_else(|_| {
-                PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()))
-                    .join(".local/share")
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|p| PathBuf::from(p).join("AppData").join("Local"))
+            })
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        #[cfg(target_os = "macos")]
+        let base = std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|h| PathBuf::from(h).join(".local").join("share"))
+                    .unwrap_or_else(|| PathBuf::from("."))
             });
+
         base.join("zenkai-desktop").join("zenkai.db")
     }
 
     pub fn schema_version(&self) -> Result<u32> {
-        let ver: u32 = self
-            .conn
-            .query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
+        let has_table: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+            [],
+            |r| r.get(0),
+        )?;
+        if has_table == 0 {
+            return Ok(0);
+        }
+        let ver: u32 = self.conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |r| r.get(0),
+        )?;
         Ok(ver)
     }
 
@@ -1366,6 +1483,11 @@ impl Storage {
             .conn
             .query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         Ok(status.eq_ignore_ascii_case("ok"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn execute_raw_for_test(&self, sql: &str) {
+        self.conn.execute_batch(sql).unwrap();
     }
 
     pub fn upsert_media_metadata(

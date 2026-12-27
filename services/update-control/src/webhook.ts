@@ -9,7 +9,7 @@ export function verifyGitHubWebhookSignature(
   payload: string | Buffer,
   signatureHeader: string | undefined,
 ): boolean {
-  if (!signatureHeader || !signatureHeader.startsWith("sha256=")) {
+  if (!secret || !signatureHeader || !signatureHeader.startsWith("sha256=")) {
     return false;
   }
 

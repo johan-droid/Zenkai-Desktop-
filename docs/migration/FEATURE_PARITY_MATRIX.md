@@ -1,5 +1,8 @@
 # Zenkai Desktop — Rust Migration Feature Parity Matrix (Phase 7)
 
+> [!NOTE]
+> **Historical / Superseded:** This Phase 7 matrix tracked the earlier Iced `0.13.1` PoC and is superseded by [RUST_FEATURE_PARITY_MATRIX.md](RUST_FEATURE_PARITY_MATRIX.md). Preserved for audit history.
+
 Status vocabulary: `NOT STARTED` | `IN PROGRESS` | `BLOCKED` | `FAILED` | `VERIFIED` | `ACCEPTED`.
 
 ---

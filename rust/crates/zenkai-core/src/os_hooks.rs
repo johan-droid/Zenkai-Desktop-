@@ -31,7 +31,7 @@ pub fn single_instance_socket_path() -> PathBuf {
     let base = std::env::var("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir());
-    base.join("zenkai-desktop-instance.sock")
+    base.join("zenkai-desktop-rust-instance.sock")
 }
 
 /// Attempts to forward focus or a `zenkai://` deep link to an already-running primary instance.
@@ -185,6 +185,12 @@ pub fn start_single_instance_listener(sock_path: PathBuf) -> Option<mpsc::Receiv
         use std::os::unix::net::UnixListener;
         let _ = std::fs::remove_file(&sock_path);
         let listener = UnixListener::bind(&sock_path).ok()?;
+        // Restrict IPC socket access to the owning user so shared `/tmp` fallbacks cannot
+        // accept forged deep-link payloads from other local users.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
+        }
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -589,24 +595,84 @@ pub fn resolve_protocol_exec_path(exec_path: &str, appimage_env: Option<&str>) -
     Some(trimmed.to_string())
 }
 
-/// Registers `zenkai://` URL scheme handler on Linux XDG desktops (idempotent, updates stale Exec).
-pub fn register_linux_protocol_handler(exec_path: &str) -> std::io::Result<()> {
+pub const RUST_DESKTOP_ENTRY: &str = "zenkai-desktop-rust.desktop";
+pub const ZENKAI_URL_SCHEME_MIME: &str = "x-scheme-handler/zenkai";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProtocolHandlerDecision {
+    /// No default handler is currently configured — safe to register Rust RC.
+    RegisterRustDefault,
+    /// User explicitly consented to setting Rust RC as the default handler.
+    RegisterRustDefaultByConsent,
+    /// Another handler (or Rust itself) is already registered — preserve it untouched.
+    PreserveExisting(String),
+    /// Could not inspect current handler — fail safely without claiming ownership.
+    SkipDetectionFailed,
+}
+
+/// Pure policy deciding whether to invoke `xdg-mime default` for `x-scheme-handler/zenkai`.
+/// Never silently overrides an existing handler or takes ownership on detection failure.
+pub fn decide_protocol_handler_action(
+    current_default: Result<Option<String>, ()>,
+    explicit_user_consent: bool,
+) -> ProtocolHandlerDecision {
+    if explicit_user_consent {
+        return ProtocolHandlerDecision::RegisterRustDefaultByConsent;
+    }
+    match current_default {
+        Ok(None) => ProtocolHandlerDecision::RegisterRustDefault,
+        Ok(Some(existing)) => {
+            let trimmed = existing.trim();
+            if trimmed.is_empty() {
+                ProtocolHandlerDecision::RegisterRustDefault
+            } else {
+                ProtocolHandlerDecision::PreserveExisting(trimmed.to_string())
+            }
+        }
+        Err(()) => ProtocolHandlerDecision::SkipDetectionFailed,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn query_current_zenkai_handler() -> Result<Option<String>, ()> {
+    let out = std::process::Command::new("xdg-mime")
+        .args(["query", "default", ZENKAI_URL_SCHEME_MIME])
+        .output()
+        .map_err(|_| ())?;
+    if !out.status.success() {
+        return Err(());
+    }
+    let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if val.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(val))
+    }
+}
+
+/// Registers the Rust RC Linux `.desktop` entry independently of URL-handler ownership.
+/// Preserves any existing `x-scheme-handler/zenkai` default handler unless `explicit_user_consent`
+/// is `true`, and fails safely when the current handler cannot be detected.
+pub fn register_linux_protocol_handler_with_consent(
+    exec_path: &str,
+    explicit_user_consent: bool,
+) -> std::io::Result<ProtocolHandlerDecision> {
     #[cfg(target_os = "linux")]
     {
         let appimage_env = std::env::var("APPIMAGE").ok();
         let Some(target_exec) = resolve_protocol_exec_path(exec_path, appimage_env.as_deref())
         else {
-            return Ok(());
+            return Ok(ProtocolHandlerDecision::SkipDetectionFailed);
         };
         let home = std::env::var("HOME").unwrap_or_default();
         if home.is_empty() {
-            return Ok(());
+            return Ok(ProtocolHandlerDecision::SkipDetectionFailed);
         }
         let apps = PathBuf::from(&home).join(".local/share/applications");
         std::fs::create_dir_all(&apps)?;
-        let desktop_file = apps.join("zenkai-desktop.desktop");
+        let desktop_file = apps.join(RUST_DESKTOP_ENTRY);
         let body = format!(
-            "[Desktop Entry]\nName=Zenkai Desktop\nExec=\"{target_exec}\" %u\nType=Application\nTerminal=false\nCategories=AudioVideo;Video;\nStartupWMClass=zenkai-ui\nMimeType=x-scheme-handler/zenkai;\n"
+            "[Desktop Entry]\nName=Zenkai Desktop (Rust RC)\nExec=\"{target_exec}\" %u\nIcon=zenkai-desktop-rust\nType=Application\nTerminal=false\nCategories=AudioVideo;Video;\nStartupWMClass=zenkai-desktop-rust\nMimeType={ZENKAI_URL_SCHEME_MIME};\n"
         );
         let needs_write = std::fs::read_to_string(&desktop_file)
             .map(|existing| existing != body)
@@ -616,19 +682,54 @@ pub fn register_linux_protocol_handler(exec_path: &str) -> std::io::Result<()> {
             let _ = std::process::Command::new("update-desktop-database")
                 .arg(&apps)
                 .status();
-            let _ = std::process::Command::new("xdg-mime")
-                .args([
-                    "default",
-                    "zenkai-desktop.desktop",
-                    "x-scheme-handler/zenkai",
-                ])
-                .status();
         }
+
+        let current = query_current_zenkai_handler();
+        let decision = decide_protocol_handler_action(current, explicit_user_consent);
+        match &decision {
+            ProtocolHandlerDecision::RegisterRustDefault => {
+                tracing::info!(
+                    entry = RUST_DESKTOP_ENTRY,
+                    "No default zenkai:// handler detected; registering Rust RC desktop entry"
+                );
+                let _ = std::process::Command::new("xdg-mime")
+                    .args(["default", RUST_DESKTOP_ENTRY, ZENKAI_URL_SCHEME_MIME])
+                    .status();
+            }
+            ProtocolHandlerDecision::RegisterRustDefaultByConsent => {
+                tracing::info!(
+                    entry = RUST_DESKTOP_ENTRY,
+                    "User explicitly consented to setting Rust RC as default zenkai:// handler"
+                );
+                let _ = std::process::Command::new("xdg-mime")
+                    .args(["default", RUST_DESKTOP_ENTRY, ZENKAI_URL_SCHEME_MIME])
+                    .status();
+            }
+            ProtocolHandlerDecision::PreserveExisting(existing) => {
+                tracing::info!(
+                    existing_handler = existing.as_str(),
+                    "Preserving existing zenkai:// default handler; Rust RC desktop entry registered independently"
+                );
+            }
+            ProtocolHandlerDecision::SkipDetectionFailed => {
+                tracing::warn!(
+                    "Unable to query current zenkai:// default handler; leaving URL handler unchanged"
+                );
+            }
+        }
+        Ok(decision)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = exec_path;
+        let _ = (exec_path, explicit_user_consent);
+        Ok(ProtocolHandlerDecision::SkipDetectionFailed)
     }
+}
+
+/// Registers the Rust RC Linux `.desktop` entry on startup without stealing an existing
+/// `zenkai://` default handler.
+pub fn register_linux_protocol_handler(exec_path: &str) -> std::io::Result<()> {
+    let _ = register_linux_protocol_handler_with_consent(exec_path, false)?;
     Ok(())
 }
 
@@ -1358,5 +1459,50 @@ mod tests {
             Some(MenuAction::ToggleFullscreen)
         );
         assert_eq!(route_menu_action("unknown", false), None);
+    }
+
+    #[test]
+    fn protocol_handler_policy_preserves_existing_and_fails_safe() {
+        // 1. Existing Electron handler is preserved on startup.
+        assert_eq!(
+            decide_protocol_handler_action(Ok(Some("zenkai.desktop".into())), false),
+            ProtocolHandlerDecision::PreserveExisting("zenkai.desktop".into())
+        );
+        assert_eq!(
+            decide_protocol_handler_action(Ok(Some("zenkai-desktop.desktop".into())), false),
+            ProtocolHandlerDecision::PreserveExisting("zenkai-desktop.desktop".into())
+        );
+
+        // 2. Existing unrelated handler is preserved on startup.
+        assert_eq!(
+            decide_protocol_handler_action(Ok(Some("other-app.desktop".into())), false),
+            ProtocolHandlerDecision::PreserveExisting("other-app.desktop".into())
+        );
+
+        // 3. No existing handler (None or whitespace) registers Rust default.
+        assert_eq!(
+            decide_protocol_handler_action(Ok(None), false),
+            ProtocolHandlerDecision::RegisterRustDefault
+        );
+        assert_eq!(
+            decide_protocol_handler_action(Ok(Some("   \n".into())), false),
+            ProtocolHandlerDecision::RegisterRustDefault
+        );
+
+        // 4. Detection command failure fails safely without claiming ownership.
+        assert_eq!(
+            decide_protocol_handler_action(Err(()), false),
+            ProtocolHandlerDecision::SkipDetectionFailed
+        );
+
+        // 5. Explicit user consent sets Rust as default even if another handler exists or detection fails.
+        assert_eq!(
+            decide_protocol_handler_action(Ok(Some("zenkai.desktop".into())), true),
+            ProtocolHandlerDecision::RegisterRustDefaultByConsent
+        );
+        assert_eq!(
+            decide_protocol_handler_action(Err(()), true),
+            ProtocolHandlerDecision::RegisterRustDefaultByConsent
+        );
     }
 }

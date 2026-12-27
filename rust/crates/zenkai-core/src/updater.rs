@@ -463,7 +463,11 @@ impl PartialOrd for SemVer {
 }
 
 pub fn parse_semver_full(v: &str) -> Option<SemVer> {
-    let clean = v.trim().trim_start_matches('v');
+    let trimmed = v.trim();
+    let clean = trimmed
+        .strip_prefix("rust-v")
+        .or_else(|| trimmed.strip_prefix('v'))
+        .unwrap_or(trimmed);
     let without_build = clean.split('+').next()?;
     let (core, pre_str) = match without_build.split_once('-') {
         Some((c, p)) => (c, Some(p)),
@@ -501,6 +505,19 @@ pub fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
 
 pub fn compare_semver(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(parse_semver_full(a)?.cmp(&parse_semver_full(b)?))
+}
+
+/// Returns true only for Rust native release tags (`rust-v<semver>`), keeping
+/// Electron `v<semver>` releases strictly isolated in the shared GitHub Releases feed.
+/// Rejects malformed double-prefixed tags such as `rust-vv1.0.0` or `rust-vrust-v1.0.0`.
+pub fn is_rust_release_tag(tag: &str) -> bool {
+    let Some(rest) = tag.trim().strip_prefix("rust-v") else {
+        return false;
+    };
+    if !rest.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    parse_semver_full(rest).is_some()
 }
 
 pub fn is_prerelease_tag(v: &str) -> bool {

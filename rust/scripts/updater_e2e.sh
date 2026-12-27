@@ -123,12 +123,20 @@ printf 'build A sha256=%s\nbuild B sha256=%s\ntar B sha256=%s\n' "$sha_a" "$sha_
 step "Install v$OLD_VER as the app and seed application data"
 DATA="$WORK/app/data"
 mkdir -p "$DATA"
+# `--self-check` is strictly read-only and never creates or migrates the database.
+# Initialize the isolated E2E test DB via the authoritative Storage::open_file path.
+cargo run --manifest-path "$ROOT/Cargo.toml" --release -q -p zenkai-core \
+  --example init_db "$DATA/zenkai.db"
+assert_ok "isolated E2E DB schema initialized via Storage::open_file" $?
 "$WORK/app/zenkai-desktop" --self-check --data-dir "$DATA" > "$WORK/install_check.txt" 2>&1
 assert_ok "v$OLD_VER self-check" $?
 expect_contain "self-check reports initial version" "$WORK/install_check.txt" "version=$OLD_VER"
+expect_contain "self-check reports db ok" "$WORK/install_check.txt" "state=ok"
 python3 - "$DATA/zenkai.db" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
+tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+assert "watchlist" in tables, f"missing watchlist table after schema init: {sorted(tables)}"
 db.execute("INSERT OR REPLACE INTO watchlist (media_id, media_type, title, list_status, progress, updated_at) VALUES (21, 'ANIME', 'ONE PIECE', 'WATCHING', 1120, 1762000000000)")
 db.commit()
 print("seeded watchlist rows:", db.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0])

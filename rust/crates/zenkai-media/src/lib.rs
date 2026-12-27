@@ -86,12 +86,54 @@ pub trait MediaEngine: Send {
     fn state(&self) -> &PlaybackState;
 }
 
+/// Returns `true` for Windows extended-length *local disk* paths of the exact form
+/// `\\?\<Drive>:\...` (e.g. `\\?\C:\Users\me\video.mp4`).
+/// Strictly rejects `\\?\UNC\...`, `\\.\...`, `\\?\PIPE\...`, `\\?\Volume{...}`,
+/// and ordinary `\\server\share\...` UNC network paths.
+pub(crate) fn is_windows_extended_local_disk_path(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 7
+        && bytes[0] == b'\\'
+        && bytes[1] == b'\\'
+        && bytes[2] == b'?'
+        && bytes[3] == b'\\'
+        && bytes[4].is_ascii_alphabetic()
+        && bytes[5] == b':'
+        && bytes[6] == b'\\'
+}
+
+/// Returns `true` for standard Windows drive-letter absolute paths (`C:\...` or `C:/...`).
+pub(crate) fn is_windows_drive_path(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+}
+
+/// Returns `true` for UNC, extended-UNC (`\\?\UNC\...`), device namespace (`\\.\...`),
+/// or any non-disk `\\...` / `//...` network share path.
+pub(crate) fn is_unc_or_network_path(raw: &str) -> bool {
+    if raw.starts_with("//") {
+        return true;
+    }
+    if raw.starts_with("\\\\") {
+        return !is_windows_extended_local_disk_path(raw);
+    }
+    false
+}
+
+fn has_parent_traversal_segment(raw: &str) -> bool {
+    raw.split(['/', '\\']).any(|seg| seg == "..")
+}
+
 fn validate_local_media_path(raw: &str) -> Result<()> {
     if raw.is_empty() || raw.chars().any(char::is_control) {
         anyhow::bail!("invalid local media path");
     }
-    // Reject UNC / network-share paths unconditionally (prevents SMB/NTLM leaks and remote file access).
-    if raw.starts_with("\\\\") || raw.starts_with("//") {
+    // Reject UNC, extended UNC (\\?\UNC\...), device paths (\\.\...), and network shares
+    // while allowing Windows extended-length *local disk* paths (\\?\C:\...).
+    if is_unc_or_network_path(raw) {
         anyhow::bail!("UNC/network media paths are not allowed");
     }
     let path_str = if raw.starts_with("file://") {
@@ -114,19 +156,24 @@ fn validate_local_media_path(raw: &str) -> Result<()> {
             .to_file_path()
             .map_err(|_| anyhow::anyhow!("invalid file:// media path"))?;
         let s = path.to_string_lossy().into_owned();
-        if s.starts_with("\\\\") || s.starts_with("//") || s.chars().any(char::is_control) {
+        if is_unc_or_network_path(&s) || s.chars().any(char::is_control) {
             anyhow::bail!("UNC/network or control-char file:// path is not allowed");
         }
         s
     } else {
         raw.to_string()
     };
+    if is_windows_extended_local_disk_path(&path_str) && !cfg!(windows) {
+        anyhow::bail!("Windows extended-length local disk paths are not valid on this platform");
+    }
     let p = std::path::Path::new(&path_str);
     if !p.is_absolute() {
         anyhow::bail!("local media path must be absolute");
     }
-    if p.components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
+    // Check raw segments explicitly because Windows does not normalize `..` in verbatim `\\?\` paths.
+    if has_parent_traversal_segment(&path_str)
+        || p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
     {
         anyhow::bail!("parent traversal ('..') is not allowed in local media paths");
     }
@@ -152,25 +199,22 @@ pub fn validate_http_referer(raw: &str) -> Result<()> {
 
 /// Validates stream URLs or explicit local media paths before passing to libmpv/FFmpeg C-FFI.
 /// Remote streams must satisfy `validate_external_url`; local files must be absolute,
-/// non-UNC, control-char-free paths without `..` traversal components.
+/// non-UNC, control-char-free paths without `..` traversal components. On Windows,
+/// extended-length local disk paths (`\\?\C:\...`) produced by `canonicalize()` are accepted,
+/// while `\\?\UNC\...` and `\\server\share\...` remain rejected.
 pub fn validate_media_url(url: &str) -> Result<()> {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         anyhow::bail!("invalid media URL or path");
     }
-    // Reject UNC/network shares on all platforms.
-    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+    // Reject UNC, extended UNC (\\?\UNC\...), device paths (\\.\...), and network shares.
+    if is_unc_or_network_path(trimmed) {
         anyhow::bail!("UNC/network media paths are not allowed");
     }
-    let bytes = trimmed.as_bytes();
-    let is_windows_drive = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/');
     if trimmed.starts_with('/') || trimmed.starts_with("file://") {
         return validate_local_media_path(trimmed);
     }
-    if is_windows_drive {
+    if is_windows_extended_local_disk_path(trimmed) || is_windows_drive_path(trimmed) {
         if cfg!(windows) {
             return validate_local_media_path(trimmed);
         }
@@ -212,24 +256,68 @@ mod tests {
         assert!(validate_media_url("javascript:alert(1)").is_err());
         assert!(validate_media_url("https://example.com/stream.m3u8").is_ok());
 
-        // Local path policy: safe absolute allowed; UNC, traversal, remote file://, control chars rejected.
-        assert!(validate_media_url("/tmp/sample.mp4").is_ok());
-        assert!(validate_media_url("file:///tmp/sample.mp4").is_ok());
-        assert!(validate_media_url("file://localhost/tmp/sample.mp4").is_ok());
+        // Cross-platform Windows extended-length disk vs UNC classification checks.
+        assert!(is_windows_extended_local_disk_path(
+            r"\\?\C:\Users\me\video.mp4"
+        ));
+        assert!(is_windows_extended_local_disk_path(r"\\?\d:\media\ep1.mkv"));
+        assert!(!is_windows_extended_local_disk_path(
+            r"\\?\UNC\server\share\video.mp4"
+        ));
+        assert!(!is_windows_extended_local_disk_path(
+            r"\\?\unc\server\share\video.mp4"
+        ));
+        assert!(!is_windows_extended_local_disk_path(
+            r"\\server\share\video.mp4"
+        ));
+        assert!(!is_windows_extended_local_disk_path(r"\\.\PhysicalDrive0"));
+        assert!(!is_windows_extended_local_disk_path(r"\\?\PIPE\zenkai"));
+        assert!(is_unc_or_network_path(r"\\server\share\video.mp4"));
+        assert!(is_unc_or_network_path("//server/share/video.mp4"));
+        assert!(is_unc_or_network_path(r"\\?\UNC\server\share\video.mp4"));
+        assert!(is_unc_or_network_path(r"\\?\unc\server\share\video.mp4"));
+        assert!(is_unc_or_network_path(r"\\.\PhysicalDrive0"));
+        assert!(!is_unc_or_network_path(r"\\?\C:\Users\me\video.mp4"));
+
+        // Shared rejection cases on every OS.
+        assert!(validate_media_url(r"\\server\share\video.mp4").is_err());
+        assert!(validate_media_url("//server/share/video.mp4").is_err());
+        assert!(validate_media_url(r"\\?\UNC\server\share\video.mp4").is_err());
+        assert!(validate_media_url(r"\\?\unc\server\share\video.mp4").is_err());
+        assert!(validate_media_url(r"\\.\PhysicalDrive0").is_err());
         assert!(validate_media_url("file://evil.example/share/a.mp4").is_err());
         assert!(validate_media_url("file:///tmp/../etc/passwd").is_err());
-        assert!(validate_media_url("/tmp/../etc/passwd").is_err());
-        assert!(validate_media_url("\\\\server\\share\\video.mp4").is_err());
-        assert!(validate_media_url("//server/share/video.mp4").is_err());
-        assert!(validate_media_url("relative/video.mp4").is_err());
-        assert!(validate_media_url("/tmp/bad\0name.mp4").is_err());
         assert!(validate_media_url("file://[malformed").is_err());
+        assert!(validate_media_url("relative/video.mp4").is_err());
+
+        // Platform-specific local disk path validation.
+        #[cfg(unix)]
+        {
+            assert!(validate_media_url("/tmp/sample.mp4").is_ok());
+            assert!(validate_media_url("file:///tmp/sample.mp4").is_ok());
+            assert!(validate_media_url("file://localhost/tmp/sample.mp4").is_ok());
+            assert!(validate_media_url("/tmp/../etc/passwd").is_err());
+            assert!(validate_media_url("/tmp/bad\0name.mp4").is_err());
+            assert!(validate_media_url(r"C:\Videos\sample.mp4").is_err());
+            assert!(validate_media_url(r"\\?\C:\Videos\sample.mp4").is_err());
+        }
+        #[cfg(windows)]
+        {
+            assert!(validate_media_url(r"C:\Videos\sample.mp4").is_ok());
+            assert!(validate_media_url(r"\\?\C:\Videos\sample.mp4").is_ok());
+            assert!(validate_media_url("file:///C:/Videos/sample.mp4").is_ok());
+            assert!(validate_media_url("file://localhost/C:/Videos/sample.mp4").is_ok());
+            assert!(validate_media_url(r"\\?\C:\Videos\..\secret.mp4").is_err());
+            assert!(validate_media_url(r"C:\Videos\bad" "\0" r"name.mp4").is_err());
+            assert!(validate_media_url("/tmp/sample.mp4").is_err());
+        }
 
         // HTTP Referer policy: never accepts local paths, file://, UNC, http://, or private hosts.
         assert!(validate_http_referer("https://addon.example.com/").is_ok());
         assert!(validate_http_referer("/tmp/sample.mp4").is_err());
         assert!(validate_http_referer("file:///tmp/sample.mp4").is_err());
-        assert!(validate_http_referer("\\\\server\\share").is_err());
+        assert!(validate_http_referer(r"\\server\share").is_err());
+        assert!(validate_http_referer(r"\\?\C:\Videos\sample.mp4").is_err());
         assert!(validate_http_referer("http://addon.example.com/").is_err());
         assert!(validate_http_referer("https://127.0.0.1/").is_err());
         assert!(validate_http_referer("https://example.com/\r\nX-Injected: 1").is_err());
@@ -272,8 +360,12 @@ mod tests {
         }
         let mut mpv = MpvEngine::open(false).expect("libmpv must initialize");
         assert!(!mpv.is_file_loaded(), "fresh engine must be idle");
+        let sub_path = std::env::temp_dir().join("zenkai-audit-regression-sub.srt");
+        let sub_str = sub_path
+            .to_str()
+            .expect("temp dir path must be valid UTF-8");
         let err = mpv
-            .add_external_subtitle("/tmp/zenkai-audit-regression-sub.srt")
+            .add_external_subtitle(sub_str)
             .expect_err("idle-core sub-add must be rejected before reaching libmpv");
         let msg = err.to_string();
         assert!(

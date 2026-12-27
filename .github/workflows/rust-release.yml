@@ -599,9 +599,14 @@ jobs:
             echo "Release $TAG already exists — attaching Rust artifacts cleanly."
             gh release upload "$TAG" release-bundle/* --clobber
           else
-            NOTES="Automated Rust native release for $TAG."
+            NOTES="Automated Rust/Tao/Wry native release for $TAG."
             if [ "$USE_DEV_TRUST" = "true" ]; then
               NOTES="$NOTES Includes -devtrust preview binaries (ceremony key not set)."
+            else
+              NOTES="$NOTES Manifests signed with the production Ed25519 update key and verified via update_verify. Note: OS-level code signing (Authenticode / Apple notarization / GPG .deb) is not configured."
+            fi
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              NOTES="$NOTES Pre-release candidate — Linux target: Ubuntu/Pop!_OS 24.04+ amd64 (libc6 >= 2.39). Coexists with Electron v1.3.0. Pending gates before Stable promotion: interactive physical Linux M8-C GUI/audio/download check and live Google/Supabase OAuth verification."
             fi
             PRERELEASE_FLAG=()
             if [ "$IS_PRERELEASE" = "true" ]; then

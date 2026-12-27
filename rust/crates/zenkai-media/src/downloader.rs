@@ -83,6 +83,15 @@ async fn send_get_with_retry(
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("Download request failed after retries")))
 }
 
+fn reject_symlink_path(path: &Path, label: &str) -> Result<()> {
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            anyhow::bail!("Refusing symlink {label} path: {}", path.display());
+        }
+    }
+    Ok(())
+}
+
 /// Returns a collision-free partial download path by appending `.part` to the full
 /// destination filename (e.g., `ep1.mp4` -> `ep1.mp4.part`, `ep1.mkv` -> `ep1.mkv.part`).
 pub fn partial_download_path(dest: &Path) -> PathBuf {
@@ -236,6 +245,9 @@ where
     }
     let part = partial_download_path(dest);
     let meta_path = partial_meta_path(dest);
+    reject_symlink_path(dest, "destination")?;
+    reject_symlink_path(&part, "partial")?;
+    reject_symlink_path(&meta_path, "metadata")?;
     let stored_meta = PartialMeta::load(&meta_path);
     let existing_raw = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     // Only attempt byte-range resume when we have verified resource identity (same URL +
@@ -397,6 +409,7 @@ where
         on_progress(written, total_expected);
     }
     file.flush().await?;
+    file.sync_all().await?;
     drop(file);
 
     let final_size = std::fs::metadata(&part)?.len();
@@ -478,6 +491,9 @@ where
         std::fs::create_dir_all(parent)?;
     }
     let part = partial_download_path(dest);
+    reject_symlink_path(dest, "destination")?;
+    reject_symlink_path(&part, "partial")?;
+    let part = partial_download_path(dest);
     let mut file = tokio::fs::File::create(&part).await?;
     let mut total_bytes = 0u64;
 
@@ -513,6 +529,7 @@ where
         on_progress(total_bytes, (idx + 1) as u32, seg_total);
     }
     file.flush().await?;
+    file.sync_all().await?;
     drop(file);
     std::fs::rename(&part, dest)?;
     Ok((segments.len(), total_bytes))

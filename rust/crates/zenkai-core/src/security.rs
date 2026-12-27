@@ -53,7 +53,13 @@ fn is_private_v4(ip: Ipv4Addr) -> bool {
         || ip.is_multicast()
         || o[0] == 0
         || (o[0] == 100 && (o[1] & 0b1100_0000) == 64)
-        || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0) // IETF protocol assignments (192.0.0.0/24)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 2) // TEST-NET-1 (192.0.2.0/24)
+        || (o[0] == 192 && o[1] == 88 && o[2] == 99) // Deprecated 6to4 relay (192.88.99.0/24)
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // Benchmarking (198.18.0.0/15)
+        || (o[0] == 198 && o[1] == 51 && o[2] == 100) // TEST-NET-2 (198.51.100.0/24)
+        || (o[0] == 203 && o[1] == 0 && o[2] == 113) // TEST-NET-3 (203.0.113.0/24)
+        || o[0] >= 240 // Reserved (240.0.0.0/4)
 }
 
 fn is_private_v6(ip: Ipv6Addr) -> bool {
@@ -61,8 +67,12 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
         return is_private_v4(v4);
     }
     let seg = ip.segments();
-    // Block deprecated IPv4-compatible IPv6 addresses (::a.b.c.d) resolving to private IPv4.
-    if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
+    // Block deprecated IPv4-compatible (::a.b.c.d) and RFC 2765 IPv4-translated (::ffff:0:a.b.c.d).
+    let is_v4_compat =
+        seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0;
+    let is_v4_translated =
+        seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0xffff && seg[5] == 0;
+    if is_v4_compat || is_v4_translated {
         let v4 = Ipv4Addr::from([
             (seg[6] >> 8) as u8,
             (seg[6] & 0xff) as u8,
@@ -73,11 +83,28 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
             return true;
         }
     }
+    // Block NAT64 well-known prefix (64:ff9b::/96) embedding private IPv4.
+    if seg[0] == 0x0064
+        && seg[1] == 0xff9b
+        && seg[2] == 0
+        && seg[3] == 0
+        && seg[4] == 0
+        && seg[5] == 0
+    {
+        return true;
+    }
+    // Block 6to4 (2002::/16), documentation (2001:db8::/32), benchmarking (2001:2::/48),
+    // deprecated site-local (fec0::/10), and discard-only (100::/64).
     ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
         || (seg[0] & 0xfe00) == 0xfc00
         || (seg[0] & 0xffc0) == 0xfe80
+        || (seg[0] & 0xffc0) == 0xfec0
+        || seg[0] == 0x2002
+        || (seg[0] == 0x2001 && seg[1] == 0x0db8)
+        || (seg[0] == 0x2001 && seg[1] == 0x0002 && seg[2] == 0)
+        || (seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0)
 }
 
 /// Acceptance-test-only loopback allowance. Compiled solely with the default-off
@@ -818,6 +845,20 @@ pub fn safe_join_within(base_dir: &Path, raw_filename: &str) -> Result<PathBuf, 
     if !candidate.starts_with(&canon_base) {
         return Err(SecurityError::PathEscape(candidate.display().to_string()));
     }
+    if let Ok(meta) = std::fs::symlink_metadata(&candidate) {
+        if meta.file_type().is_symlink() {
+            return Err(SecurityError::PathEscape(format!(
+                "symlink destination rejected: {}",
+                candidate.display()
+            )));
+        }
+        let canon_cand = candidate
+            .canonicalize()
+            .map_err(|e| SecurityError::PathEscape(e.to_string()))?;
+        if !canon_cand.starts_with(&canon_base) {
+            return Err(SecurityError::PathEscape(canon_cand.display().to_string()));
+        }
+    }
     Ok(candidate)
 }
 
@@ -1033,7 +1074,20 @@ mod tests {
             "::ffff:127.0.0.1",
             "::ffff:169.254.169.254",
             "fe80::1",
+            "fec0::1",
             "fc00::1",
+            "64:ff9b::127.0.0.1",
+            "::ffff:0:127.0.0.1",
+            "2002:7f00:1::1",
+            "2001:db8::1",
+            "2001:2::1",
+            "100::1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "192.88.99.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "240.0.0.1",
             "::1",
             "::",
         ] {
@@ -1059,5 +1113,28 @@ mod tests {
             let res = reqwest::dns::Resolve::resolve(&SsrfSafeDnsResolver, name).await;
             assert!(res.is_err());
         });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn safe_join_within_rejects_existing_symlink_escape() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("zenkai_safejoin_{}", std::process::id()));
+        let outside =
+            std::env::temp_dir().join(format!("zenkai_safejoin_out_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let target = outside.join("secret.txt");
+        std::fs::write(&target, b"secret").unwrap();
+        symlink(&target, base.join("escape.mp4")).unwrap();
+        assert!(matches!(
+            safe_join_within(&base, "escape.mp4"),
+            Err(SecurityError::PathEscape(_))
+        ));
+        assert!(safe_join_within(&base, "clean.mp4").is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }

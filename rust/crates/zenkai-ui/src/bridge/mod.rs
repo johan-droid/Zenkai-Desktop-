@@ -1273,12 +1273,16 @@ async fn dispatch_typed(
             }
         }
         IpcCommand::RpcSet => {
+            let rpc_enabled = lock_or_err(&state.storage, "storage")?
+                .load_settings()
+                .map(|s| s.rpc_enabled)
+                .unwrap_or(true);
             let title = p
                 .get("title")
                 .and_then(|v| v.as_str())
                 .unwrap_or("Zenkai Desktop");
             let details = p.get("details").and_then(|v| v.as_str());
-            emit_presence(true, title, details);
+            emit_presence(rpc_enabled, title, details);
             Ok(Value::Null)
         }
         IpcCommand::RpcClear => {

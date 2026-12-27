@@ -387,7 +387,20 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let initial_route = cli_flag_value(&args, "--route");
+    let initial_route = cli_flag_value(&args, "--route").or_else(|| {
+        args.iter()
+            .skip(1)
+            .find_map(|arg| match zenkai_core::platform::parse_deep_link(arg)? {
+                zenkai_core::platform::DeepLinkAction::OpenAnime { id, episode } => {
+                    if let Some(ep) = episode {
+                        Some(format!("/watch/{id}?ep={ep}"))
+                    } else {
+                        Some(format!("/anime/{id}"))
+                    }
+                }
+                _ => None,
+            })
+    });
     let disable_startup_update_check =
         std::env::var("ZENKAI_DISABLE_STARTUP_UPDATE_CHECK").as_deref() == Ok("1");
     webview::run_webview_app(

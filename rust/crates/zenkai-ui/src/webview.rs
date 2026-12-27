@@ -1030,7 +1030,11 @@ pub fn run_webview_app(
         let wk = wv.webview();
         let crash_count = Arc::new(AtomicU32::new(0));
         let last_crash_ms = Arc::new(AtomicU64::new(0));
+        let crash_state = Arc::clone(&state);
         wk.connect_web_process_terminated(move |view, reason| {
+            crash_state
+                .auth_listener_ready
+                .store(false, AtomicOrdering::Release);
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
@@ -1138,9 +1142,10 @@ pub fn run_webview_app(
                         window.set_focus();
                     }
                     TrayAction::TogglePlayback => {
-                        state.pause_active_mpv();
-                        let _ = webview
-                            .evaluate_script("window.__zenkaiEmit('playback:pause', null);");
+                        if state.toggle_active_mpv().is_none() {
+                            let _ = webview
+                                .evaluate_script("window.__zenkaiEmit('playback:pause', null);");
+                        }
                     }
                     TrayAction::QuitApp => {
                         cleanup_on_exit(
@@ -1167,11 +1172,15 @@ pub fn run_webview_app(
                             DeepLinkAction::AuthCodeCallback { code, state: cb_state } => {
                                 match state.oauth.consume_auth_code(&code, cb_state.as_deref()) {
                                     Ok(payload) => {
-                                        let js = format!(
-                                            "window.__zenkaiEmit('auth:callback', {});",
-                                            payload
-                                        );
-                                        let _ = webview.evaluate_script(&js);
+                                        if state.auth_listener_ready.load(std::sync::atomic::Ordering::Acquire) {
+                                            let js = format!(
+                                                "window.__zenkaiEmit('auth:callback', {});",
+                                                payload
+                                            );
+                                            let _ = webview.evaluate_script(&js);
+                                        } else {
+                                            state.oauth.buffer_callback(payload);
+                                        }
                                     }
                                     Err(err) => {
                                         // Never log raw code or state values.
@@ -1190,11 +1199,15 @@ pub fn run_webview_app(
                                     cb_state.as_deref(),
                                 ) {
                                     Ok(payload) => {
-                                        let js = format!(
-                                            "window.__zenkaiEmit('auth:callback', {});",
-                                            payload
-                                        );
-                                        let _ = webview.evaluate_script(&js);
+                                        if state.auth_listener_ready.load(std::sync::atomic::Ordering::Acquire) {
+                                            let js = format!(
+                                                "window.__zenkaiEmit('auth:callback', {});",
+                                                payload
+                                            );
+                                            let _ = webview.evaluate_script(&js);
+                                        } else {
+                                            state.oauth.buffer_callback(payload);
+                                        }
                                     }
                                     Err(err) => {
                                         tracing::warn!(

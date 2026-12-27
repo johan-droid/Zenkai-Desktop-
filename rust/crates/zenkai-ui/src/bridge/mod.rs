@@ -231,6 +231,7 @@ pub struct BridgeState {
     pub gpu_metrics: GpuMetricsCollector,
     pub notification_status: Mutex<crate::platform::NotificationStatus>,
     pub oauth: OAuthAttemptManager,
+    pub auth_listener_ready: AtomicBool,
     pub request_timeout_ms: AtomicU64,
     pub player_generation: AtomicU64,
     pub download_cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
@@ -313,6 +314,7 @@ impl BridgeState {
                 crate::platform::NoopNotificationSink::default().capability(),
             ),
             oauth: OAuthAttemptManager::new(),
+            auth_listener_ready: AtomicBool::new(false),
             request_timeout_ms: AtomicU64::new(60_000),
             player_generation: AtomicU64::new(0),
             download_cancels: Mutex::new(HashMap::new()),
@@ -351,6 +353,7 @@ impl BridgeState {
                 crate::platform::NoopNotificationSink::default().capability(),
             ),
             oauth: OAuthAttemptManager::new(),
+            auth_listener_ready: AtomicBool::new(false),
             request_timeout_ms: AtomicU64::new(60_000),
             player_generation: AtomicU64::new(0),
             download_cancels: Mutex::new(HashMap::new()),
@@ -431,6 +434,25 @@ impl BridgeState {
             }
         }
         self.set_mpv_playing(false);
+    }
+
+    /// Toggles pause/play on the active libmpv player.
+    /// Returns `Some(true)` if now paused, `Some(false)` if now playing, or
+    /// `None` when no libmpv instance is loaded (so callers can fall back to HTML5).
+    pub fn toggle_active_mpv(&self) -> Option<bool> {
+        let mut guard = self.mpv.lock().ok()?;
+        let mpv = guard.as_mut()?;
+        let paused = mpv.get_prop("pause").as_deref() == Some("yes");
+        let now_paused = if paused {
+            let _ = mpv.play();
+            false
+        } else {
+            let _ = mpv.pause();
+            true
+        };
+        drop(guard);
+        self.set_mpv_playing(!now_paused);
+        Some(now_paused)
     }
 
     /// Releases playback, GPU, and download resources cleanly during shutdown.
@@ -986,6 +1008,11 @@ async fn dispatch_typed(
                 }
                 if let Ok(mut fail) = state.gpu_init_failed_until.lock() {
                     *fail = None;
+                }
+            }
+            if let Ok(mut guard) = state.mpv.lock() {
+                if let Some(mpv) = guard.as_mut() {
+                    let _ = mpv.set_subtitle_delay(s.subtitle_delay as f64 / 1000.0);
                 }
             }
             Ok(format_settings_json(&state, &s))
@@ -1894,6 +1921,7 @@ async fn dispatch_typed(
             Ok(json!({ "cancelled": true }))
         }
         IpcCommand::AuthDrainCallbacks => {
+            state.auth_listener_ready.store(true, Ordering::Release);
             let callbacks = state.oauth.drain_buffered_callbacks();
             Ok(json!({ "callbacks": callbacks }))
         }
@@ -2094,12 +2122,15 @@ async fn dispatch_typed(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
             let explicit_start = p.get("startPosition").and_then(|v| v.as_f64());
-            let hw = {
+            let (hw, sub_delay_ms) = {
                 let st = lock_or_err(&state.storage, "storage")?;
-                st.load_settings().map(|s| s.hw_decode).unwrap_or(true)
+                st.load_settings()
+                    .map(|s| (s.hw_decode, s.subtitle_delay))
+                    .unwrap_or((true, 0))
             };
             let mut guard = lock_or_err(&state.mpv, "mpv")?;
             let mpv = ensure_mpv(&mut guard, hw)?;
+            let _ = mpv.set_subtitle_delay(sub_delay_ms as f64 / 1000.0);
             let seek_target = explicit_start.or_else(|| {
                 if preserve_pos {
                     mpv.time_pos().filter(|&pos| pos > 0.5)

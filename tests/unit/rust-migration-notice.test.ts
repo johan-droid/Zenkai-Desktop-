@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { shouldAutoOpenChangelog } from "../../src/renderer/src/components/ChangelogModal";
 import {
   acknowledgeRustMigrationNotice,
   applyBackgroundInert,
@@ -188,6 +189,20 @@ describe("RustMigrationNotice isolation, persistence, and accessibility", () => 
     expect(src).toContain("untouched");
     expect(src).toContain("separate profile");
     expect(src).toContain("continue using your existing Electron installation");
-    expect(app).toContain("<RustMigrationNotice enabled={!isApi && !isEmbed} />");
+    expect(app).toContain("<RustMigrationNotice enabled={!isApi && !isEmbed} onOpenChange={setRustNoticeOpen} />");
+    expect(app).toContain("<ChangelogModal deferred={rustNoticeOpen && !isApi && !isEmbed} />");
+  });
+
+  it("defers ChangelogModal auto-open until RustMigrationNotice is dismissed without changing Electron", () => {
+    // While RustMigrationNotice is open (deferred=true), ChangelogModal stays suppressed.
+    expect(shouldAutoOpenChangelog(true, false, true)).toBe(false);
+    // Once dismissed (deferred=false), ChangelogModal opens normally if unseen.
+    expect(shouldAutoOpenChangelog(true, false, false)).toBe(true);
+    // Already-seen changelog never re-opens either way.
+    expect(shouldAutoOpenChangelog(true, true, false)).toBe(false);
+    expect(shouldAutoOpenChangelog(true, true, true)).toBe(false);
+    // Default deferred=false keeps Electron/web behavior identical.
+    expect(shouldAutoOpenChangelog(true, false)).toBe(true);
+    expect(shouldAutoOpenChangelog(false, false)).toBe(false);
   });
 });

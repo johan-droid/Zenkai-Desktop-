@@ -16,7 +16,7 @@ import { ShieldGate } from './components/ShieldGate'
 import { ApiIntro } from './components/ApiIntro'
 import { WelcomeNotes } from './components/WelcomeNotes'
 import { PreReleaseNotice } from './components/PreReleaseNotice'
-import { RustMigrationNotice } from './components/RustMigrationNotice'
+import { RustMigrationNotice, shouldShowRustMigrationNotice } from './components/RustMigrationNotice'
 import { ShortcutsHelp } from './components/ShortcutsHelp'
 import { Toaster } from './components/Toaster'
 import { UpdatePrompt } from './components/UpdatePrompt'
@@ -102,6 +102,16 @@ export default function App() {
 
   // Mobile navigation drawer state
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [rustNoticeOpen, setRustNoticeOpen] = useState(() => {
+    if (typeof window === 'undefined') return false
+    let ls: Storage | null = null
+    try {
+      ls = window.localStorage
+    } catch {
+      ls = null
+    }
+    return shouldShowRustMigrationNotice(window.zenkai, ls)
+  })
 
   // Redirect OAuth callbacks landing at root back to /profile
   useEffect(() => {
@@ -268,10 +278,10 @@ export default function App() {
       <SystemLevelUpModal />
       <ShortcutsHelp />
       <ShieldGate />
-      <ChangelogModal />
+      <ChangelogModal deferred={rustNoticeOpen && !isApi && !isEmbed} />
       <ChooseUsernameModal />
       <PreReleaseNotice enabled={!bare} />
-      <RustMigrationNotice enabled={!isApi && !isEmbed} />
+      <RustMigrationNotice enabled={!isApi && !isEmbed} onOpenChange={setRustNoticeOpen} />
       <WelcomeNotes enabled={!isApi && !isEmbed && !reader && !isWatchPath(pathname) && !isCall && !isMessages && pathname !== '/busted'} />
       {!isApi && !isEmbed && !reader && !isWatchPath(pathname) && pathname !== '/busted' && <ApiIntro />}
     </div>

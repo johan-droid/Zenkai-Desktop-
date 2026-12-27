@@ -3,13 +3,18 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { hasSeenLatestRelease, markReleaseSeen, onChangelogToggle, useRelease } from '../lib/changelog'
 
+/** Returns true when the changelog modal should auto-open. Deferred while a higher-priority onboarding modal (e.g. Rust migration notice) is open. */
+export function shouldAutoOpenChangelog(ready: boolean, alreadySeen: boolean, deferred = false): boolean {
+  return ready && !alreadySeen && !deferred
+}
+
 /** Minimal black & white "what's new" card, crimson only on the version label and button hover. No blur, no per-mouse state. */
-export function ChangelogModal() {
+export function ChangelogModal({ deferred = false }: { deferred?: boolean }) {
   const [open, setOpen] = useState(false)
   const { release: r, ready } = useRelease()
 
   useEffect(() => {
-    if (!ready || hasSeenLatestRelease(r.version)) return
+    if (!shouldAutoOpenChangelog(ready, hasSeenLatestRelease(r.version), deferred)) return
     const t = window.setTimeout(() => {
       try {
         sessionStorage.setItem('zk:notes-shown', '1') // ApiIntro waits for a later visit
@@ -17,7 +22,7 @@ export function ChangelogModal() {
       setOpen(true)
     }, 750)
     return () => window.clearTimeout(t)
-  }, [ready, r.version])
+  }, [ready, r.version, deferred])
   useEffect(() => onChangelogToggle(setOpen), [])
 
   const close = () => (markReleaseSeen(r.version), setOpen(false))

@@ -139,7 +139,13 @@ export function applyBackgroundInert(
  * Accessible startup notice shown exclusively inside the Rust-native RC runtime.
  * Electron and web builds never render this dialog.
  */
-export function RustMigrationNotice({ enabled = true }: { enabled?: boolean }) {
+export function RustMigrationNotice({
+  enabled = true,
+  onOpenChange,
+}: {
+  enabled?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
   const [acknowledged, setAcknowledged] = useState(() => {
     if (typeof window === 'undefined') return false
     let ls: Storage | null = null
@@ -158,6 +164,10 @@ export function RustMigrationNotice({ enabled = true }: { enabled?: boolean }) {
 
   const runtime = typeof window !== 'undefined' ? window.zenkai : undefined
   const open = isRustMigrationNoticeOpen(enabled, runtime, acknowledged)
+
+  useEffect(() => {
+    onOpenChange?.(open)
+  }, [open, onOpenChange])
 
   const dismiss = useCallback(() => {
     try {

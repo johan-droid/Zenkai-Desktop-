@@ -1079,6 +1079,25 @@ pub fn run_webview_app(
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                if window.is_minimized() {
+                    let pause_on_close = state
+                        .storage
+                        .lock()
+                        .ok()
+                        .and_then(|st| st.load_settings().ok())
+                        .map(|s| s.pause_on_close)
+                        .unwrap_or(true);
+                    if pause_on_close {
+                        state.pause_active_mpv();
+                        let _ = webview
+                            .evaluate_script("window.__zenkaiEmit('playback:pause', null);");
+                    }
+                }
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {

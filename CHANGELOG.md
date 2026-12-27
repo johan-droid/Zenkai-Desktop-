@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1-rc.2] - 2026-12-28
+
+### Fixed
+- **OAuth Callback Buffering:** Deep-link `auth:callback` / error events arriving before the renderer registers `onAuthCallback` and drains callbacks (or after a web-process crash/reload) are now buffered instead of dropped (`auth_listener_ready` gate in `BridgeState` and `webview.rs`).
+- **Tray Play/Pause Parity:** Clicking the tray playback action now toggles pause/play on the active `libmpv` instance instead of always pausing; falls back to HTML5 `playback:pause` only when no `libmpv` instance is active.
+- **Subtitle Delay Wiring:** `subtitleDelay` setting (ms → seconds) is now applied to `libmpv` on both `SettingsSet` and `PlayerLoad`.
+- **Cold-Start Deep Links:** First-instance `zenkai://` anime/watch URIs passed on startup now populate `initial_route`.
+- **Auto-Pause on Minimize (`pauseOnClose`):** Minimizing the Rust window now pauses playback when `pauseOnClose` is enabled (window close already stops `libmpv` during exit cleanup).
+- **Dependency Security (`semver`):** Scoped `pnpm.overrides` for `semver@^7` to `7.8.6` to resolve moderate ReDoS advisory `1253088` pulled in by `electron-updater`.
+
+### Known Limitations
+- Global shortcuts remain fail-closed (`UnsupportedSession`); `AppCore.notifications` emitter is not wired in production; HLS master/`AES-128` offline download and `withSubtitles` sidecar download are Electron-only; DNS pinning covers `reqwest`, not `libmpv`/FFmpeg sockets; Supabase `signInWithOAuth` does not echo custom `zk_state` (relies on PKCE + single-flight `OAuthAttemptManager` + replay cache); OS-level code signing (Authenticode / Apple notarization / GPG `.deb`) is not configured.
+
 ## [1.3.1-rc.1] - 2026-12-27
 
 ### Added

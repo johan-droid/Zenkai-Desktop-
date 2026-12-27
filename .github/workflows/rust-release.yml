@@ -21,9 +21,9 @@ on:
         default: false
         type: boolean
       include_macos:
-        description: "Include experimental macOS ARM64 bundle (excluded by default for Zenkai 2)"
+        description: "Include macOS Apple Silicon DMG & bundle"
         required: false
-        default: false
+        default: true
         type: boolean
   push:
     tags:
@@ -186,7 +186,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
             libfontconfig1-dev libdbus-1-dev libmpv-dev libmpv2 \
-            libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev dpkg
+            libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev \
+            dpkg desktop-file-utils curl
 
       - name: Build standalone React renderer (no Electron binary download)
         shell: bash
@@ -211,6 +212,7 @@ jobs:
           ZENKAI_UPDATE_ALLOW_DEV_KEY: ${{ needs.validate-release.outputs.use_dev_trust == 'true' && '1' || '0' }}
           TRUST_SUFFIX: ${{ needs.validate-release.outputs.trust_suffix }}
           USE_DEV_TRUST: ${{ needs.validate-release.outputs.use_dev_trust }}
+          IS_PRERELEASE: ${{ needs.validate-release.outputs.is_prerelease }}
         run: |
           set -euo pipefail
           cargo build --manifest-path rust/Cargo.toml --release --target x86_64-unknown-linux-gnu -p zenkai-ui
@@ -224,6 +226,10 @@ jobs:
           fi
           "$BIN" --version
           "$BIN" --probe
+          DESKTOP_NAME="Zenkai Desktop"
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            DESKTOP_NAME="Zenkai Desktop (Rust RC)"
+          fi
           mkdir -p dist/deb/DEBIAN dist/deb/usr/bin dist/deb/usr/share/applications dist/deb/usr/share/icons/hicolor/256x256/apps dist/deb/usr/share/zenkai-desktop-rust dist/portable/zenkai-desktop-rust-linux-x64
           cp "$BIN" dist/deb/usr/bin/zenkai-desktop-rust
           cp "$BIN" dist/portable/zenkai-desktop-rust-linux-x64/zenkai-desktop-rust
@@ -244,9 +250,9 @@ jobs:
           Maintainer: Zenkai Desktop Maintainers <dev@zenkai.cfd>
           Description: Zenkai Desktop native Rust client (Ubuntu/Pop!_OS 24.04+; coexists with Electron)
           EOF
-          cat > dist/deb/usr/share/applications/zenkai-desktop-rust.desktop <<'EOF'
+          cat > dist/deb/usr/share/applications/zenkai-desktop-rust.desktop <<EOF
           [Desktop Entry]
-          Name=Zenkai Desktop (Rust RC)
+          Name=$DESKTOP_NAME
           Exec=/usr/bin/zenkai-desktop-rust %u
           Icon=zenkai-desktop-rust
           Type=Application
@@ -255,9 +261,54 @@ jobs:
           StartupWMClass=zenkai-desktop-rust
           MimeType=x-scheme-handler/zenkai;
           EOF
+          desktop-file-validate dist/deb/usr/share/applications/zenkai-desktop-rust.desktop
           dpkg-deb --root-owner-group --build dist/deb "dist/zenkai-desktop-rust_${ZENKAI_BUILD_VERSION}_amd64${TRUST_SUFFIX}.deb"
           tar -C dist/portable -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-linux-x86_64${TRUST_SUFFIX}.tar.gz" zenkai-desktop-rust-linux-x64
-          (cd dist && sha256sum *.deb *.tar.gz > SHA256SUMS-linux.txt)
+
+          # Build pinned, reproducible Zenkai-x86_64.AppImage (both tool and Type-2 runtime SHA-256 pinned)
+          APPIMAGETOOL_VERSION="1.9.0"
+          APPIMAGETOOL_SHA256="46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1"
+          APPIMAGE_RUNTIME_VERSION="20251108"
+          APPIMAGE_RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+          TOOL_WORK="$(mktemp -d)"
+          trap 'rm -rf "$TOOL_WORK"' EXIT
+          curl -fsSL --max-time 120 -o "$TOOL_WORK/appimagetool.AppImage" \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+          echo "${APPIMAGETOOL_SHA256}  $TOOL_WORK/appimagetool.AppImage" | sha256sum -c -
+          chmod +x "$TOOL_WORK/appimagetool.AppImage"
+          curl -fsSL --max-time 120 -o "$TOOL_WORK/runtime-x86_64" \
+            "https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_VERSION}/runtime-x86_64"
+          echo "${APPIMAGE_RUNTIME_SHA256}  $TOOL_WORK/runtime-x86_64" | sha256sum -c -
+
+          APPDIR="$TOOL_WORK/AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/zenkai-desktop-rust"
+          cp "$BIN" "$APPDIR/usr/bin/zenkai-desktop-rust"
+          chmod 755 "$APPDIR/usr/bin/zenkai-desktop-rust"
+          cp -r out/renderer "$APPDIR/usr/share/zenkai-desktop-rust/renderer"
+          cat > "$APPDIR/zenkai-desktop-rust.desktop" <<EOF
+          [Desktop Entry]
+          Name=$DESKTOP_NAME
+          Exec=zenkai-desktop-rust %u
+          Icon=zenkai-desktop-rust
+          Type=Application
+          Terminal=false
+          Categories=AudioVideo;Video;
+          StartupWMClass=zenkai-desktop-rust
+          MimeType=x-scheme-handler/zenkai;
+          EOF
+          desktop-file-validate "$APPDIR/zenkai-desktop-rust.desktop"
+          cp "$APPDIR/zenkai-desktop-rust.desktop" "$APPDIR/usr/share/applications/zenkai-desktop-rust.desktop"
+          cp resources/icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/zenkai-desktop-rust.png"
+          cp resources/icon.png "$APPDIR/zenkai-desktop-rust.png"
+          ln -sf usr/bin/zenkai-desktop-rust "$APPDIR/AppRun"
+          chmod -R a+rX "$APPDIR"
+          chmod 755 "$APPDIR/usr/bin/zenkai-desktop-rust" "$APPDIR/AppRun"
+          APPIMAGE_NAME="Zenkai-x86_64${TRUST_SUFFIX}.AppImage"
+          "$TOOL_WORK/appimagetool.AppImage" --appimage-extract-and-run --runtime-file "$TOOL_WORK/runtime-x86_64" "$APPDIR" "dist/${APPIMAGE_NAME}"
+          chmod 755 "dist/${APPIMAGE_NAME}"
+          "dist/${APPIMAGE_NAME}" --appimage-extract-and-run --version
+          "dist/${APPIMAGE_NAME}" --appimage-extract-and-run --self-check --data-dir "$TOOL_WORK/appimage-data"
+          (cd dist && sha256sum *.deb *.tar.gz *.AppImage > SHA256SUMS-linux.txt)
 
       - uses: actions/upload-artifact@v7
         with:
@@ -265,6 +316,7 @@ jobs:
           path: |
             dist/*.deb
             dist/*.tar.gz
+            dist/*.AppImage
             dist/SHA256SUMS-linux.txt
           retention-days: 30
 
@@ -317,11 +369,11 @@ jobs:
           test ! -d out/preload
           test ! -d node_modules/electron/dist
 
-      - name: Install Windows FFmpeg & pinned libmpv
+      - name: Install Windows FFmpeg, NSIS & pinned libmpv
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          choco install -y ffmpeg mpv
+          choco install -y ffmpeg mpv nsis
           # Pinned immutable shinchiro/mpv-winbuild-cmake release + upstream GitHub API SHA-256 digest.
           $mpvTag = "20261210"
           $mpvAsset = "mpv-dev-x86_64-20261210-git-afd386480c.7z"
@@ -363,9 +415,64 @@ jobs:
           Copy-Item -Recurse -Force out/renderer dist/zenkai-desktop-win-x64/renderer
           $zip = "dist/zenkai-desktop-rust-$env:ZENKAI_BUILD_VERSION-windows-x64$env:TRUST_SUFFIX.zip"
           Compress-Archive -Path dist/zenkai-desktop-win-x64/* -DestinationPath $zip -Force
-          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-          $leaf = Split-Path -Leaf $zip
-          "$hash  $leaf" | Set-Content -NoNewline dist/SHA256SUMS-windows.txt
+
+          # Build per-user NSIS installer: Zenkai-Setup-x64.exe (no admin required, preserves user data on upgrade/uninstall)
+          $verNums = ($env:ZENKAI_BUILD_VERSION -replace '[^0-9.].*$', '').Split('.')
+          while ($verNums.Count -lt 4) { $verNums += '0' }
+          $viVer = ($verNums[0..3] -join '.')
+          $setupName = "Zenkai-Setup-x64$env:TRUST_SUFFIX.exe"
+          $setupPath = (Join-Path (Resolve-Path dist) $setupName)
+          $srcDir = (Resolve-Path dist/zenkai-desktop-win-x64).Path
+          $iconFile = (Resolve-Path resources/icon.ico).Path
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { $makensis = "makensis.exe" }
+          & $makensis /V3 `
+            "/DAPP_VERSION=$env:ZENKAI_BUILD_VERSION" `
+            "/DVI_VERSION=$viVer" `
+            "/DSRC_DIR=$srcDir" `
+            "/DICON_FILE=$iconFile" `
+            "/DOUT_FILE=$setupPath" `
+            rust/installer/windows/zenkai.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
+          if (-not (Test-Path $setupPath) -or (Get-Item $setupPath).Length -lt 1000000) {
+            throw "NSIS installer $setupPath is missing or unexpectedly small"
+          }
+
+          # Verify real NSIS silent install -> launch -> reinstall upgrade -> uninstall lifecycle (per-user, isolated)
+          $nsisTestDir = "$env:RUNNER_TEMP\zenkai-nsis-install-test"
+          if (Test-Path $nsisTestDir) { Remove-Item -Recurse -Force $nsisTestDir }
+          $nsisData = "$env:RUNNER_TEMP\zenkai-nsis-data"
+          New-Item -ItemType Directory -Force -Path $nsisData | Out-Null
+          "preserve-me" | Set-Content -Path "$nsisData\sentinel.txt"
+          Start-Process -FilePath $setupPath -ArgumentList "/S", "/D=$nsisTestDir" -Wait
+          foreach ($req in @("zenkai-desktop.exe", "libmpv-2.dll", "icon.ico", "Uninstall.exe", "renderer\index.html")) {
+            if (-not (Test-Path "$nsisTestDir\$req")) { throw "NSIS install missing expected file: $req" }
+          }
+          $regKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ZenkaiDesktopRust"
+          if (-not (Test-Path $regKey)) { throw "NSIS install missing Add/Remove Programs registry entry" }
+          $dispVer = (Get-ItemProperty $regKey).DisplayVersion
+          if ($dispVer -ne $env:ZENKAI_BUILD_VERSION) { throw "Registry DisplayVersion mismatch: $dispVer" }
+          & "$nsisTestDir\zenkai-desktop.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$nsisTestDir\zenkai-desktop.exe" --self-check --data-dir $nsisData
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Reinstall / in-place upgrade simulation
+          Start-Process -FilePath $setupPath -ArgumentList "/S", "/D=$nsisTestDir" -Wait
+          if ((Get-Content "$nsisData\sentinel.txt").Trim() -ne "preserve-me") { throw "NSIS reinstall damaged user data sentinel" }
+          # Uninstall must remove binaries & registry entry while preserving user data
+          Start-Process -FilePath "$nsisTestDir\Uninstall.exe" -ArgumentList "/S" -Wait
+          Start-Sleep -Seconds 2
+          if (Test-Path "$nsisTestDir\zenkai-desktop.exe") { throw "NSIS uninstaller left zenkai-desktop.exe behind" }
+          if (Test-Path $regKey) { throw "NSIS uninstaller left registry key behind" }
+          if ((Get-Content "$nsisData\sentinel.txt").Trim() -ne "preserve-me") { throw "NSIS uninstaller deleted user data!" }
+
+          $lines = @()
+          foreach ($art in @($setupPath, (Resolve-Path $zip).Path)) {
+            $hash = (Get-FileHash -Algorithm SHA256 $art).Hash.ToLower()
+            $leaf = Split-Path -Leaf $art
+            $lines += "$hash  $leaf"
+          }
+          $lines | Set-Content dist/SHA256SUMS-windows.txt
 
           $smokeMp4 = "$env:RUNNER_TEMP\smoke.mp4"
           & ffmpeg -y -f lavfi -i testsrc=size=320x180:rate=24:duration=2 -f lavfi -i anullsrc=r=48000:cl=stereo:d=2 -c:v libx264 -pix_fmt yuv420p -c:a aac $smokeMp4
@@ -396,13 +503,14 @@ jobs:
         with:
           name: release-windows-${{ needs.validate-release.outputs.tag }}
           path: |
+            dist/*.exe
             dist/*.zip
             dist/SHA256SUMS-windows.txt
           retention-days: 30
 
   build-macos:
-    name: 2c. Build & Verify macOS Release (opt-in)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    name: 2c. Build & Verify macOS Apple Silicon DMG
+    if: ${{ github.event_name == 'push' || inputs.include_macos }}
     needs: [validate-release]
     runs-on: macos-latest
     timeout-minutes: 30
@@ -470,9 +578,12 @@ jobs:
           BIN="rust/target/aarch64-apple-darwin/release/zenkai-ui"
           "$BIN" --version
           "$BIN" --probe
-          mkdir -p "dist/Zenkai Desktop.app/Contents/MacOS"
+          mkdir -p "dist/Zenkai Desktop.app/Contents/MacOS" "dist/Zenkai Desktop.app/Contents/Resources"
           cp "$BIN" "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
+          chmod 755 "dist/Zenkai Desktop.app/Contents/MacOS/zenkai-desktop"
           cp -r out/renderer "dist/Zenkai Desktop.app/Contents/MacOS/renderer"
+          test -f resources/icon.icns
+          cp resources/icon.icns "dist/Zenkai Desktop.app/Contents/Resources/AppIcon.icns"
           cat > "dist/Zenkai Desktop.app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -480,16 +591,46 @@ jobs:
             <key>CFBundleExecutable</key><string>zenkai-desktop</string>
             <key>CFBundleIdentifier</key><string>app.zenkai.desktop.native</string>
             <key>CFBundleName</key><string>Zenkai Desktop</string>
+            <key>CFBundleDisplayName</key><string>Zenkai Desktop</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$ZENKAI_BUILD_VERSION</string>
             <key>CFBundleVersion</key><string>$ZENKAI_BUILD_VERSION</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>CFBundleURLTypes</key>
+            <array>
+              <dict>
+                <key>CFBundleURLName</key><string>app.zenkai.desktop.url</string>
+                <key>CFBundleURLSchemes</key>
+                <array>
+                  <string>zenkai</string>
+                </array>
+              </dict>
+            </array>
           </dict></plist>
           EOF
+          plutil -lint "dist/Zenkai Desktop.app/Contents/Info.plist"
+          # Ad-hoc sign (Apple Developer ID & notarization credentials are not configured in CI).
+          codesign --force --deep --sign - "dist/Zenkai Desktop.app"
+          codesign --verify --deep --strict "dist/Zenkai Desktop.app"
+          # Preserve OTA-compatible .tar.gz archive
           tar -C dist -czf "dist/zenkai-desktop-rust-${ZENKAI_BUILD_VERSION}-macos-arm64${TRUST_SUFFIX}.tar.gz" "Zenkai Desktop.app"
-          (cd dist && shasum -a 256 *.tar.gz > SHA256SUMS-macos.txt)
+          # Build drag-and-drop DMG installer with /Applications shortcut
+          DMG_STAGE="dist/dmg-stage"
+          rm -rf "$DMG_STAGE" && mkdir -p "$DMG_STAGE"
+          cp -R "dist/Zenkai Desktop.app" "$DMG_STAGE/Zenkai Desktop.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          DMG_NAME="Zenkai-macOS-AppleSilicon${TRUST_SUFFIX}.dmg"
+          hdiutil create -volname "Zenkai Desktop" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${DMG_NAME}"
+          hdiutil verify "dist/${DMG_NAME}"
+          (cd dist && shasum -a 256 *.dmg *.tar.gz > SHA256SUMS-macos.txt)
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-macos-${{ needs.validate-release.outputs.tag }}
           path: |
+            dist/*.dmg
             dist/*.tar.gz
             dist/SHA256SUMS-macos.txt
           retention-days: 30
@@ -540,7 +681,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-bundle
-          find staged-release -type f \( -name "*.deb" -o -name "*.tar.gz" -o -name "*.zip" \) -exec cp {} release-bundle/ \;
+          find staged-release -type f \( -name "*.deb" -o -name "*.tar.gz" -o -name "*.zip" -o -name "*.exe" -o -name "*.AppImage" -o -name "*.dmg" \) -exec cp {} release-bundle/ \;
 
           if [ "$SIGNING_AVAILABLE" = "true" ]; then
             KEY_FILE="$(mktemp)"
@@ -588,6 +729,7 @@ jobs:
         if: ${{ github.event_name == 'push' || inputs.publish == 'true' }}
         shell: bash
         env:
+          BUILD_VER: ${{ needs.validate-release.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.validate-release.outputs.tag }}
@@ -599,21 +741,48 @@ jobs:
             echo "Release $TAG already exists — attaching Rust artifacts cleanly."
             gh release upload "$TAG" release-bundle/* --clobber
           else
-            NOTES="Automated Rust/Tao/Wry native release for $TAG."
-            if [ "$USE_DEV_TRUST" = "true" ]; then
-              NOTES="$NOTES Includes -devtrust preview binaries (ceremony key not set)."
-            else
-              NOTES="$NOTES Manifests signed with the production Ed25519 update key and verified via update_verify. Note: OS-level code signing (Authenticode / Apple notarization / GPG .deb) is not configured."
-            fi
-            if [ "$IS_PRERELEASE" = "true" ]; then
-              NOTES="$NOTES Pre-release candidate — Linux target: Ubuntu/Pop!_OS 24.04+ amd64 (libc6 >= 2.39). Coexists with Electron v1.3.0. Pending gates before Stable promotion: interactive physical Linux M8-C GUI/audio/download check and live Google/Supabase OAuth verification."
-            fi
+            NOTES_FILE="$(mktemp)"
+            {
+              echo "## Download Zenkai Desktop ($TAG)"
+              echo ""
+              echo "### Windows (x64)"
+              echo "- **Recommended:** \`Zenkai-Setup-x64.exe\` — double-click to install (per-user, no admin prompt, Start Menu & optional Desktop shortcut, preserves existing data on upgrade/uninstall)."
+              echo ""
+              echo "### Linux (x64 — Ubuntu / Pop!_OS 24.04+, \`libc6 >= 2.39\`)"
+              echo "- **Recommended (Portable):** \`Zenkai-x86_64.AppImage\` — make executable (\`chmod +x\`) and launch directly. Requires host \`libwebkit2gtk-4.1-0\` and \`libmpv2\`."
+              echo "- **Ubuntu / Debian Installer:** \`zenkai-desktop-rust_${BUILD_VER}_amd64.deb\` — double-click in Software Center or run \`sudo apt install ./zenkai-desktop-rust_${BUILD_VER}_amd64.deb\`. Coexists side by side with Electron \`v1.3.0\`."
+              echo ""
+              echo "### macOS (Apple Silicon / ARM64 — macOS 12+)"
+              echo "- **Recommended:** \`Zenkai-macOS-AppleSilicon.dmg\` — open and drag **Zenkai Desktop** into **Applications**. Requires Homebrew \`mpv\`/\`ffmpeg\` runtime if not already present. *(macOS Intel x86_64 is not built or advertised in this release.)*"
+              echo ""
+              echo "### Advanced / OTA Archives (for existing \`rust-v1.3.1-rc.2\` auto-updater)"
+              echo "- \`zenkai-desktop-rust-${BUILD_VER}-linux-x86_64.tar.gz\` + signed manifest"
+              echo "- \`zenkai-desktop-rust-${BUILD_VER}-windows-x64.zip\` + signed manifest"
+              echo "- \`zenkai-desktop-rust-${BUILD_VER}-macos-arm64.tar.gz\` + signed manifest"
+              echo "- \`SHA256SUMS-rust.txt\` — verify any download with \`sha256sum -c SHA256SUMS-rust.txt\`"
+              echo ""
+              echo "### Upgrading from \`rust-v1.3.1-rc.2\`"
+              echo "- Existing RC2 installations upgrade seamlessly via the signed Ed25519 OTA manifest (archives retain identical layout) **or** by running the new installer — user settings, SQLite databases, and library data are preserved."
+              echo "- Legacy Electron \`v1.3.0\` remains completely untouched and uses a separate profile."
+              echo ""
+              echo "### Security & Signing Transparency"
+              if [ "$USE_DEV_TRUST" = "true" ]; then
+                echo "- **Preview build:** includes \`-devtrust\` binaries (ceremony key not set)."
+              else
+                echo "- **OTA Update Manifests:** signed with the production **Ed25519** key and verified via \`update_verify\`."
+              fi
+              echo "- **OS Code Signing:** Windows Authenticode, Apple Developer ID notarization, and GPG \`.deb\` signing are **not configured** in CI. Windows SmartScreen / macOS Gatekeeper may display an unverified-developer prompt on first launch."
+              echo ""
+              echo "### Known Limitations"
+              echo "- Global shortcuts remain fail-closed (\`UnsupportedSession\`); \`AppCore.notifications\` emitter is unwired; \`withSubtitles\` sidecar download and HLS master/\`AES-128\` offline download are Electron-only; DNS pinning covers \`reqwest\` (not \`libmpv\`/FFmpeg sockets); Supabase \`signInWithOAuth\` does not echo custom \`zk_state\` (PKCE + single-flight attempt manager + replay cache active)."
+            } > "$NOTES_FILE"
             PRERELEASE_FLAG=()
             if [ "$IS_PRERELEASE" = "true" ]; then
               PRERELEASE_FLAG=(--prerelease)
             fi
             gh release create "$TAG" release-bundle/* \
               --title "Zenkai Desktop $TAG" \
-              --notes "$NOTES" \
+              --notes-file "$NOTES_FILE" \
               "${PRERELEASE_FLAG[@]}"
+            rm -f "$NOTES_FILE"
           fi

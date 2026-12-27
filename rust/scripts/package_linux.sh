@@ -21,11 +21,13 @@ LINUX_BIN_NAME="zenkai-desktop-rust"
 LINUX_PORTABLE_DIR="zenkai-desktop-rust-linux-x64"
 WORK="$(mktemp -d /tmp/zenkai_pkg_84.XXXXXX)"
 PASS=0; FAIL=0
-# Phase 8.5: pinned to a versioned release (1.9.0, git 81ee1db) with a hard
-# SHA-256 gate — a mismatch aborts the build instead of executing whatever the
-# upstream "continuous" channel happens to serve today.
+# Phase 8.5 / Install-and-Play: pin both appimagetool (1.9.0, git 81ee1db) AND
+# the official AppImage Type-2 runtime (20251108) with hard SHA-256 gates so
+# builds are 100% reproducible and never fetch the unpinned "continuous" channel.
 APPIMAGETOOL_VERSION="1.9.0"
 APPIMAGETOOL_SHA256="46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1"
+APPIMAGE_RUNTIME_VERSION="20251108"
+APPIMAGE_RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
@@ -208,6 +210,22 @@ if [ "$ACTUAL_SHA256" != "$APPIMAGETOOL_SHA256" ]; then
   exit 1
 fi
 ok "appimagetool SHA-256 matches pinned release"
+APPIMAGE_RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_VERSION}/runtime-x86_64"
+if curl -sL --max-time 120 -o "$WORK/runtime-x86_64" "$APPIMAGE_RUNTIME_URL"; then
+  ok "type2-runtime downloaded"
+else
+  bad "type2-runtime downloaded (network failure)"
+  printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+  exit 1
+fi
+RUNTIME_ACTUAL_SHA256="$(sha256sum "$WORK/runtime-x86_64" | cut -d' ' -f1)"
+printf 'type2-runtime sha256: %s (expected %s)\n' "$RUNTIME_ACTUAL_SHA256" "$APPIMAGE_RUNTIME_SHA256"
+if [ "$RUNTIME_ACTUAL_SHA256" != "$APPIMAGE_RUNTIME_SHA256" ]; then
+  bad "type2-runtime SHA-256 pin mismatch (supply-chain abort)"
+  printf '\n===== Packaging summary: %d passed, %d failed =====\n' "$PASS" "$FAIL"
+  exit 1
+fi
+ok "type2-runtime SHA-256 matches pinned release"
 # Build the AppDir the same way the .deb payload is laid out.
 APPDIR="$WORK/AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/zenkai-desktop-rust"
@@ -252,7 +270,7 @@ chmod 755 "$APPDIR/usr/bin/zenkai-desktop-rust"
 # appimagetool (continuous build) requires an explicit executable AppRun.
 ln -sf usr/bin/zenkai-desktop-rust "$APPDIR/AppRun"
 chmod 755 "$APPDIR/AppRun"
-if "$WORK/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage"; then
+if "$WORK/appimagetool.AppImage" --appimage-extract-and-run --runtime-file "$WORK/runtime-x86_64" "$APPDIR" "$WORK/Zenkai-Desktop-${PKG_VERSION}-x86_64${TRUST_SUFFIX}.AppImage"; then
   ok "AppImage built by appimagetool"
 else
   bad "AppImage built by appimagetool (see appimagetool output above)"

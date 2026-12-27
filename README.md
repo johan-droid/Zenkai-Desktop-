@@ -1,7 +1,7 @@
 # Zenkai Desktop
 
-**Version:** `1.3.0` (Zenkai 2 — Rust-native desktop architecture)
-**Canonical Branch:** `main` (`6fbef862c42b7c1e63c54391450239deb5420b2f` — doc update over CI-qualified code baseline `905eacce4d7378ee0116706c603c4c3695bdf194`)
+**Version:** `1.3.1-rc.2` (Zenkai 2 — Rust-native desktop architecture; `rust-v1.3.1` Stable preparation)
+**Canonical Branch:** `main` (Electron fallback `v1.3.0` preserved intact)
 **License:** `UNLICENSED` (proprietary)
 
 Zenkai Desktop wraps the shared **React 19** Zenkai web application in a cross-platform desktop runtime for anime, movies/TV, manga, and local light novels. The repository currently houses **both** runtimes side by side during the final qualification phase of the Zenkai 2 migration:
@@ -11,16 +11,27 @@ Zenkai Desktop wraps the shared **React 19** Zenkai web application in a cross-p
 
 ---
 
-## 1. Current Release Status
+## 1. Install-and-Play Downloads & Current Release Status
 
-| Track / Target | Status | Evidence & Notes |
+| Platform | Recommended Download | Compatibility & Notes |
 |---|---|---|
-| **M8-B Automated CI (`905eacce`)** | **PASS (11/11 jobs)** | `CI` (`52101579427`: 2/2), `QA — Main Branch Integration` (`52101579492`: 3/3), `Rust Native CI` (`52101579511`: 6/6, incl. Updater E2E 42/42 & Linux packaging 33/33). |
-| **Linux (Ubuntu / Pop!_OS 24.04 x86_64)** | **Tier 1 — CI Verified, Physical QA Pending** | `.deb`, `.tar.gz`, and `-devtrust.AppImage` built and smoke-tested in CI (`libc6 >= 2.39`). Physical desktop M8-C (GUI, GPU, libmpv, tray, notifications, sleep/wake, live OAuth, signed OTA) is pending. |
-| **Windows 10/11 (x86_64 MSVC)** | **Preview — CI Compile/Test Verified** | 162/162 Rust tests & portable ZIP smoke checks passed in CI (`52101579511`). Missing `CreateMutexW` unit tests, Windows URI handler, named-pipe deep-link forwarding, tray, power events, and `.rc` icon/manifest embedding. |
-| **macOS (ARM64)** | **Deferred** | 169/169 Rust tests & release build passed in CI (`52101579511`). Opt-in only in `rust-release.yml` (`include_macos: false` by default). |
-| **Electron Shell (`v*` releases)** | **Preserved Fallback** | Retained intact until M8-C passes and retirement is explicitly authorized. |
-| **Signed Production Rust Release (`rust-v*`)** | **Not Yet Published** | GitHub Actions signing key/var names are configured, but no published production-signed `rust-v*` manifest has been verified end-to-end yet. |
+| **Windows 10/11 (x64)** | **`Zenkai-Setup-x64.exe`** | Per-user NSIS installer (no admin required). Start Menu & optional Desktop shortcut, Add/Remove Programs, safe `zenkai://` registration, preserves user data on upgrade/uninstall. *Unsigned (no Authenticode cert).* |
+| **Linux (x64 — portable)** | **`Zenkai-x86_64.AppImage`** | Single-file portable AppImage built with SHA-256 pinned `appimagetool 1.9.0` and `type2-runtime 20251108`. Requires host `libc6 >= 2.39`, `libwebkit2gtk-4.1-0`, and `libmpv2` (Ubuntu/Pop!_OS 24.04+ baseline). |
+| **Ubuntu / Debian (x64)** | **`zenkai-desktop-rust_<ver>_amd64.deb`** | Double-click in Software Center or `sudo apt install ./zenkai-desktop-rust_<ver>_amd64.deb`. Coexists side by side with Electron `v1.3.0`. *Unsigned `.deb` (Ed25519 manifest signed).* |
+| **macOS (Apple Silicon / ARM64)** | **`Zenkai-macOS-AppleSilicon.dmg`** | Drag-and-drop `Zenkai Desktop.app` → `Applications` (macOS 12+, includes `AppIcon.icns` & `zenkai://` URL scheme). Requires Homebrew `mpv`/`ffmpeg`. *Ad-hoc signed, not notarized.* |
+| **macOS (Intel / x86_64)** | *Not published* | Not built or advertised until validated on Intel hardware/CI. |
+| **Advanced / OTA Archives** | `.tar.gz` (Linux/macOS), `.zip` (Windows) | Kept for technical users and seamless **Ed25519-signed OTA upgrades** from `rust-v1.3.1-rc.2`. |
+| **Electron Fallback (`v1.3.0`)** | `v1.3.0` release (preserved) | Kept intact on its own profile (`~/.config/zenkai-desktop`). |
+
+### Qualification Snapshot
+
+| Track | Status | Evidence |
+|---|---|---|
+| **CI (`5982c4b`)** | **PASS (11/11 jobs)** | `Rust Native CI` `52161464547` (6/6: Linux 186/186, Windows 176/176, macOS 184/184, OTA E2E 56/56, Linux pkg 38/38), `CI` `52161464491` (2/2), `QA` `52161464565` (3/3). |
+| **Security Audits** | **PASS (0 vulns)** | `cargo audit`: 0 vulnerabilities (4 allowed `unmaintained` warnings). `pnpm audit --prod`: 0 vulnerabilities (`semver@^7` overridden to `7.8.6`). |
+| **Ed25519 OTA (`rc.1 → rc.2`)** | **PASS (live host)** | Production-signed `rust-v1.3.1-rc.2` verified with `update_verify`; real host upgrade, tampered-sig rejection, downgrade rejection, and same-version replay rejection passed. |
+| **Pop!_OS COSMIC Desktop** | **PASS (automated)** | Real Wayland WebKitGTK render, onboarding overlap fix verified, live D-Bus `StatusNotifierItem` tray menu & `Show`/`Quit`, real PipeWire `mpv` sink input, AMD Vega (`RADV RENOIR`) GPU probe. |
+| **Interactive Human QA** | **Pending** | Audible ear check, live Google/Supabase browser OAuth login, and optional `sudo apt install` `.deb` verification. |
 
 ---
 
@@ -160,7 +171,7 @@ Release tracks are strictly separated by tag prefix (via `scripts/release-versio
 
 | Track | Tag Prefix | Workflow | Artifacts |
 |---|---|---|---|
-| **Rust 2.0** | `rust-v<version>` (`node scripts/release-version.mjs --rust`) | `.github/workflows/rust-release.yml` | Linux: `zenkai-desktop-rust_<ver>_amd64.deb`, `zenkai-desktop-rust-<ver>-linux-x86_64.tar.gz`<br>Windows: `zenkai-desktop-rust-<ver>-windows-x64.zip`<br>macOS *(opt-in `include_macos: true`)*: `zenkai-desktop-rust-<ver>-macos-arm64.tar.gz` |
+| **Rust 2.0** | `rust-v<version>` (`node scripts/release-version.mjs --rust`) | `.github/workflows/rust-release.yml` | Windows: `Zenkai-Setup-x64.exe` (NSIS) + OTA `.zip`<br>Linux: `Zenkai-x86_64.AppImage` (pinned tool + runtime), `zenkai-desktop-rust_<ver>_amd64.deb`, OTA `.tar.gz`<br>macOS Apple Silicon: `Zenkai-macOS-AppleSilicon.dmg` + OTA `.tar.gz` |
 | **Rust CI (devtrust)** | push / PR | `.github/workflows/rust-ci.yml` | Also builds & smoke-tests `Zenkai-Desktop-<ver>-x86_64-devtrust.AppImage` using pinned `appimagetool 1.9.0` |
 | **Electron (legacy)** | `v<version>` (`pnpm release:version`) | `.github/workflows/release.yml` | `Zenkai-Desktop-<ver>-x86_64.AppImage`, `.deb`, `.rpm`, NSIS Setup `.exe`, Portable `.zip`, `latest*.yml`, `SHA256SUMS.txt` |
 
@@ -171,7 +182,7 @@ pnpm build
 bash rust/scripts/package_linux.sh
 ```
 
-Note: `rust-release.yml` enforces an exact-commit CI gate (`actions: read`) on `TAG_SHA` and does **not** yet include a production AppImage packaging step.
+Note: `rust-release.yml` enforces an exact-commit CI gate (`actions: read`) on `TAG_SHA` and builds install-and-play packages (Windows NSIS `.exe`, pinned Linux `AppImage` + `.deb`, macOS Apple Silicon `.dmg`) alongside the OTA `.tar.gz`/`.zip` archives.
 
 ---
 
@@ -219,7 +230,7 @@ Verified open findings kept transparent until remediated in dedicated changes:
 - **EventBus & socket hardening:** `webview.rs` uses `mpsc::unbounded_channel` (no progress coalescing/backpressure); Unix fallback socket uses `temp_dir()/zenkai-desktop-instance.sock` with `0o600` permissions but no `SO_PEERCRED` peer-UID check.
 - **Media / GPU presentation:** `libmpv` uses the `"sw"` render API producing CPU RGBA frames copied over `/__player-frame` (not zero-copy GPU presentation). Physical GPU backend availability (Vulkan vs GL/GLES vs software) is unverified.
 - **Security hardening backlog:** `security.rs` DNS checks are per-hop without IP pinning against DNS rebinding; `shield.rs` lacks explicit 401/403 token invalidation after IP change; Electron `src/main/security.ts` has `will-navigate` without `will-redirect`.
-- **Packaging & dependencies:** `rust-release.yml` omits production AppImage generation; `dist/SHA256SUMS.txt` holds stale `0.0.1` hashes (not used by `release.yml`, which clears and recreates `dist/` cleanly via `rm -rf dist && mkdir -p dist`); `cargo audit` reports 0 vulnerabilities and 4 unmaintained transitive warnings (`paste`, `zbus_names`, `zvariant`, `zvariant_derive`).
+- **Packaging & dependencies:** Windows Authenticode, Apple Developer ID notarization, and GPG `.deb` signing are unconfigured; `cargo audit` reports 0 vulnerabilities and 4 unmaintained transitive warnings (`paste`, `zbus_names`, `zvariant`, `zvariant_derive`).
 - **Dormant service:** `services/update-control/` has zero active references from `rust/`, `src/`, or `.github/`. Its `server.ts` now fails closed if no webhook secret is provided (removed the `"development-secret"` fallback).
 - **Upstream-preserved unused UI files:** 22 React files in `src/renderer/src/` (from upstream sync commit `7f3e25c`) have no active imports and are tree-shaken out of the production bundle; they are intentionally retained to minimize upstream sync drift (`scripts/check-upstream-sync.mjs`).
 

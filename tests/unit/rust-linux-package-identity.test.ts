@@ -69,4 +69,21 @@ describe("Linux Rust RC package identity & Electron coexistence", () => {
     expect(osHooks).toContain('zenkai-desktop-rust-instance.sock');
     expect(manifestGen).toContain('f.includes("linux") && f.endsWith(".tar.gz")');
   });
+
+  it("pins AppImage tooling and wires install-and-play Windows/Linux/macOS release packaging", () => {
+    const nsis = read("rust/installer/windows/zenkai.nsi");
+    expect(packageLinux).toContain('APPIMAGE_RUNTIME_VERSION="20251108"');
+    expect(packageLinux).toContain('2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d');
+    expect(packageLinux).toContain('--runtime-file "$WORK/runtime-x86_64"');
+    expect(rustRelease).toContain('APPIMAGE_RUNTIME_VERSION="20251108"');
+    expect(rustRelease).toContain('Zenkai-x86_64${TRUST_SUFFIX}.AppImage');
+    expect(rustRelease).toContain('Zenkai-Setup-x64$env:TRUST_SUFFIX.exe');
+    expect(rustRelease).toContain('Zenkai-macOS-AppleSilicon${TRUST_SUFFIX}.dmg');
+    expect(rustRelease).toContain('plutil -lint');
+    expect(rustRelease).toContain('hdiutil verify');
+    expect(nsis).toContain('RequestExecutionLevel user');
+    expect(nsis).toContain('InstallDir "$LOCALAPPDATA\\Programs\\Zenkai Desktop"');
+    expect(nsis).toContain('${If} $0 == ""');
+    expect(nsis).not.toContain("RMDir /r \"$APPDATA");
+  });
 });
